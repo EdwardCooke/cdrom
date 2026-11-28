@@ -124,6 +124,10 @@ future plugin seam.
   case.
 - `shell` set → the target runs `<shell> <args> <command>` (opt into a
   specific shell, e.g. `shell: "pwsh"`, `args: ["-NoProfile", "-Command"]`).
+- On cancel/timeout the step's ENTIRE process tree is torn down (unix: own
+  process group, SIGKILL to the negative pid; Windows: Job Object closed
+  with `KILL_ON_JOB_CLOSE`) — F-31 §3. Descendants die WITH the step; a
+  deliberate daemonizer (`setsid`/double-fork) opts out by construction.
 
 Never rely on shell features in a step's `command`/`args` unless the step is
 meant to run through a shell. Step stdout/stderr go to the target's local logs

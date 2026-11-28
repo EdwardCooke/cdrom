@@ -23,19 +23,23 @@
 #      cancelled (status 5 — the worker's own terminal report, authority
 #      F-05: the relay and the poll converge on the same cancel(); the
 #      poll-wins-the-race path is unit-pinned); the agent's series absorb
-#      the cancelled account.
+#      the cancelled account; the UNWOUND WINDOW — issue-to-terminal-state
+#      wall clock (< 15 s against a 30 s sleeper owing ~28 s of life) —
+#      proves F-31 §3's process-group kill reached the DESCENDANTS, not
+#      just the direct child.
 #      SOFT: the "(acting)" line lands ≤1.5 s after the agent's notice
 #      (the poll's worst-case cycle is 2 s — the isolated latency proves
 #      the relay beat the poll) and the final flush is acknowledged before
 #      the worker exits.
 #
-# KNOWN WART (disclosed, out of scope): a SHELL step honours cancellation
-# LAZILY — the context kill drops the shell, but its orphaned grandchildren
-# keep holding the step's stdout pipe, so the handler's Wait blocks until
-# they exit naturally (process-group kill ships with Slice 3's interrupt
-# remit). The sleeper below is therefore SHORT: the demo measures the
-# channel's properties (latency, authority, flush-ordering, absorption),
-# not the wart's wall clock.
+# PART B RIDES ON F-31 §3 (landed 2026-11-14): a shell step now kills its
+# PROCESS GROUP on cancel/timeout (unix: SIGKILL to the negative pgid;
+# Windows: a Job Object with KILL_ON_JOB_CLOSE), so the orphan-descendants-
+# hold-the-pipes pathology that once forced a SHORT sleeper here is gone.
+# The part B sleeper is FULL-LIFE (30 s): the HARD prompt-unwind assertion
+# below refuses to evaluate unless the job reaches its terminal cancelled
+# state FAR INSIDE the sleeper's remaining lifetime — proving the whole
+# tree went at once, not merely the direct child.
 #
 # Methodology: PATIENCE FOR PRESENCE, IMMUTABILITY FOR MEASURE, DURABLE
 # MEDIA FOR VERDICTS. Freshly written lines in the shared agent.log are
@@ -178,7 +182,7 @@ CANCEL_BODY=$(cat <<'EOF'
       {
         "params": {
           "command": { "string": "sh" },
-          "args": { "strings": [ "-c", "echo superv-cancel-start; sleep 4" ] }
+          "args": { "strings": [ "-c", "echo superv-cancel-start; sleep 30" ] }
         }
       }
     ]
@@ -187,7 +191,7 @@ CANCEL_BODY=$(cat <<'EOF'
 EOF
 )
 JB=$(e2e_submit_job "$CANCEL_BODY")
-log ">> part B job id: $JB (short sleeper; cancelled mid-run — see the KNOWN WART note)"
+log ">> part B job id: $JB (full-life 30 s sleeper; cancelled mid-run — F-31 §3 makes the unwind prompt)"
 
 # Establish the channel for JB (handshake) before touching the job.
 wait_presence 'worker connected to the supervision channel' "$JB" 'part B worker handshake'
@@ -199,7 +203,8 @@ sleep 1.5
 # signals the agent over its WatchJobs stream).
 CCODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X POST "http://127.0.0.1:8080/api/jobs/$JB/cancel" || true)
 [ "$CCODE" = "200" ] || { echo ">> cancel request rejected (http $CCODE)" >&2; exit 1; }
-log ">> cancellation issued"
+C_T0_MS=$(date +%s%3N)
+log ">> cancellation issued (at ${C_T0_MS})"
 
 # TOLERANT PROBES (SOFT witnesses; the environmental log pathology can hide
 # or erase lines — the MANDATORY proofs below ride durable media).
@@ -215,6 +220,23 @@ probe_soft() {
   log "   SOFT: $what remained unreadable (log pathology); the durable-media proofs cover it"
   return 0
 }
+# The three probe_soft FIRES below are placed AFTER the unwound-window
+# assertion on purpose: each carries a 15 s patience budget that would
+# inflate the measured window under heavy log pathology.
+# The job ends cancelled (MANDATORY: REST state, durable medium).
+e2e_wait_for_status "$JB" 5 'job cancelled status' >/dev/null
+C_T1_MS=$(date +%s%3N)
+UNWIND_MS=$(( C_T1_MS - C_T0_MS ))
+# HARD (wall clock, durable medium): the UNWOUND WINDOW. Measured from the
+# cancel ISSUE straight to the TERMINAL cancelled state — nothing sits
+# between them. Mid-run means the sleeper still owes ≈28 s of its 30 s
+# life; a prompt unwind lands FAR under that. Pre-F-31 §3 this window
+# stretched toward the sleeper's full remainder (the orphan held the step's
+# pipes) — the bound below is the discrimination threshold.
+gt_float 15000 "$UNWIND_MS" \
+  || { echo ">> the job took ${UNWIND_MS} ms to reach terminal cancelled state: the descendant tree was NOT killed promptly (want < 15000 ms; the 30 s sleeper owed ~28 s of life)" >&2; diag_dump "$WORK/agent.log"; exit 1; }
+log "   HARD: prompt unwind — terminal cancelled state ${UNWIND_MS} ms after the cancel issue (≪ the sleeper's ~28 s remaining life)"
+# CORROBORATION (fires now, outside the measured window):
 # The agent's NOTICE (receipt of the cancellation + broadcast attempt)...
 probe_soft 'agent: cancellation noticed' "$JB" "the agent's cancellation notice"
 # ...and the worker's ACTION on the relayed signal (the HARD proof is the
@@ -227,8 +249,6 @@ probe_soft 'cancellation signalled over the supervision channel (acting)' "$JB" 
 # while the poll-wins-the-race path is unit-pinned
 # (TestWorkerCancelInterruptsRunningJob).
 probe_soft 'cdrom worker finished' "$JB" "the worker's terminal self-report"
-# The job ends cancelled (MANDATORY: REST state, durable medium).
-e2e_wait_for_status "$JB" 5 'job cancelled status' >/dev/null
 # FREEZE the log for the timeline extractions below.
 cp -a "$WORK/agent.log" "$WORK/agent.snap.B" 2>/dev/null || true
 # opt_ts <pattern>: the ms-epoch of the frozen line, or '' when the line

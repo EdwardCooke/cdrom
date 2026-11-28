@@ -128,7 +128,7 @@ by the uncharged-admission flaw above. The 12-metrics tripwire stays armed;
 a future breach with `concurrency_admitted=1` on the violator would indict
 the release path instead.
 
-### 3. Shell steps honour cancellation LAZILY (grandchildren hold the pipe) — PARKED (2026-11-11)
+### 3. Shell steps honour cancellation LAZILY (grandchildren hold the pipe) — LANDED (2026-11-14)
 
 **Symptom (witnessed 2026-11-11, F-30.4 Slice 2 e2e authoring).** Cancelling
 a running `shell` step whose command forks descendants (e.g.
@@ -175,6 +175,48 @@ works identically; the wart merely stretches the cancel demo's wall clock),
 touches the cross-platform requirement (Windows Job Object leg), and risks
 changing behaviour of LONG-DESCENDANT steps that operators may rely on
 today (a daemon that SHOULD survive its launcher would now be collected).
+
+**LANDED (2026-11-14).** Shell steps now kill their ENTIRE process tree on
+cancel/timeout. Mechanism: the step's command joins its OWN process group
+(unix `SysProcAttr.Setpgid`; Windows `CREATE_NEW_PROCESS_GROUP`), and the
+standard library's context-monitor hook — the handler's OVERRIDE of
+`cmd.Cancel` — tears the group down outright (unix: `SIGKILL` to the
+negative pid; Windows: closing a Job Object handle flagged
+`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, which the kernel enforces atomically
+over every assigned member). Wiring lives in
+`internal/stephandlers/procgroup_unix.go` / `procgroup_windows.go`
+(platform-split, anchored by the Win32-layout size test
+`procgroup_anchor_windows_test.go` — `JOBOBJECT_BASIC_LIMIT_INFORMATION`
+is 64 bytes) and hooks into `shell.go` at `Start`. Killing OUTFRIGHT
+(SIGKILL/close-handle) rather than cooperatively (SIGTERM/interrupt) is
+deliberate: the deadline has ALREADY passed, and a hung grandchild must not
+be able to veto the unwind. Group membership survives fork/exec, so
+grandchildren inherit it; a deliberate DAEMONIZER (`setsid`/double-fork)
+opts out BY CONSTRUCTION and is documented as surviving — the blast-radius
+risk noted above is accepted as an explicit escape hatch, not a hole.
+
+Evidence:
+
+- **DISCRIMINATOR TESTS PINNED** (`internal/stephandlers/shell_test.go`,
+  both pass in ~0.5 s under `-race`; pre-fix they would have sat ~30 s):
+  `TestExecuteTimeoutKillsDescendantTree` backgrounds a 30 s descendant and
+  proves the FILESYSTEM witness — the descendant's `started` marker exists
+  (it truly ran) and its `finished` marker is ABSENT (killed, never slept
+  out its life) — plus the honest `Executor.ErrTimeout` CLASSIFICATION
+  surviving the orphan case; `TestExecuteTimeoutKillsForegroundDescendant`
+  replays the OBSERVED e2e symptom (`echo fg-start; sleep 30`, cancelled
+  mid-sleep) and additionally proves the step STREAMED before dying (the
+  sink captured `fg-start`).
+- **E2E STRENGTHENED** (`scripts/e2e/26-supervision-channel.sh` part B):
+  the disclosed short-sleeper workaround is RETIRED — the sleeper is now
+  full-life (30 s) and a HARD unwound-window assertion demands the job
+  reach its terminal cancelled state < 15 s after the cancel issue (far
+  under the ~28 s the sleeper still owed). The tolerant log probes were
+  moved OUTSIDE the measured window (they carry 15 s patience budgets that
+  would inflate it under the harness's log pathology).
+- **Battery.** `go build ./...`, `go vet ./...`, race-unit suites across
+  the execution layer, and the mandated `GOOS=windows` / `GOOS=darwin`
+  cross-compiles of `./cmd/...` all green.
 
 ### 4. Duplicate agent names clash destructively (twins sabotage each other) — PARKED (2026-11-12)
 
@@ -264,5 +306,5 @@ Slice 3 unique index.
 
 - [x] Definitions separated into their own table (§1, LANDED 2026-11-14 — `job_definitions` + promotion migration + special-casing retired)
 - [x] F-16 "phantom" diagnosed + start-time toll enforced (§2, 2026-11-11; residual release-path caveat noted therein)
-- [ ] Shell steps kill their process group on cancel/timeout (§3, 2026-11-11; unix leg + Windows Job Object)
+- [x] Shell steps kill their process group on cancel/timeout (§3, LANDED 2026-11-14 — unix `Setpgid`+SIGKILL leg + Windows Job Object leg; discriminator tests + e2e 26 hardened)
 - [ ] Duplicate agent names refused while live / distinguished by incarnation (§4, 2026-11-12; complemented by the Slice 3 unique index)

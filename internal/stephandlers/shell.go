@@ -110,6 +110,13 @@ func runShellStep(ctx context.Context, step *dbpb.JobStep, logger *slog.Logger) 
 	}
 
 	cmd := exec.CommandContext(ctx, executable, args...)
+	// Isolate the command into its own teardown scope and learn how to admit
+	// the started child into it (F-31 §3): on POSIX the command joins its own
+	// process group and the context-expiry hook kills the whole group; on
+	// Windows the child is assigned into a KILL_ON_JOB_CLOSE job object.
+	// Keeping exec.CommandContext matters — its context monitor is what
+	// invokes our overridden cmd.Cancel when the step's context expires.
+	link := prepareProcessTeardown(cmd)
 	if workdir := step.GetWorkdir(); workdir != "" {
 		cmd.Dir = workdir
 	}
@@ -143,6 +150,9 @@ func runShellStep(ctx context.Context, step *dbpb.JobStep, logger *slog.Logger) 
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("%q: %w", command, err)
 	}
+	// Admit the started child into its teardown scope (no-op on POSIX; job
+	// adoption on Windows). Immediately after Start the child's Pid is valid.
+	link(cmd)
 
 	// Copy the command's output to the target's local streams and (when a
 	// sink is present) to the sink. Both copies run concurrently so output is

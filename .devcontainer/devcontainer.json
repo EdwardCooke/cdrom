@@ -23,7 +23,21 @@
                         "database": "${workspaceFolder:cdrom}/cdrom.db"
                     }
                 ],
-                "sqltools.useNodeRuntime": true
+                "sqltools.useNodeRuntime": true,
+                "go.lintTool": "golangci-lint",
+                "go.lintOnSave": "off",
+                "go.lintFlags": [
+                    "--fast"
+                ],
+                // The e2e suite archives its stack logs + SQLite snapshots under
+                // .local/e2e/ (bulk, regenerable) — keep them out of Copilot's analysis
+                // and out of search results.
+                "chat.disableAnalysis": [
+                    ".local/**"
+                ],
+                "search.exclude": {
+                    "**/.local": true
+                }
             }
         }
     },

@@ -470,3 +470,103 @@ func TestExecuteNoSinkStillRuns(t *testing.T) {
 		t.Fatalf("Execute: %v", err)
 	}
 }
+
+// The descendant-tree tests below pin F-31 §3: a shell step whose command
+// forks descendants must unwind PROMPTLY on timeout/cancel — the descendants
+// hold the step's output pipes, and pre-§3 the step sat until the LAST
+// descendant exited naturally (~30 s on a 30 s sleeper). A LogSink is
+// REQUIRED in these tests: without one the handler inherits the target's
+// streams (no pipes), and the pipe-holding pathology cannot occur.
+
+// TestExecuteTimeoutKillsDescendantTree cancels a step whose command
+// BACKGROUNDs a long-lived descendant ({ touch started; sleep 30; touch
+// finished }). Proof of the tree kill is filesystem-based (immune to
+// zombie/reaping subtleties): the descendant's "started" marker must exist
+// (it truly ran), and its "finished" marker must ABSENCE (it never slept out
+// its 30 s — it was killed with the tree). Elapsed time must be far inside
+// the descendant's life.
+func TestExecuteTimeoutKillsDescendantTree(t *testing.T) {
+	dir := t.TempDir()
+	started := filepath.Join(dir, "started")
+	finished := filepath.Join(dir, "finished")
+
+	script := "{ touch " + shellQuote(started) + "; sleep 30; touch " + shellQuote(finished) + "; } & echo bg-launched"
+	if runtime.GOOS == "windows" {
+		// Fire-and-forget descendant (no markers — cmd quote-splicing for
+		// them is brittle); the latency + classification assertions still
+		// discriminate the fix.
+		script = `start /b cmd /c "ping -n 31 127.0.0.1 >nul" & echo bg-launched`
+	}
+	step := shellStep(t, script)
+	step.Timeout = durationpb.New(500 * time.Millisecond)
+
+	sink := &recordingSink{}
+	ctx := executor.ContextWithLogSink(context.Background(), sink)
+
+	start := time.Now()
+	err := executor.Execute(ctx, &dbpb.JobSpec{Steps: []*dbpb.JobStep{step}}, testLogger())
+	elapsed := time.Since(start)
+
+	if err == nil {
+		t.Fatal("expected a timeout error, got nil")
+	}
+	if !errors.Is(err, executor.ErrTimeout) {
+		t.Errorf("error = %q, want it to wrap executor.ErrTimeout (classification must survive the orphan case)", err)
+	}
+	if elapsed >= 2*time.Second {
+		t.Errorf("step did not unwind promptly (elapsed %s; a 30 s descendant held the pipes)", elapsed)
+	}
+	if runtime.GOOS != "windows" {
+		if _, serr := os.Stat(started); serr != nil {
+			t.Errorf("descendant never started (missing %s): %+v", started, serr)
+		}
+		if _, ferr := os.Stat(finished); !os.IsNotExist(ferr) {
+			t.Errorf("descendant SURVIVED to completion (%s exists): the tree was not killed", finished)
+		}
+	}
+}
+
+// TestExecuteTimeoutKillsForegroundDescendant reproduces the OBSERVED e2e
+// symptom exactly: a step that echos then sleeps (sh -c 'echo fg-start;
+// sleep 30'), cancelled mid-sleep. Pre-§3 the direct child (sh) died but its
+// child (sleep) kept the pipe open and the step waited ~30 s; post-§3 the
+// whole group/tree goes at once. The sink must have captured "fg-start" —
+// proof the step genuinely ran and streamed before the kill.
+func TestExecuteTimeoutKillsForegroundDescendant(t *testing.T) {
+	var step *dbpb.JobStep
+	if runtime.GOOS == "windows" {
+		step = &dbpb.JobStep{Params: map[string]*dbpb.ParamValue{
+			ParamCommand: stringParam("cmd"),
+			ParamArgs:    stringsParam([]string{"/c", "@echo fg-start & ping -n 31 127.0.0.1 >nul"}),
+		}}
+	} else {
+		step = &dbpb.JobStep{Params: map[string]*dbpb.ParamValue{
+			ParamCommand: stringParam("sh"),
+			ParamArgs:    stringsParam([]string{"-c", "echo fg-start; sleep 30"}),
+		}}
+	}
+	step.Timeout = durationpb.New(500 * time.Millisecond)
+
+	sink := &recordingSink{}
+	ctx := executor.ContextWithLogSink(context.Background(), sink)
+
+	start := time.Now()
+	err := executor.Execute(ctx, &dbpb.JobSpec{Steps: []*dbpb.JobStep{step}}, testLogger())
+	elapsed := time.Since(start)
+
+	if err == nil {
+		t.Fatal("expected a timeout error, got nil")
+	}
+	if !errors.Is(err, executor.ErrTimeout) {
+		t.Errorf("error = %q, want it to wrap executor.ErrTimeout", err)
+	}
+	if elapsed >= 2*time.Second {
+		t.Errorf("step did not unwind promptly (elapsed %s; the descendant held the pipes)", elapsed)
+	}
+	sink.mu.Lock()
+	streamed := strings.Join(sink.stdout, "")
+	sink.mu.Unlock()
+	if !strings.Contains(streamed, "fg-start") {
+		t.Errorf("sink stdout = %q, want it to contain %q (the step must have run before the kill)", streamed, "fg-start")
+	}
+}
