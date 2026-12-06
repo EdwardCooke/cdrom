@@ -83,8 +83,8 @@ func (s *Server) describeRoleClaimMapping() map[string]any {
 		mappings = map[string]string{}
 	}
 	return map[string]any{
-		"role_claim":         roles.RoleClaim,
-		"role_mappings":      mappings,
+		"role_claim":          roles.RoleClaim,
+		"role_mappings":       mappings,
 		"role_claim_as_names": roles.RoleClaimAsNames,
 	}
 }

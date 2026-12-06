@@ -261,11 +261,13 @@ function RoleBindings() {
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();
       }),
-      fetch('/api/users', {signal: controller.signal}).then(response => {
+      // include_deleted so a binding to a deprovisioned user still resolves to
+      // its real username (instead of a bare "user <id>" fallback).
+      fetch('/api/users?include_deleted=true', {signal: controller.signal}).then(response => {
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();
       }),
-      fetch('/api/service-accounts', {signal: controller.signal}).then(response => {
+      fetch('/api/service-accounts?include_deleted=true', {signal: controller.signal}).then(response => {
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();
       }),
@@ -367,6 +369,12 @@ function RoleBindings() {
     ? `Pipeline ${bindingPipelineId(binding)}`
     : 'Platform-wide');
 
+  // The add-binding form offers only ACTIVE principals (the list fetch includes
+  // deleted ones so existing bindings to deprovisioned users still resolve to
+  // their real name, but a deleted principal must not be grantable).
+  const activeUsers = users.filter(user => !field(user, 'deleted_at', 'DeletedAt', 'deletedAt'));
+  const activeServiceAccounts = serviceAccounts.filter(account => !field(account, 'deleted', 'Deleted'));
+
   // Search across the principal name/kind, role, and scope; then sort by the
   // active column (default: Principal, ascending).
   const BINDING_SORT_ACCESSORS = {
@@ -414,14 +422,14 @@ function RoleBindings() {
         {principalKind === 'user' ? (
           <Select aria-label="User" value={principalId} onChange={event => setPrincipalId(event.target.value)} required>
             <option value="" disabled>Choose a user…</option>
-            {users.map(user => (
+            {activeUsers.map(user => (
               <option key={field(user, 'id', 'Id')} value={String(field(user, 'id', 'Id'))}>{userUsername(user)}</option>
             ))}
           </Select>
         ) : (
           <Select aria-label="Service account" value={principalId} onChange={event => setPrincipalId(event.target.value)} required>
             <option value="" disabled>Choose a service account…</option>
-            {serviceAccounts.map(account => (
+            {activeServiceAccounts.map(account => (
               <option key={field(account, 'id', 'Id')} value={String(field(account, 'id', 'Id'))}>
                 {field(account, 'login_name', 'loginName') || field(account, 'display_name', 'displayName') || `service account ${field(account, 'id', 'Id')}`}
               </option>
