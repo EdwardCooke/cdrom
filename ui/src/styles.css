@@ -76,6 +76,13 @@ body { margin: 0; }
 .field label { font-size: 14px; font-weight: 600; }
 .field .optional { color: var(--app-text-faint); font-weight: 400; }
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+/* One http-header row: name, value, sensitive flag, and the Remove button
+   pushed to the right edge. */
+.header-row { display: flex; align-items: center; gap: 8px; }
+.header-row > :first-child { flex: 1; min-width: 0; }
+.header-row > :nth-child(2) { flex: 2; min-width: 0; }
+.header-sensitive { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 400; white-space: nowrap; }
+.header-row > button { margin-left: auto; }
 .jobs-heading { margin-top: 8px; }
 .job-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 16px; margin-bottom: 16px; background: var(--app-surface); border: 1px solid var(--app-border); border-radius: 6px; }
 .job-card .field { width: 100%; }
@@ -98,6 +105,9 @@ h2 { font-size: 16px; margin: 0; }
 .pipeline-row p { margin: 4px 0 0; color: var(--app-text-muted); }
 .pipeline-icon { color: var(--app-accent); }
 .pipeline-id { margin-left: auto; color: var(--app-text-faint); font-size: 12px; }
+/* The row's main content grows so the trailing action buttons line up on the
+   right edge across rows (as on the pipeline rows). */
+.credential-main { flex: 1; min-width: 0; }
 .field-hint { color: var(--app-text-faint); font-size: 12px; }
 .source-panel { display: flex; align-items: center; gap: 12px; padding: 12px 20px 16px 50px; background: var(--app-bg); border-top: 1px dashed var(--app-border); }
 .source-panel-empty { justify-content: space-between; }

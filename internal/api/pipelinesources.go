@@ -124,7 +124,7 @@ func (s *Server) listPipelineSources(w http.ResponseWriter, r *http.Request) {
 // the source has never synced).
 type pipelineSourceItem struct {
 	*dbpb.PipelineSource
-	PipelineName string                   `json:"pipeline_name,omitempty"`
+	PipelineName string                    `json:"pipeline_name,omitempty"`
 	State        *dbpb.PipelineSourceState `json:"state,omitempty"`
 }
 
@@ -575,9 +575,9 @@ func (s *Server) reimportPipelineFile(ctx context.Context, pipelineID int64, nam
 		SecretSources:   secretSources,
 		// The file's periodic-refresh policy (may be ABSENT — a file that
 		// declares none resets the pipeline to the system default cadence).
-		HasPeriodicRefresh:          true,
-		PeriodicRefreshInterval:     policy.interval,
-		PeriodicRefreshSchedule:     policy.schedule,
+		HasPeriodicRefresh:              true,
+		PeriodicRefreshInterval:         policy.interval,
+		PeriodicRefreshSchedule:         policy.schedule,
 		PeriodicRefreshOverridesAllowed: policy.allowed,
 		// The freshly-fetched definition (verbatim) + its change detector.
 		SourceFile: string(content),

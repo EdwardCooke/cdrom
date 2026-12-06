@@ -1,9 +1,10 @@
 import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {BaseStyles, Button, Select, ThemeProvider} from '@primer/react';
-import {GitBranchIcon, PackageIcon, PlusIcon, SyncIcon} from '@primer/octicons-react';
+import {GitBranchIcon, KeyIcon, PackageIcon, PlusIcon, SyncIcon} from '@primer/octicons-react';
 import CreatePipeline from './create-pipeline';
 import {PipelineSource} from './pipeline-source';
+import SourceCredentials from './source-credentials';
 import './styles.css';
 
 const THEME_STORAGE_KEY = 'cdrom-ui-color-mode';
@@ -39,6 +40,7 @@ function App() {
   const [colorMode, setColorMode] = useState(initialColorMode);
   const [creating, setCreating] = useState(false);
   const [expanded, setExpanded] = useState(null);
+  const [page, setPage] = useState('pipelines');
 
   useEffect(() => {
     try {
@@ -105,15 +107,26 @@ function App() {
               <nav className="nav-list">
                 <button
                   type="button"
-                  className="nav-item nav-current"
-                  aria-current="page"
+                  className={page === 'pipelines' ? 'nav-item nav-current' : 'nav-item'}
+                  aria-current={page === 'pipelines' ? 'page' : undefined}
+                  onClick={() => {setPage('pipelines'); setCreating(false);}}
                 >
                   <GitBranchIcon size={16} /> Pipelines
+                </button>
+                <button
+                  type="button"
+                  className={page === 'credentials' ? 'nav-item nav-current' : 'nav-item'}
+                  aria-current={page === 'credentials' ? 'page' : undefined}
+                  onClick={() => {setPage('credentials'); setCreating(false);}}
+                >
+                  <KeyIcon size={16} /> Source credentials
                 </button>
               </nav>
             </aside>
             <main className="main">
-              {creating ? (
+              {page === 'credentials' ? (
+                <SourceCredentials />
+              ) : creating ? (
                 <CreatePipeline
                   onCancel={() => setCreating(false)}
                   onCreated={pipeline => {

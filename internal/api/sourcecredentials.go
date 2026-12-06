@@ -206,6 +206,31 @@ func (s *Server) updateSourceCredential(w http.ResponseWriter, r *http.Request) 
 		httpError(w, http.StatusBadRequest, "invalid body: %v", err)
 		return
 	}
+	// A sensitive header whose value is EMPTY means "keep the stored value":
+	// the UI cannot display the stored secret (it is redacted on read), so it
+	// sends the header back with a blank value when the user did not retype
+	// it. Fill each such value from the stored credential BEFORE encryption,
+	// so an untouched sensitive header is preserved instead of wiped (the
+	// update is a full replacement). A non-sensitive header's value is stored
+	// in plaintext and returned as-is, so the UI always sends it back intact.
+	if len(req.Headers) > 0 {
+		stored, err := s.clients.Database.GetSourceCredential(r.Context(), &dbpb.GetSourceCredentialRequest{Name: name})
+		if err != nil {
+			grpcError(w, err)
+			return
+		}
+		storedValues := make(map[string]string, len(stored.GetHeaders()))
+		for _, h := range stored.GetHeaders() {
+			storedValues[strings.ToLower(h.GetName())] = h.GetValue()
+		}
+		for i, h := range req.Headers {
+			if h.Sensitive && h.Value == "" {
+				if value, ok := storedValues[strings.ToLower(h.Name)]; ok {
+					req.Headers[i].Value = value
+				}
+			}
+		}
+	}
 	encrypted, err := s.sourceCredentialSecretsToProto(r.Context(), &req)
 	if err != nil {
 		httpError(w, http.StatusBadRequest, "invalid secret material: %v", err)
