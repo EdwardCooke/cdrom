@@ -218,7 +218,7 @@ Evidence:
   the execution layer, and the mandated `GOOS=windows` / `GOOS=darwin`
   cross-compiles of `./cmd/...` all green.
 
-### 4. Duplicate agent names clash destructively (twins sabotage each other) — PARKED (2026-11-12)
+### 4. Duplicate agent names clash destructively (twins sabotage each other) — LANDED (2026-11-28; upgraded to the SHARED NAME LEASE, HA-ready, 2026-12-05)
 
 **Situation (analysed 2026-11-12).** The agent name is the SOLE identity
 axis across registration, credential binding (F-30.3), the API's
@@ -271,40 +271,142 @@ copied, two pods can legitimately hold IDENTICAL credentials for the same
 name — the system cannot CRYPTOGRAPHICALLY distinguish twins, so the cure
 is POLICY (enforcement + loud refusal), not stronger signing.
 
-**Proposed fix (THIS ITEM).**
-- PRIMARY (safe, cheap): **refuse to STEAL a live name.** `RegisterAgent`
-  checks the incumbent's liveness (`s.live[name].lastSeen` younger than ≈3×
-  the heartbeat interval): fresh incumbent ⇒ `FailedPrecondition` "name is
-  taken by a live agent" (visible at BOOT, not as downstream carnage);
-  stale incumbent ⇒ today's eviction + takeover. Tune: the staleness
-  margin must exceed crash-loop restart windows (else a genuinely crashed
-  agent starves its own replacement).
-- SECONDARY (cosmetic, optional): tag the `Agent` row with an incarnation
-  `generation` (fresh UUID at registration) surfaced in audit/UI/(perhaps)
-  metric labels, distinguishing twins' HISTORIES where they lawfully
-  coexist (after the fix, only across disjoint lifespans). Buys no SAFETY
-  (does not attribute a live twin's actions to the right seat) — purely
-  forensic.
-- COMPLEMENT: the Slice 3 unique index on `job_executions` removes the
-  DATA-INTEGRITY face (double executions); this item removes the
-  CONTROL-PLANE faces (flapping, abandonment storms). Together, duplicate
-  names degrade to a boot-time error.
+**Design (settled at landing).** Exclusivity is arbitrated by a SHARED
+NAME LEASE in the Database service — the F-23 lease primitives
+(`AcquireLease`/`ReleaseLease`/`GetLease`, the portable
+update-then-insert CAS, namespaced `agent-name:<name>`), so the judgment
+SPANS EVERY API POD (the pod-local contact clock that shipped first was
+retired as the LEGACY posture for incarnations-less registrants). The
+lease HOLDER is the agent's **INCARNATION** — a uuid minted ONCE and
+persisted in a local file (default: beside the credential file,
+`<credfile>.incarnation`; overridable via `incarnation_file` /
+`CDROM_AGENT_INCARNATION_FILE`) — not the API pod (a twin could dodge it
+by landing elsewhere) and not barely the name (a crash-restart would
+fight its own ghost). With the
+incarnation as holder:
 
-**Acceptance idea.** Twin A live; twin B (same name/group) attempts to
-register ⇒ B FAILS LOUDLY (distinct error naming the incumbent), A
-undisturbed (stream intact, executions not burned). Kill A; after the
-staleness margin B retries ⇒ B succeeds and takes over (eviction +
-abandonment behave as today). The single-name e2e fleet stays green.
+- **Fast autorestart (the hard case):** a SIGKILLed agent's supervisor
+  restarts it in ≪ the liveness window; the restart presents the SAME
+  incarnation and re-acquires ITS OWN lease INSTANTLY (CAS holder-match)
+  — no wait, no refusal. Persistence is what buys this: a per-boot
+  identity would lose the lease war to a lucky rival.
+- **True twin:** a different machine ⇒ a different incarnation ⇒ refused
+  fleet-wide while the holder's renewals are fresh (`FailedPrecondition`
+  naming the holder), wherever it lands.
+- **Departure:** the holder stops renewing (death); the lease goes stale
+  after `nameLeaseLivenessWindow = 3 × heartbeatInterval` (30 s — the
+  same tune as before, now measured against the SHARED renewal clock) and
+  any incarnation may take over. Clean deregistration RELEASES the lease
+  (holder-checked), so the successor is admitted instantly.
+- **Conservative bias unchanged:** a wrongly refused successor waits for
+  its next retry (loud, self-healing); the data face is defended
+  fleet-wide by the Slice 3 unique ACTIVE-coordinate index regardless.
 
-Deferred BECAUSE: orthogonal to the F-30.4 slices; engages only in a
-configuration the doctrine already forbids; the enforcement margin
-interacts with crash-loop restart dynamics (needs a dedicated e2e timing
-fixture); and the worst data-integrity face is already retired by the
-Slice 3 unique index.
+**Surfaces threaded.** The incarnation rides the target-surface identity
+verbs: `RegisterAgent` (acquire-or-refuse), `Heartbeat` (renew + detect
+seizure — a beat that finds a FOREIGN holder reports `lease_displaced`
+(pod-affinity-proof) and, sustained past one grace window, tears the
+watch stream down so the agent re-registers to CONTEST the name),
+`WatchJobs`-open / `ListPendingJobs` / `StartJobExecution` (admitted only
+for the lease holder — a displaced agent draws no work for a contested
+name), `DeregisterAgent` (release). Registrants with NO incarnation
+(legacy posture) fall back to the pod-local contact-clock judgment.
+
+**Secondary cosmetic (incarnation `generation` TAG on the Agent row): NOT
+taken** — the incarnation NOW plays the substantive role (lease holder),
+making the forensic tag redundant; the COMPLEMENT stands as analysed
+(unique index = data face; this fix = control-plane face).
+
+**Acceptance (MET — the ideas, realized, HA-hardened).** Twin A live;
+twin B (same name/group, its own COPY of the credential file — the
+realistic cloned-image case) attempts to register ⇒ B FAILS LOUDLY
+(distinct `FailedPrecondition` naming the holder incarnation; B's boot
+log carries the refusal and it keeps retrying), A undisturbed (a job to
+the group launches UNDER A and succeeds). Kill A; B's retry ladder
+acquires the stale lease ⇒ B succeeds and a second job succeeds under B.
+CROSS-POD VARIANT: A on API pod 1, B on API pod 2 (same database) ⇒ B
+REFUSED TOO (the lease arbitrates fleet-wide — the pod-local guard could
+not see B). Fast-restart variant: same incarnation re-registers while its
+own lease is still fresh ⇒ admitted INSTANTLY (unit-pinned). The
+single-name e2e fleet stays green (e2e 27's successor re-registration
+rides the same-incarnation reclaim — unaffected).
+
+**LANDED (2026-11-28 pod-local; UPGRADED 2026-12-05 to the shared lease —
+HA is a hard requirement).** Evidence:
+
+- **LEASE GUARD** (`internal/api/grpc.go`): `assertNameOwnership` (the
+  registration edge: `AcquireLease` for the registrant's incarnation;
+  refusal evidenced via `GetLease`) + `renewNameLease` / `releaseNameLease`
+  / `requireNameLease` (heartbeat / deregister / work-verb gates) +
+  `noteSeizure` / `clearSeizure` (the symmetric seizure teardown, grace =
+  one heartbeat, mirroring the credential-loss bound) +
+  `nameLeaseLivenessWindow` / `nameLeaseTTLBudget` (30 s / 24 h).
+  `assertNameContactClock` retains the LEGACY posture for incarnations-less
+  registrants.
+- **INCARNATION** (`internal/agent/incarnation.go`): `LoadOrCreateIncarnation`
+  (read-or-mint, atomic write 0600, corrupted-content remint) +
+  `DefaultIncarnationPath` (colocated with the credential file). Wired in
+  `cmd/agent` (fatal at boot when unresolved — the agent cannot
+  participate in name arbitration without a stable holder identity).
+- **PROTOTYPES** (`proto/cdrom/api/v1/api.proto`, regenerated):
+  `incarnation` on `RegisterAgentRequest` / `HeartbeatRequest` /
+  `WatchJobsRequest` / `ListPendingJobsRequest` /
+  `StartJobExecutionRequest` / `DeregisterAgentRequest`;
+  `lease_displaced` on `HeartbeatResponse`.
+- **UNIT DISCRIMINATORS** (`internal/api/namelease_test.go`, over a
+  faithful lease-CAS simulator, all pass): first-registrar-wins + foreign
+  refusal NAMING the holder; **fast-restart instant** (same incarnation,
+  fresh lease ⇒ admitted; a rival is still refused meanwhile);
+  stale-yields (skewed clock past the window ⇒ rival takeover);
+  release-on-deregister (instant successor + forge-resistant holder-check);
+  heartbeat renewal + seizure detection + sustained-seizure stream teardown;
+  work-verb admission (holder yes / rival `PermissionDenied` / legacy
+  posture yes); watch-open lease requirement. The LEGACY contact-clock
+  discriminators (`namesteal_test.go`) remain green for the no-incarnation
+  posture.
+- **E2E 28 UPDATED** (`scripts/e2e/28-duplicate-agent-names.sh`): now
+  incarnation-based (twin B's copied credential + its OWN minted
+  incarnation ⇒ cross-machine realism); phases unchanged (refusal loud at
+  boot; SIGKILL ⇒ takeover at T+32 s — the liveness window + retry slack).
+  Green standalone (plaintext-leg run 2026-12-05) AND inside the full mTLS
+  `make e2e` suite (2026-12-06, takeover at T+33 s).
+- **E2E 29 ADDED** (`scripts/e2e/29-ha-name-leases.sh`, wired into
+  `scripts/e2e.sh`): the CROSS-POD discriminator — a second API instance
+  over the same database (gRPC :7121 / HTTP :8086 / metrics :9115); agent
+  A on pod 1, twin B on pod 2 ⇒ B REFUSED (the pod-local guard would have
+  admitted it — this is the HA proof); SIGKILL A ⇒ B's retry ladder takes
+  over at T+33 s and the succession-era job succeeds. Green standalone
+  (plaintext-leg run 2026-12-05) AND inside the full mTLS `make e2e` suite
+  (2026-12-06 — the harness's cert-generation defect, root-caused and fixed
+  that day, finally let the mTLS leg run; see the note below).
+- **BATTERY.** `go build ./...`, `go vet ./...`, module-wide unit sweep,
+  race suites over the changed packages (skipping the pre-existing racy
+  `TestSourceRefreshLoopSyncsDueSource` fixture), and the mandated
+  `GOOS=windows` / `GOOS=darwin` cross-compiles of `./cmd/...` all green.
+- **NO BACKWARDS COMPAT** (project policy): the incarnation is MANDATORY
+  for the agent binary (boot-fatal when unresolved); the no-incarnation
+  fallback exists solely for the LEGACY wire posture (other callers of the
+  gRPC verbs), not as a compat shim for old agents.
+
+**Harness repair (2026-12-06).** The mTLS e2e leg's "IdP did not start
+serving" failure — attributed to an environmental curl/OpenSSL 4.x
+incompatibility on 2026-11-28 — was MISDIAGNOSED: the defect lived in the
+HARNESS'S OWN CERTIFICATE GENERATION. `scripts/gencerts.sh` emitted a CA and
+a leaf with IDENTICAL subjects (`C=US,O=cdrom,CN=cdrom`); strict OpenSSL
+chain-building (curl 8.20 / s_client) rejects that symmetry (error 18,
+"self-signed certificate" at depth 0) while Go's lenient x509 tolerates it —
+hence the whole Go mesh worked and every curl probe of the IdP's HTTPS
+surface died (the readiness wait timed out amid the RST storm). Minimal
+differential proof: vary ONLY the CA subject ⇒ `openssl verify` flips from
+error 18 to OK. Fix: differentiate the CA's subject (`CN=cdrom-ca`) +
+explicit CA keyUsage (`digitalSignature,keyCertSign,cRLSign`); consumers
+trust the `ca.crt` file, not its subject, so the change is invisible to the
+mesh. Certified: `make e2e` (FULL SUITE, mutual TLS, all 29 scenarios)
+green 2026-12-06.
 
 ## Checklist
 
 - [x] Definitions separated into their own table (§1, LANDED 2026-11-14 — `job_definitions` + promotion migration + special-casing retired)
 - [x] F-16 "phantom" diagnosed + start-time toll enforced (§2, 2026-11-11; residual release-path caveat noted therein)
 - [x] Shell steps kill their process group on cancel/timeout (§3, LANDED 2026-11-14 — unix `Setpgid`+SIGKILL leg + Windows Job Object leg; discriminator tests + e2e 26 hardened)
-- [ ] Duplicate agent names refused while live / distinguished by incarnation (§4, 2026-11-12; complemented by the Slice 3 unique index)
+- [x] Duplicate agent names refused while live — HA (§4, LANDED 2026-11-28 pod-local; UPGRADED 2026-12-05 to the SHARED NAME LEASE: Database-service arbitration spanning every API pod, incarnation = persistent lease holder (fast crash-restarts reclaim their own lease instantly; true twins refused fleet-wide), work verbs gated on lease ownership, seizure-driven re-registration, audited; unit discriminators + e2e 28 (single-pod) + e2e 29 (cross-pod); complemented by the Slice 3 unique index)

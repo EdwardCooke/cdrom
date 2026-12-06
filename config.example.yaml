@@ -56,6 +56,14 @@ db:
 # jobs targeting an environment are dispatched to the live agents registered
 # for it. Comma-separated via CDROM_AGENT_ENVIRONMENTS.
 #agent_environments: [dev, staging]
+# Incarnation file (F-31 §4, HA): the agent's persistent identity token
+# (uuid), minted once and stored here — it is the HOLDER of the name's shared
+# lease (the fleet-wide arbiter of name exclusivity). A crash-restarted agent
+# re-acquires ITS OWN lease instantly; a twin (different incarnation) is
+# refused while the holder's renewals are fresh. Defaults to beside the
+# credential file (<credential_file>.incarnation). Relocate the agent by
+# copying BOTH files. Environment: CDROM_AGENT_INCARNATION_FILE.
+#incarnation_file: /var/lib/cdrom/agent.incarnation
 
 # Job an ephemeral worker was spawned to execute (used by the agent).
 #agent_job_id: "123"

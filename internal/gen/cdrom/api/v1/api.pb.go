@@ -456,6 +456,15 @@ type RegisterAgentRequest struct {
 	Name    string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Group   string                 `protobuf:"bytes,2,opt,name=group,proto3" json:"group,omitempty"`
 	Address string                 `protobuf:"bytes,3,opt,name=address,proto3" json:"address,omitempty"`
+	// incarnation is the agent's PERSISTENT IDENTITY TOKEN (F-31 §4, HA):
+	// a uuid the agent mints once for its (name) and reuses across restarts
+	// (stored beside its credential file). It is the LEADER of the name's
+	// shared lease: a registrar whose incarnation does not hold a live lease
+	// on the name is refused (another incarnation owns it); a registrar whose
+	// incarnation holds a stale/free lease ACQUIRES it (fast crash-restarts
+	// reclaim their own lease instantly). Empty = the pre-lease posture
+	// (judged by the pod-local contact clock, single-pod deployments).
+	Incarnation string `protobuf:"bytes,6,opt,name=incarnation,proto3" json:"incarnation,omitempty"`
 	// environments are the names of the environments this agent belongs to
 	// (F-17); the agent declares them at registration (configurable, multiple).
 	// Re-registration (e.g. after a restart) updates the membership.
@@ -519,6 +528,13 @@ func (x *RegisterAgentRequest) GetAddress() string {
 	return ""
 }
 
+func (x *RegisterAgentRequest) GetIncarnation() string {
+	if x != nil {
+		return x.Incarnation
+	}
+	return ""
+}
+
 func (x *RegisterAgentRequest) GetEnvironments() []string {
 	if x != nil {
 		return x.Environments
@@ -534,8 +550,11 @@ func (x *RegisterAgentRequest) GetLabels() map[string]string {
 }
 
 type DeregisterAgentRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// incarnation is the deregistering agent's identity token (F-31 §4);
+	// the name's lease is released only if THIS incarnation holds it.
+	Incarnation   string `protobuf:"bytes,2,opt,name=incarnation,proto3" json:"incarnation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -577,9 +596,20 @@ func (x *DeregisterAgentRequest) GetName() string {
 	return ""
 }
 
+func (x *DeregisterAgentRequest) GetIncarnation() string {
+	if x != nil {
+		return x.Incarnation
+	}
+	return ""
+}
+
 type HeartbeatRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// incarnation is the beating agent's identity token (F-31 §4); the beat
+	// RENews the name's lease for it and detects a seized lease (symmetric
+	// teardown so a displaced agent re-registers until it wins back).
+	Incarnation   string `protobuf:"bytes,2,opt,name=incarnation,proto3" json:"incarnation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -621,13 +651,27 @@ func (x *HeartbeatRequest) GetName() string {
 	return ""
 }
 
+func (x *HeartbeatRequest) GetIncarnation() string {
+	if x != nil {
+		return x.Incarnation
+	}
+	return ""
+}
+
 type HeartbeatResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// poll_interval_seconds is the interval the API recommends the agent use
 	// for heartbeats.
 	PollIntervalSeconds int32 `protobuf:"varint,1,opt,name=poll_interval_seconds,json=pollIntervalSeconds,proto3" json:"poll_interval_seconds,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// lease_displaced is TRUE when the beating agent's incarnation no longer
+	// holds its name's lease (F-31 §4, HA): another incarnation took it over
+	// (the holder died and a rival reclaimed the stale lease). The agent must
+	// RE-REGISTER to contest the name (its resilient registration settles the
+	// dispute: it wins back a stale lease, or keeps retrying while a live
+	// rival holds it).
+	LeaseDisplaced bool `protobuf:"varint,2,opt,name=lease_displaced,json=leaseDisplaced,proto3" json:"lease_displaced,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *HeartbeatResponse) Reset() {
@@ -665,6 +709,13 @@ func (x *HeartbeatResponse) GetPollIntervalSeconds() int32 {
 		return x.PollIntervalSeconds
 	}
 	return 0
+}
+
+func (x *HeartbeatResponse) GetLeaseDisplaced() bool {
+	if x != nil {
+		return x.LeaseDisplaced
+	}
+	return false
 }
 
 type Job struct {
@@ -1374,7 +1425,11 @@ type WatchJobsRequest struct {
 	// environments are the names of the environments this agent belongs to
 	// (F-17); the API uses them to route jobs that target an environment to the
 	// agents that registered it.
-	Environments  []string `protobuf:"bytes,3,rep,name=environments,proto3" json:"environments,omitempty"`
+	Environments []string `protobuf:"bytes,3,rep,name=environments,proto3" json:"environments,omitempty"`
+	// incarnation is the watcher's identity token (F-31 §4); opening the
+	// stream requires the watcher to hold the name's lease (a stream is
+	// contact — the API will not hold a stream for a displaced agent).
+	Incarnation   string `protobuf:"bytes,4,opt,name=incarnation,proto3" json:"incarnation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1428,6 +1483,13 @@ func (x *WatchJobsRequest) GetEnvironments() []string {
 		return x.Environments
 	}
 	return nil
+}
+
+func (x *WatchJobsRequest) GetIncarnation() string {
+	if x != nil {
+		return x.Incarnation
+	}
+	return ""
 }
 
 // CancelJobRequest asks the API to signal the execution target running the
@@ -1527,7 +1589,11 @@ type StartJobExecutionRequest struct {
 	// job_id is the job the agent is starting.
 	JobId int64 `protobuf:"varint,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
 	// agent_name is the agent starting the job.
-	AgentName     string `protobuf:"bytes,2,opt,name=agent_name,json=agentName,proto3" json:"agent_name,omitempty"`
+	AgentName string `protobuf:"bytes,2,opt,name=agent_name,json=agentName,proto3" json:"agent_name,omitempty"`
+	// incarnation is the starter's identity token (F-31 §4); a start is
+	// admitted only for the incarnation that holds the name's lease (a
+	// displaced agent must not charge work to a contested name).
+	Incarnation   string `protobuf:"bytes,3,opt,name=incarnation,proto3" json:"incarnation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1572,6 +1638,13 @@ func (x *StartJobExecutionRequest) GetJobId() int64 {
 func (x *StartJobExecutionRequest) GetAgentName() string {
 	if x != nil {
 		return x.AgentName
+	}
+	return ""
+}
+
+func (x *StartJobExecutionRequest) GetIncarnation() string {
+	if x != nil {
+		return x.Incarnation
 	}
 	return ""
 }
@@ -1906,7 +1979,11 @@ type ListPendingJobsRequest struct {
 	// A pending job that targets one of them is returned even when its target
 	// group differs from `group`, so an agent that serves an environment picks
 	// up its jobs on the poll (catch-up) path.
-	Environments  []string `protobuf:"bytes,2,rep,name=environments,proto3" json:"environments,omitempty"`
+	Environments []string `protobuf:"bytes,2,rep,name=environments,proto3" json:"environments,omitempty"`
+	// incarnation is the polling agent's identity token (F-31 §4); the poll
+	// is admitted only for the incarnation that holds the name's lease (a
+	// displaced agent must not draw work for a contested name).
+	Incarnation   string `protobuf:"bytes,3,opt,name=incarnation,proto3" json:"incarnation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1953,6 +2030,13 @@ func (x *ListPendingJobsRequest) GetEnvironments() []string {
 		return x.Environments
 	}
 	return nil
+}
+
+func (x *ListPendingJobsRequest) GetIncarnation() string {
+	if x != nil {
+		return x.Incarnation
+	}
+	return ""
 }
 
 type ListPendingJobsResponse struct {
@@ -3612,22 +3696,26 @@ const file_cdrom_api_v1_api_proto_rawDesc = "" +
 	"\x06labels\x18\x06 \x03(\v2\x1f.cdrom.api.v1.Agent.LabelsEntryR\x06labels\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x81\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa3\x02\n" +
 	"\x14RegisterAgentRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05group\x18\x02 \x01(\tR\x05group\x12\x18\n" +
-	"\aaddress\x18\x03 \x01(\tR\aaddress\x12\"\n" +
+	"\aaddress\x18\x03 \x01(\tR\aaddress\x12 \n" +
+	"\vincarnation\x18\x06 \x01(\tR\vincarnation\x12\"\n" +
 	"\fenvironments\x18\x04 \x03(\tR\fenvironments\x12F\n" +
 	"\x06labels\x18\x05 \x03(\v2..cdrom.api.v1.RegisterAgentRequest.LabelsEntryR\x06labels\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\",\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"N\n" +
 	"\x16DeregisterAgentRequest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\"&\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
+	"\vincarnation\x18\x02 \x01(\tR\vincarnation\"H\n" +
 	"\x10HeartbeatRequest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\"G\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
+	"\vincarnation\x18\x02 \x01(\tR\vincarnation\"p\n" +
 	"\x11HeartbeatResponse\x122\n" +
-	"\x15poll_interval_seconds\x18\x01 \x01(\x05R\x13pollIntervalSeconds\"\xca\x0f\n" +
+	"\x15poll_interval_seconds\x18\x01 \x01(\x05R\x13pollIntervalSeconds\x12'\n" +
+	"\x0flease_displaced\x18\x02 \x01(\bR\x0eleaseDisplaced\"\xca\x0f\n" +
 	"\x03Job\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1f\n" +
 	"\vpipeline_id\x18\x02 \x01(\x03R\n" +
@@ -3699,20 +3787,22 @@ const file_cdrom_api_v1_api_proto_rawDesc = "" +
 	"assignment\x12C\n" +
 	"\fcancellation\x18\x02 \x01(\v2\x1d.cdrom.api.v1.JobCancellationH\x00R\fcancellation\x12.\n" +
 	"\x05nudge\x18\x03 \x01(\v2\x16.cdrom.api.v1.JobNudgeH\x00R\x05nudgeB\t\n" +
-	"\amessage\"k\n" +
+	"\amessage\"\x8d\x01\n" +
 	"\x10WatchJobsRequest\x12\x1d\n" +
 	"\n" +
 	"agent_name\x18\x01 \x01(\tR\tagentName\x12\x14\n" +
 	"\x05group\x18\x02 \x01(\tR\x05group\x12\"\n" +
-	"\fenvironments\x18\x03 \x03(\tR\fenvironments\")\n" +
+	"\fenvironments\x18\x03 \x03(\tR\fenvironments\x12 \n" +
+	"\vincarnation\x18\x04 \x01(\tR\vincarnation\")\n" +
 	"\x10CancelJobRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\x03R\x05jobId\"\x1f\n" +
 	"\rGetJobRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\x03R\x02id\"P\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\"r\n" +
 	"\x18StartJobExecutionRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\x03R\x05jobId\x12\x1d\n" +
 	"\n" +
-	"agent_name\x18\x02 \x01(\tR\tagentName\"l\n" +
+	"agent_name\x18\x02 \x01(\tR\tagentName\x12 \n" +
+	"\vincarnation\x18\x03 \x01(\tR\vincarnation\"l\n" +
 	"\x19StartJobExecutionResponse\x12\x18\n" +
 	"\astarted\x18\x01 \x01(\bR\astarted\x12\x1b\n" +
 	"\tjob_token\x18\x03 \x01(\tR\bjobToken\x12\x18\n" +
@@ -3731,10 +3821,11 @@ const file_cdrom_api_v1_api_proto_rawDesc = "" +
 	"\x05valid\x18\x01 \x01(\bR\x05valid\x12\x1d\n" +
 	"\n" +
 	"agent_name\x18\x02 \x01(\tR\tagentName\x12\x18\n" +
-	"\aenabled\x18\x03 \x01(\bR\aenabled\"R\n" +
+	"\aenabled\x18\x03 \x01(\bR\aenabled\"t\n" +
 	"\x16ListPendingJobsRequest\x12\x14\n" +
 	"\x05group\x18\x01 \x01(\tR\x05group\x12\"\n" +
-	"\fenvironments\x18\x02 \x03(\tR\fenvironments\"@\n" +
+	"\fenvironments\x18\x02 \x03(\tR\fenvironments\x12 \n" +
+	"\vincarnation\x18\x03 \x01(\tR\vincarnation\"@\n" +
 	"\x17ListPendingJobsResponse\x12%\n" +
 	"\x04jobs\x18\x01 \x03(\v2\x11.cdrom.api.v1.JobR\x04jobs\"\xe3\x04\n" +
 	"\x16ReportJobStatusRequest\x12\x15\n" +

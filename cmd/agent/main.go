@@ -11,10 +11,10 @@ import (
 	"os/signal"
 	"syscall"
 
-	"cdrom/internal/config"
-	apipb "cdrom/internal/gen/cdrom/api/v1"
 	"cdrom/internal/agent"
+	"cdrom/internal/config"
 	"cdrom/internal/credfile"
+	apipb "cdrom/internal/gen/cdrom/api/v1"
 	"cdrom/internal/grpcutil"
 	"cdrom/internal/logging"
 	"cdrom/internal/metrics"
@@ -93,11 +93,17 @@ func main() {
 		API:                apipb.NewAPIClient(apiConn),
 		AgentRoot:          cfg.AgentRoot,
 		CredentialSupplier: credentialSupplier,
+		CredentialFile:     credPath,
+		// F-31 §4 (HA): the incarnation file (persistent identity token, the
+		// holder of the name's shared lease). Explicit path wins; the default
+		// is BESIDE THE CREDENTIAL FILE (colocation: relocate the agent, copy
+		// both).
+		IncarnationFile: cfg.IncarnationFile,
 		// The API's HTTP surface (for the auto-renew loop's self-service
 		// renew calls, F-30.3 S3): the gRPC address's host/port with the
 		// HTTP port substituted when they differ (the conventional pairing
 		// 7105 → 8080); the APIHTTPAddress config is authoritative when set.
-		APIHTTPBase:   apiHTTPBase(cfg),
+		APIHTTPBase:     apiHTTPBase(cfg),
 		AutoRenewWindow: cfg.AutoRenewAheadOfExpiry,
 		// F-30.4: the LAUNCHER SEAM — the agent's supervision core is
 		// substrate-blind; bringing workers UP is delegated to the injected
@@ -127,6 +133,7 @@ func main() {
 	}
 	logger.Info("cdrom agent stopped")
 }
+
 // apiHTTPBase is the API's HTTP surface (for the auto-renew loop's
 // self-service renew calls, F-30.3 S3): the configured API HTTP address
 // (default 127.0.0.1:8080) with a scheme. The API's HTTP face is PLAINTEXT

@@ -151,6 +151,14 @@ type Config struct {
 	// adopts a rotated token live (F-30.3 S3). Only the agent binary uses it.
 	CredentialFile string
 
+	// IncarnationFile is the path of the agent's INCARNATION FILE (F-31 §4,
+	// HA): the persistent identity token (uuid) that is the HOLDER of the
+	// name's shared lease — the fleet-wide arbiter of name exclusivity. The
+	// agent loads it at boot (minting once, persisting across restarts). Empty
+	// = the default (beside the credential file, "<credfile>.incarnation").
+	// Env: CDROM_AGENT_INCARNATION_FILE. Only the agent binary uses it.
+	IncarnationFile string
+
 	// AgentEnvironments are the environments an agent belongs to (F-17). An
 	// agent may belong to several; jobs targeting an environment are dispatched
 	// to the live agents registered for it.
@@ -1272,9 +1280,12 @@ type fileConfig struct {
 		// string (e.g. "5m").
 		SyncTimeout *string `yaml:"sync_timeout"`
 	} `yaml:"pipeline_source"`
-	AgentName         *string            `yaml:"agent_name"`
-	AgentGroup        *string            `yaml:"agent_group"`
-	CredentialFile    *string            `yaml:"credential_file"`
+	AgentName      *string `yaml:"agent_name"`
+	AgentGroup     *string `yaml:"agent_group"`
+	CredentialFile *string `yaml:"credential_file"`
+	// IncarnationFile (F-31 §4, HA): the agent's incarnation file path; empty
+	// = beside the credential file.
+	IncarnationFile   *string            `yaml:"incarnation_file"`
 	AgentEnvironments *[]string          `yaml:"agent_environments"`
 	AgentLabels       *map[string]string `yaml:"agent_labels"`
 	// AutoRenewAheadOfExpiry (F-30.3): the agent's renew-ahead window, a
@@ -1464,6 +1475,9 @@ func applyFile(cfg *Config, path string) error {
 	}
 	if f.CredentialFile != nil {
 		cfg.CredentialFile = *f.CredentialFile
+	}
+	if f.IncarnationFile != nil {
+		cfg.IncarnationFile = *f.IncarnationFile
 	}
 	if f.AutoRenewAheadOfExpiry != nil {
 		if d, err := time.ParseDuration(*f.AutoRenewAheadOfExpiry); err == nil {
@@ -1824,6 +1838,7 @@ func applyEnv(cfg *Config) {
 	cfg.AgentName = envOr("CDROM_AGENT_NAME", cfg.AgentName)
 	cfg.AgentGroup = envOr("CDROM_AGENT_GROUP", cfg.AgentGroup)
 	cfg.CredentialFile = envOr("CDROM_AGENT_CREDENTIAL_FILE", cfg.CredentialFile)
+	cfg.IncarnationFile = envOr("CDROM_AGENT_INCARNATION_FILE", cfg.IncarnationFile)
 	if v := os.Getenv("CDROM_AGENT_AUTO_RENEW_AHEAD_OF_EXPIRY"); v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
 			cfg.AutoRenewAheadOfExpiry = d

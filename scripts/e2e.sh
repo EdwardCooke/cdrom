@@ -214,5 +214,7 @@ run_test 24-agent-credential-rotation.sh
 run_test 25-worker-env-mandate.sh
 run_test 26-supervision-channel.sh
 run_test 27-failure-concurrency.sh
+run_test 28-duplicate-agent-names.sh
+run_test 29-ha-name-leases.sh
 
 log ">> e2e PASSED"

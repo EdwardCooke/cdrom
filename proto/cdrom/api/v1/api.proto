@@ -281,6 +281,15 @@ message RegisterAgentRequest {
   string name = 1;
   string group = 2;
   string address = 3;
+  // incarnation is the agent's PERSISTENT IDENTITY TOKEN (F-31 §4, HA):
+  // a uuid the agent mints once for its (name) and reuses across restarts
+  // (stored beside its credential file). It is the LEADER of the name's
+  // shared lease: a registrar whose incarnation does not hold a live lease
+  // on the name is refused (another incarnation owns it); a registrar whose
+  // incarnation holds a stale/free lease ACQUIRES it (fast crash-restarts
+  // reclaim their own lease instantly). Empty = the pre-lease posture
+  // (judged by the pod-local contact clock, single-pod deployments).
+  string incarnation = 6;
   // environments are the names of the environments this agent belongs to
   // (F-17); the agent declares them at registration (configurable, multiple).
   // Re-registration (e.g. after a restart) updates the membership.
@@ -293,16 +302,31 @@ message RegisterAgentRequest {
 
 message DeregisterAgentRequest {
   string name = 1;
+  // incarnation is the deregistering agent's identity token (F-31 §4);
+  // the name's lease is released only if THIS incarnation holds it.
+  string incarnation = 2;
 }
+
 
 message HeartbeatRequest {
   string name = 1;
+  // incarnation is the beating agent's identity token (F-31 §4); the beat
+  // RENews the name's lease for it and detects a seized lease (symmetric
+  // teardown so a displaced agent re-registers until it wins back).
+  string incarnation = 2;
 }
 
 message HeartbeatResponse {
   // poll_interval_seconds is the interval the API recommends the agent use
   // for heartbeats.
   int32 poll_interval_seconds = 1;
+  // lease_displaced is TRUE when the beating agent's incarnation no longer
+  // holds its name's lease (F-31 §4, HA): another incarnation took it over
+  // (the holder died and a rival reclaimed the stale lease). The agent must
+  // RE-REGISTER to contest the name (its resilient registration settles the
+  // dispute: it wins back a stale lease, or keeps retrying while a live
+  // rival holds it).
+  bool lease_displaced = 2;
 }
 
 message Job {
@@ -504,6 +528,10 @@ message WatchJobsRequest {
   // (F-17); the API uses them to route jobs that target an environment to the
   // agents that registered it.
   repeated string environments = 3;
+  // incarnation is the watcher's identity token (F-31 §4); opening the
+  // stream requires the watcher to hold the name's lease (a stream is
+  // contact — the API will not hold a stream for a displaced agent).
+  string incarnation = 4;
 }
 
 // CancelJobRequest asks the API to signal the execution target running the
@@ -523,6 +551,10 @@ message StartJobExecutionRequest {
   int64 job_id = 1;
   // agent_name is the agent starting the job.
   string agent_name = 2;
+  // incarnation is the starter's identity token (F-31 §4); a start is
+  // admitted only for the incarnation that holds the name's lease (a
+  // displaced agent must not charge work to a contested name).
+  string incarnation = 3;
 }
 
 // StartJobExecutionResponse is the result of a StartJobExecution call. When
@@ -609,6 +641,10 @@ message ListPendingJobsRequest {
   // group differs from `group`, so an agent that serves an environment picks
   // up its jobs on the poll (catch-up) path.
   repeated string environments = 2;
+  // incarnation is the polling agent's identity token (F-31 §4); the poll
+  // is admitted only for the incarnation that holds the name's lease (a
+  // displaced agent must not draw work for a contested name).
+  string incarnation = 3;
 }
 
 message ListPendingJobsResponse {

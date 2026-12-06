@@ -40,6 +40,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	apipb "cdrom/internal/gen/cdrom/api/v1"
@@ -64,6 +65,10 @@ type Dependencies struct {
 	// the API's agent-credential enforcement must be off, or registration is
 	// denied).
 	CredentialSupplier func() (string, error)
+	// CredentialFile is the credential file's PATH (informational: the
+	// DEFAULT LOCATION of the incarnation file is derived from it —
+	// colocation, F-31 §4).
+	CredentialFile string
 	// APIHTTPBase is the API's HTTP surface (e.g. http://127.0.0.1:8080) —
 	// the auto-renew loop calls the SELF-SERVICE RENEW ENDPOINT (F-30.2 S3)
 	// over it. Empty = auto-renew disabled (the loop sleeps).
@@ -99,6 +104,14 @@ type Dependencies struct {
 	// WorkerRoot is the worker's staged-work-area base (CDROM_WORKER_ROOT);
 	// empty lets the worker default to the OS temp dir.
 	WorkerRoot string
+	// IncarnationFile is the path of the agent's INCARNATION FILE (F-31 §4,
+	// HA): the persistent identity token (uuid) that is the HOLDER of the
+	// name's shared lease — the fleet-wide arbiter of name exclusivity.
+	// Loaded at boot (minted once, persisted across restarts: a crash-
+	// restarted agent re-acquires ITS OWN lease instantly, while a true twin
+	// — a different machine, a different incarnation — is refused). Empty =
+	// the default (beside the credential file, "<credfile>.incarnation").
+	IncarnationFile string
 	// ---- F-30.4 slice 3: graceful-stop ordering + orphan adoption ----
 	// AdoptionHorizon bounds the boot-time ADOPTION sweep (item B2): an
 	// orphan older than this is deemed DEAD (its worker is gone) and is
@@ -117,6 +130,12 @@ type Dependencies struct {
 type Agent struct {
 	name  string
 	group string
+	// incarnation is the agent's PERSISTENT IDENTITY TOKEN (F-31 §4, HA): the
+	// holder of the name's shared lease, presented on every identity verb
+	// (register / heartbeat / watch / poll / start / deregister). Displacement
+	// (another incarnation seized the lease) is signaled by the API's
+	// heartbeat response and drives the re-registration contest.
+	incarnation string
 	// environments are the environments the agent belongs to (F-17); a job
 	// that targets one of them is dispatched to this agent.
 	environments []string
@@ -160,6 +179,12 @@ type Agent struct {
 	nextDeadline time.Time
 	hasDeadline  bool
 
+	// displaced (F-31 §4, HA): set when a heartbeat reports that ANOTHER
+	// incarnation seized the name's lease; consumed by the Run monitor, which
+	// re-enters registration to CONTEST the name (win back a stale lease, or
+	// keep retrying while a live rival holds it).
+	displaced atomic.Bool
+
 	// channel is the LOCAL SUPERVISION CHANNEL (F-30.4 slice 2): the loopback
 	// gRPC server the worker subprocesses dial (Signals + Telemetry). Nil when
 	// the listen failed (degraded: workers run channel-less; the agent falls
@@ -197,9 +222,31 @@ func New(name, group string, environments []string, labels map[string]string, de
 		logger.Warn("agent: no worker launcher configured; assignments will NOT be executed",
 			"hint", "set worker_binary (CDROM_AGENT_WORKER_BINARY) to the worker executable")
 	}
+	// F-31 §4 (HA): resolve the incarnation (loaded from the file; minted
+	// once and persisted across restarts). Resolution failures are FATAL at
+	// construction (the agent cannot participate in name arbitration without
+	// a stable holder identity — booting degraded would defeat the
+	// protection).
+	incFile := deps.IncarnationFile
+	switch {
+	case incFile != "":
+		// explicit (config / CDROM_AGENT_INCARNATION_FILE)
+	case deps.CredentialFile != "":
+		incFile = DefaultIncarnationPath(deps.CredentialFile) // collocated
+	default:
+		// no credential file known (unit fixtures): a stable per-name
+		// location in the OS temp dir (keeps the CWD clean).
+		incFile = filepath.Join(os.TempDir(), "cdrom-agent-incarnation-"+name)
+	}
+	incarnation, err := LoadOrCreateIncarnation(incFile)
+	if err != nil {
+		logger.Error("agent: incarnation unavailable; refusing to start", "file", incFile, "err", err)
+		os.Exit(1)
+	}
 	a := &Agent{
 		name:         name,
 		group:        group,
+		incarnation:  incarnation,
 		environments: environments,
 		labels:       labels,
 		deps:         deps,
@@ -413,7 +460,10 @@ func (w *Agent) Run(ctx context.Context) error {
 		stopCtx, stopCancel := context.WithTimeout(context.Background(), drain+kill+10*time.Second)
 		defer stopCancel()
 		w.Stop(stopCtx)
-		if _, err := w.deps.API.DeregisterAgent(context.WithoutCancel(ctx), &apipb.DeregisterAgentRequest{Name: w.name}); err != nil {
+		if _, err := w.deps.API.DeregisterAgent(context.WithoutCancel(ctx), &apipb.DeregisterAgentRequest{
+			Name:        w.name,
+			Incarnation: w.incarnation,
+		}); err != nil {
 			w.logger.Warn("agent: deregister", "err", err)
 		}
 		w.channel.stop()
@@ -440,6 +490,18 @@ func (w *Agent) Run(ctx context.Context) error {
 	for {
 		if ctx.Err() != nil {
 			return nil
+		}
+		// F-31 §4 (HA): a DISPLACEMENT (another incarnation seized the name's
+		// lease — reported by the heartbeat, or implied by the API tearing the
+		// stream down on sustained seizure) re-enters REGISTRATION: the
+		// resilient register CONTESTS the name (acquiring a stale lease wins
+		// it back; a live rival's lease keeps the agent in the retry cycle —
+		// loud, bounded, self-settling). Consumed here (cleared before the
+		// contest) so a fresh displacement during the contest is not masked.
+		if w.displaced.CompareAndSwap(true, false) {
+			w.logger.Warn("agent: contending the name lease (re-registration)")
+			w.registerResilient(ctx)
+			continue
 		}
 		err := w.watch(ctx)
 		if ctx.Err() != nil {
@@ -673,7 +735,10 @@ func startedAtOf(ts *timestamppb.Timestamp) time.Time {
 // credential file (or a rotation is adopted) asynchronously, and the agent's
 // supervisor restarts it on a non-zero exit — settling by retrying beats
 // crashing. Each attempt presents the CURRENT credential (lazily re-fetched,
-// so an arrival/rotation is picked up without a restart).
+// so an arrival/rotation is picked up without a restart) AND the agent's
+// INCARNATION (F-31 §4, HA): the attempt ACQUIRES the name's shared lease
+// for it (free/stale/its-own ⇒ admitted; another live incarnation ⇒ refused
+// and retried — the contention settles by whoever's lease goes stale first).
 func (w *Agent) registerResilient(ctx context.Context) {
 	backoff := 500 * time.Millisecond
 	for {
@@ -686,6 +751,7 @@ func (w *Agent) registerResilient(ctx context.Context) {
 			Address:      w.name,
 			Environments: w.environments,
 			Labels:       w.labels,
+			Incarnation:  w.incarnation,
 		}); regErr != nil {
 			err = regErr
 			w.logger.Warn("agent: register; retrying", "err", err)
@@ -744,6 +810,7 @@ func (w *Agent) watch(base context.Context) error {
 		AgentName:    w.name,
 		Group:        w.group,
 		Environments: w.environments,
+		Incarnation:  w.incarnation,
 	})
 	if err != nil {
 		return fmt.Errorf("agent: watch: %w", err)
@@ -856,6 +923,7 @@ func (w *Agent) pollOnce(base context.Context) {
 	resp, err := w.deps.API.ListPendingJobs(ctx, &apipb.ListPendingJobsRequest{
 		Group:        w.group,
 		Environments: w.environments,
+		Incarnation:  w.incarnation,
 	})
 	if err != nil {
 		w.logger.Warn("agent: list pending jobs", "err", err)
@@ -898,8 +966,9 @@ func (w *Agent) supervise(base context.Context, jobID int64) {
 		return
 	}
 	resp, err := w.deps.API.StartJobExecution(ctx, &apipb.StartJobExecutionRequest{
-		JobId:     jobID,
-		AgentName: w.name,
+		JobId:       jobID,
+		AgentName:   w.name,
+		Incarnation: w.incarnation,
 	})
 	if err != nil {
 		w.logger.Warn("agent: start job execution", "job", jobID, "err", err)
@@ -1331,11 +1400,24 @@ func (w *Agent) heartbeat(ctx context.Context) {
 				}
 				continue
 			}
-			if _, hbErr := w.deps.API.Heartbeat(ctxBeat, &apipb.HeartbeatRequest{Name: w.name}); hbErr != nil {
+			hb, hbErr := w.deps.API.Heartbeat(ctxBeat, &apipb.HeartbeatRequest{
+				Name:        w.name,
+				Incarnation: w.incarnation,
+			})
+			if hbErr != nil {
 				w.logger.Warn("agent: heartbeat", "err", hbErr)
 				if w.metrics != nil {
 					w.metrics.RecordHeartbeatFailure()
 				}
+				continue
+			}
+			// F-31 §4 (HA): the API reports that ANOTHER incarnation now holds
+			// the name's lease (seizure). Flag it — the Run monitor re-enters
+			// registration to CONTEST the name (win back a stale lease, or keep
+			// retrying while a live rival holds it).
+			if hb.GetLeaseDisplaced() {
+				w.logger.Warn("agent: name lease displaced by another incarnation; re-registering to contest")
+				w.displaced.Store(true)
 			}
 		}
 	}

@@ -61,6 +61,18 @@ more replicas) → **services** (standalone gRPC servers) → **execution target
   and environment; hold a `WatchJobs` stream *and* poll as the authoritative
   delivery path, F-23) and ephemeral **agents** (spun up in Kubernetes for a
   one-off job; `GetJob` → run → report). Both run on Windows and Linux.
+  **Agent names are exclusive while live (F-31 §4, HA):** exclusivity is
+  arbitrated by a SHARED name lease in the Database service (the F-23 lease
+  primitives), so it spans every API pod. The agent's INCARNATION — a
+  persistent uuid minted once and stored beside its credential file
+  (`incarnation_file` / `CDROM_AGENT_INCARNATION_FILE`) — is the lease
+  HOLDER: `RegisterAgent` acquires the lease for it (free/stale/its-own ⇒
+  admitted; another live incarnation ⇒ `FailedPrecondition` at boot). A
+  crash-restarted agent re-acquires ITS OWN lease instantly (CAS holder-
+  match); a departed holder's lease goes stale (3× the heartbeat) and is
+  yielded. Work verbs (poll/start/watch-open) are admitted only for the
+  lease holder; a heartbeat that finds a foreign holder reports
+  `lease_displaced` and the agent re-registers to contest the name.
 
 **Topology rule:** execution targets talk **only** to the API. The API talks
 to everything else. The scheduler talks **only** to the Database service — job
@@ -377,7 +389,7 @@ env vars; every binary accepts `--config-file <path>`, see
 
 Notable vars (complete list in `docs/Architecture.md` §11): `CDROM_DB_BACKEND`
 (`sqlite`|`postgres`), `CDROM_DB_SQLITE_PATH` / `CDROM_DB_POSTGRES_DSN`,
-`CDROM_ARTIFACTS_ROOT` / `_STORE`, `CDROM_AGENT_{NAME,GROUP,ENVIRONMENTS,LABELS}`,
+`CDROM_ARTIFACTS_ROOT` / `_STORE`, `CDROM_AGENT_{NAME,GROUP,ENVIRONMENTS,LABELS,INCARNATION_FILE}`,
 `CDROM_AGENT_{JOB_ID,NAME}`, `CDROM_AGENT_ROOT` (agent/agent staged-working-area
 base dir, F-21.6; default OS temp dir — the target warns at startup when it
 resolves to a tmpfs mount), `CDROM_SUPERVISION_BIND` (F-30.4 slice 2: the

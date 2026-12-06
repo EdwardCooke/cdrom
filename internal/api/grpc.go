@@ -26,6 +26,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"cdrom/internal/audit"
@@ -42,6 +43,30 @@ import (
 
 // heartbeatInterval is the recommended agent heartbeat cadence.
 const heartbeatInterval = 10 * time.Second
+
+// nameLeaseLivenessWindow is the liveness window of an agent name's SHARED
+// lease (F-31 §4, HA): an incarnation may take over the name's lease once
+// the current holder's last renewal is older than this. Three heartbeat
+// intervals (30 s) comfortably exceeds the beat cadence (plus jitter) while
+// staying short enough that a genuine crash releases its name within a
+// minute. Deliberately conservative toward ALLOWING takeover: refusing a
+// rightful successor stalls its boot (loud, recoverable on the next retry);
+// admitting a thief degrades to today's benign twin behavior (both halves
+// hold the same credential — the system cannot cryptographically distinguish
+// them, so the cure is policy, not stronger signing).
+const nameLeaseLivenessWindow = 3 * heartbeatInterval
+
+// nameLeaseTTLBudget is the name lease's TTL backstop (F-31 §4, HA): ownership
+// lapses after this if the holder stops renewing altogether (halted process,
+// partition). Generous (hours): the liveness window is the OPERATIONAL
+// detector; the backstop only bounds pathological drift.
+const nameLeaseTTLBudget = 24 * time.Hour
+
+// nameStealStalenessMargin is the LEGACY (pre-incarnation) contact-clock
+// margin kept for registrants that present no incarnation (F-31 §4): the
+// pod-local judgment, single-pod deployments. Incarnated registrants are
+// adjudicated by the shared name lease (nameLeaseLivenessWindow).
+const nameStealStalenessMargin = 3 * heartbeatInterval
 
 // assignmentQueueSize bounds how many assignments can be queued for an agent
 // between deliveries.
@@ -192,6 +217,11 @@ type liveAgent struct {
 	// credential check (F-30.3 S3); zero = the credential is sound. Sustained
 	// failure past the grace window tears down the watch stream.
 	lostCredSince time.Time
+	// seizedSince is when the agent's heartbeat began revealing that its
+	// name's lease is HELD BY ANOTHER INCARNATION (F-31 §4, HA); zero = the
+	// lease is sound. Sustained revelations past the grace window tear down
+	// the watch stream (the agent re-registers to contest the name).
+	seizedSince time.Time
 }
 
 // NewGRPCServer creates the API gRPC service. db is the client for the
@@ -333,6 +363,20 @@ func (s *GRPCServer) RegisterAgent(ctx context.Context, req *apipb.RegisterAgent
 	if err := s.requireAgentCredential(ctx, req.GetName()); err != nil {
 		return nil, err
 	}
+	// F-31 §4 (HA): REFUSE TO STEAL A LIVE NAME. The name is the sole identity
+	// axis (dispatch, credentials, attribution, barriers, metrics); two agents
+	// claiming it concurrently destroy each other (merged forensics, conflicting
+	// metric series, ambiguous dispatch). Exclusivity is adjudicated by a
+	// SHARED name lease (Database service, the F-23 lease primitives): a fresh
+	// incumbent (lease heartbeat younger than the liveness window) is refused
+	// loudly at BOOT — visible here, not as downstream carnage — and the
+	// adjudication spans EVERY API pod (a twin contacting a different pod is
+	// refused too); a stale or free lease yields, and the REGISTRANT'S OWN
+	// incarnation acquires it (the crash-recovery path: a fast restart
+	// reclaims its own lease instantly). See assertNameOwnership.
+	if err := s.assertNameOwnership(ctx, req.GetName(), req.GetIncarnation()); err != nil {
+		return nil, err
+	}
 	registered, err := s.db.RegisterAgent(ctx, &dbpb.RegisterAgentRequest{
 		Name:         req.GetName(),
 		Group:        req.GetGroup(),
@@ -352,16 +396,7 @@ func (s *GRPCServer) RegisterAgent(ctx context.Context, req *apipb.RegisterAgent
 	// sweep). Blindly burning the name's running executions on every
 	// registration destroyed exactly the orphans the fresh instance existed
 	// to adopt (and, with duplicate names, sabotaged siblings — F-31 §4).
-	s.mu.Lock()
-	s.live[registered.GetName()] = &liveAgent{
-		name:         registered.GetName(),
-		group:        registered.GetGroup(),
-		environments: registered.GetEnvironments(),
-		labels:       registered.GetLabels(),
-		address:      registered.GetAddress(),
-		lastSeen:     time.Now(),
-	}
-	s.mu.Unlock()
+	s.installLive(registered.GetName(), registered.GetGroup(), registered.GetEnvironments(), registered.GetLabels(), registered.GetAddress())
 	s.logger.Info("api: agent registered", "agent", registered.GetName(), "group", registered.GetGroup())
 	s.recordAuditGRPC(audit.Event{
 		Action:     audit.ActionAgentRegister,
@@ -384,6 +419,200 @@ func (s *GRPCServer) RegisterAgent(ctx context.Context, req *apipb.RegisterAgent
 	}, nil
 }
 
+// assertNameOwnership enforces the F-31 §4 name-distinctness policy at the
+// REGISTRATION EDGE. An incarnated registrant is adjudicated by the SHARED
+// name lease (Database service, the F-23 lease primitives — HA-capable: the
+// judgment spans every API pod): the registrant's incarnation ACQUIRES the
+// lease (free, stale, or its own — the crash-recovery path, where a fast
+// restart reclaims its own lease instantly); a lease held by ANOTHER live
+// incarnation is refused — FailedPrecondition, naming the holder and the
+// freshness evidence. A registrant with NO incarnation (legacy/pre-lease
+// posture) falls back to the pod-local contact-clock judgment (kept for
+// single-pod deployments and tests).
+//
+// Why the incarnation is the lease HOLDER (not the API pod, not the name):
+// the incarnation is the agent's PERSISTENT identity across restarts (a
+// uuid minted once, stored beside its credential file). Judging by pod would
+// let a twin slip onto a different pod; judging by name alone would make a
+// crash-restart fight its own ghost (the old process's lease looks "someone
+// else's"). With the incarnation as holder, a restart re-acquires ITS OWN
+// lease (CAS holder-match — instantaneous), while a twin (different
+// incarnation, same credential — indistinguishable cryptographically, so
+// policy is the cure) is refused fleet-wide. The data face is defended
+// regardless by the unique ACTIVE-coordinate index (F-30.4 Slice 3).
+func (s *GRPCServer) assertNameOwnership(ctx context.Context, name, incarnation string) error {
+	if incarnation == "" {
+		return s.assertNameContactClock(ctx, name)
+	}
+	if s.db == nil {
+		return status.Error(codes.Unavailable, "database service is not configured")
+	}
+	resp, err := s.db.AcquireLease(ctx, &dbpb.AcquireLeaseRequest{
+		Name:         nameLeaseName(name),
+		Holder:       incarnation,
+		Ttl:          durationpb.New(nameLeaseTTLBudget),
+		HeartbeatTtl: durationpb.New(nameLeaseLivenessWindow),
+	})
+	if err != nil {
+		return err
+	}
+	if resp.GetAcquired() {
+		return nil
+	}
+	// Another incarnation holds a LIVE lease: refuse, evidencing the holder.
+	var holder, sinceStr string
+	if lease, gerr := s.db.GetLease(ctx, &dbpb.GetLeaseRequest{Name: nameLeaseName(name)}); gerr == nil {
+		holder = lease.GetHolder()
+		if lb := lease.GetLastHeartbeat(); lb != nil {
+			sinceStr = time.Since(lb.AsTime()).Truncate(time.Second).String()
+		}
+	}
+	s.logger.Warn("api: agent registration refused; name held by a live incarnation",
+		"agent", name, "holder", holder, "since", sinceStr)
+	s.recordAuditGRPC(audit.Event{
+		Action:     audit.ActionAgentRegister,
+		TargetKind: audit.TargetAgent,
+		TargetID:   name,
+		TargetName: name,
+		Outcome:    audit.OutcomeFailure,
+		OldValue:   auditJSON(map[string]any{"holder": holder, "held_since": sinceStr}),
+	}, name, audit.ActorKindAgent, auditPeerAddr(ctx))
+	return status.Errorf(codes.FailedPrecondition,
+		"name %q is held by a live agent incarnation%s; steal protection is in effect — use a distinct agent name, or wait for the incumbent to go stale (%s)",
+		name, holderSuffix(holder), nameLeaseLivenessWindow)
+}
+
+// assertNameContactClock is the LEGACY (pre-incarnation) name guard: a fresh
+// pod-local entry (contacted less than nameStealStalenessMargin ago) refuses
+// the registrant; absence or staleness yields. Consulted only when the
+// registrant presents no incarnation (single-pod deployments, tests).
+func (s *GRPCServer) assertNameContactClock(ctx context.Context, name string) error {
+	s.mu.Lock()
+	incumbent, ok := s.live[name]
+	var fresh bool
+	var elapsed time.Duration
+	if ok {
+		elapsed = time.Since(incumbent.lastSeen)
+		fresh = elapsed < nameStealStalenessMargin
+	}
+	s.mu.Unlock()
+	if !fresh {
+		return nil
+	}
+	s.logger.Warn("api: agent registration refused; name held by a live agent",
+		"agent", name, "since", elapsed.Round(time.Second).String())
+	s.recordAuditGRPC(audit.Event{
+		Action:     audit.ActionAgentRegister,
+		TargetKind: audit.TargetAgent,
+		TargetID:   name,
+		TargetName: name,
+		Outcome:    audit.OutcomeFailure,
+		OldValue:   auditJSON(map[string]any{"held_since": elapsed.Round(time.Second).String()}),
+	}, name, audit.ActorKindAgent, auditPeerAddr(ctx))
+	return status.Errorf(codes.FailedPrecondition,
+		"name %q is held by a live agent (last seen %s ago); steal protection is in effect — use a distinct agent name, or wait for the incumbent to go stale (%s)",
+		name, elapsed.Round(time.Second), nameStealStalenessMargin)
+}
+
+// nameLeaseName namespaces an agent name into the shared lease table (the
+// F-23 leases are generic named locks; the prefix keeps agent-name leases
+// from colliding with operational lease names such as "scheduler").
+func nameLeaseName(agentName string) string {
+	return "agent-name:" + agentName
+}
+
+// holderSuffix renders the lease-holder fragment of a refusal message (""
+// when the holder is unknown — the lease vanished between the acquire and
+// the lookup).
+func holderSuffix(holder string) string {
+	if holder == "" {
+		return ""
+	}
+	return " (incarnation " + holder + ")"
+}
+
+// renewNameLease renews the name's lease for the agent's incarnation (a
+// heartbeat, F-31 §4). It returns (holds, err): holds=false (err=nil) means
+// ANOTHER incarnation now holds a live lease — the caller's name was seized
+// (the holder died and a rival reclaimed the stale lease, or a twin won the
+// race). Renewal failures propagate as errors (transient DB trouble must not
+// be confused with a seizure).
+func (s *GRPCServer) renewNameLease(ctx context.Context, name, incarnation string) (bool, error) {
+	if s.db == nil {
+		return true, nil
+	}
+	resp, err := s.db.AcquireLease(ctx, &dbpb.AcquireLeaseRequest{
+		Name:         nameLeaseName(name),
+		Holder:       incarnation,
+		Ttl:          durationpb.New(nameLeaseTTLBudget),
+		HeartbeatTtl: durationpb.New(nameLeaseLivenessWindow),
+	})
+	if err != nil {
+		return false, err
+	}
+	return resp.GetAcquired(), nil
+}
+
+// releaseNameLease surrenders the name's lease (a clean deregistration,
+// F-31 §4): the successor's next registration acquires it INSTANTLY (no
+// liveness-window wait). A no-op when the lease is absent or held by
+// somebody else (ReleaseLease is holder-checked server-side).
+func (s *GRPCServer) releaseNameLease(ctx context.Context, name, incarnation string) {
+	if s.db == nil || incarnation == "" {
+		return
+	}
+	if _, err := s.db.ReleaseLease(ctx, &dbpb.ReleaseLeaseRequest{
+		Name:   nameLeaseName(name),
+		Holder: incarnation,
+	}); err != nil {
+		s.logger.Warn("api: release name lease", "agent", name, "err", err)
+	}
+}
+
+// requireNameLease admits a WORK verb (poll / start / watch-open) only for
+// the incarnation that holds the name's lease (F-31 §4, HA): a displaced
+// agent must not draw work for a contested name. Legacy posture (no
+// incarnation presented) is admitted — the pre-lease contracts keep working
+// for single-pod deployments and tests.
+func (s *GRPCServer) requireNameLease(ctx context.Context, name, incarnation string) error {
+	if incarnation == "" {
+		return nil
+	}
+	if s.db == nil {
+		return status.Error(codes.Unavailable, "database service is not configured")
+	}
+	resp, err := s.db.AcquireLease(ctx, &dbpb.AcquireLeaseRequest{
+		Name:         nameLeaseName(name),
+		Holder:       incarnation,
+		Ttl:          durationpb.New(nameLeaseTTLBudget),
+		HeartbeatTtl: durationpb.New(nameLeaseLivenessWindow),
+	})
+	if err != nil {
+		return err
+	}
+	if resp.GetAcquired() {
+		return nil
+	}
+	return status.Errorf(codes.PermissionDenied,
+		"agent %q does not hold its name lease (another incarnation is live); re-register to contest the name",
+		name)
+}
+
+// installLive places (or TAKES OVER) the name's live entry, resetting its
+// contact clock. Called by RegisterAgent (post-guard) and WatchJobs-open.
+func (s *GRPCServer) installLive(name, group string, environments []string, labels map[string]string, address string) {
+	s.mu.Lock()
+	s.live[name] = &liveAgent{
+		name:         name,
+		group:        group,
+		environments: environments,
+		labels:       labels,
+		address:      address,
+		lastSeen:     time.Now(),
+	}
+	s.mu.Unlock()
+}
+
 // DeregisterAgent removes the agent from the live registry and deletes its
 // persistent record.
 func (s *GRPCServer) DeregisterAgent(ctx context.Context, req *apipb.DeregisterAgentRequest) (*emptypb.Empty, error) {
@@ -398,6 +627,11 @@ func (s *GRPCServer) DeregisterAgent(ctx context.Context, req *apipb.DeregisterA
 	if _, err := s.db.DeleteAgent(ctx, &dbpb.DeleteAgentRequest{Name: req.GetName()}); err != nil {
 		return nil, err
 	}
+	// F-31 §4 (HA): surrender the name's lease so a successor's registration
+	// acquires it INSTANTLY (no liveness-window wait). Holder-checked
+	// server-side: a deregistration that no longer holds the lease (it was
+	// seized meanwhile) is a no-op — the rival keeps it.
+	s.releaseNameLease(ctx, req.GetName(), req.GetIncarnation())
 	s.removeLive(req.GetName())
 	s.updateAgentMetrics()
 	s.logger.Info("api: agent deregistered", "agent", req.GetName())
@@ -434,12 +668,38 @@ func (s *GRPCServer) Heartbeat(ctx context.Context, req *apipb.HeartbeatRequest)
 	}
 	// A SOUND beat resets the credential-loss clock (F-30.3 S3).
 	s.creditSound(req.GetName())
+	// F-31 §4 (HA): the beat RENEWS the name's shared lease for the agent's
+	// incarnation — the liveness that keeps rivals out. A renewal FAILURE
+	// (another incarnation holds a live lease) reveals a SEIZED name: the
+	// holder died and a rival reclaimed the stale lease (or a twin won the
+	// race). The response flags it (lease_displaced — pod-affinity-proof, so
+	// the agent learns even when the seizing pod ≠ this pod) and a sustained
+	// revelation tears down the watch stream (the agent re-registers to
+	// contest the name: it wins back a stale lease, or keeps retrying while a
+	// live rival holds it). Transient DB trouble PROPAGATES as an error (a
+	// blip must not be mistaken for a seizure).
+	var displaced bool
+	if inc := req.GetIncarnation(); inc != "" {
+		holds, err := s.renewNameLease(ctx, req.GetName(), inc)
+		if err != nil {
+			return nil, err
+		}
+		if !holds {
+			displaced = true
+			s.noteSeizure(req.GetName())
+		} else {
+			s.clearSeizure(req.GetName())
+		}
+	}
 	s.mu.Lock()
 	if agent, ok := s.live[req.GetName()]; ok {
 		agent.lastSeen = time.Now()
 	}
 	s.mu.Unlock()
-	return &apipb.HeartbeatResponse{PollIntervalSeconds: int32(heartbeatInterval.Seconds())}, nil
+	return &apipb.HeartbeatResponse{
+		PollIntervalSeconds: int32(heartbeatInterval.Seconds()),
+		LeaseDisplaced:      displaced,
+	}, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -460,6 +720,13 @@ func (s *GRPCServer) WatchJobs(req *apipb.WatchJobsRequest, stream grpc.ServerSt
 	if err := s.requireAgentCredential(stream.Context(), req.GetAgentName()); err != nil {
 		return err
 	}
+	// F-31 §4 (HA): a stream is CONTACT — the opener must hold the name's
+	// lease (a displaced agent must not keep a push lane on a contested
+	// name; its poll/start lanes are gated likewise). Legacy posture (no
+	// incarnation) is admitted.
+	if err := s.requireNameLease(stream.Context(), req.GetAgentName(), req.GetIncarnation()); err != nil {
+		return err
+	}
 	name := req.GetAgentName()
 	assignmentChannel := make(chan *apipb.WatchMessage, assignmentQueueSize)
 
@@ -469,8 +736,10 @@ func (s *GRPCServer) WatchJobs(req *apipb.WatchJobsRequest, stream grpc.ServerSt
 		close(existing)
 	}
 	s.watchers[name] = assignmentChannel
-	s.live[name] = &liveAgent{name: name, group: req.GetGroup(), environments: req.GetEnvironments(), lastSeen: time.Now()}
 	s.mu.Unlock()
+	// F-31 §4: installing the live entry (takeover-safe) resets the name's
+	// contact clock — a reopened stream is activity.
+	s.installLive(name, req.GetGroup(), req.GetEnvironments(), nil, "")
 
 	defer func() {
 		s.mu.Lock()
@@ -586,6 +855,12 @@ func (s *GRPCServer) StartJobExecution(ctx context.Context, req *apipb.StartJobE
 	if err := s.requireAgentCredential(ctx, req.GetAgentName()); err != nil {
 		return nil, err
 	}
+	// F-31 §4 (HA): the start is admitted only for the incarnation that HOLDS
+	// the name's lease (a displaced agent must not charge work to a contested
+	// name). Legacy posture (no incarnation) is admitted.
+	if err := s.requireNameLease(ctx, req.GetAgentName(), req.GetIncarnation()); err != nil {
+		return nil, err
+	}
 	if s.db == nil {
 		return nil, status.Error(codes.Unavailable, "database service is not configured")
 	}
@@ -636,6 +911,12 @@ func (s *GRPCServer) ListPendingJobs(ctx context.Context, req *apipb.ListPending
 	// F-30.3 S2: the poll CLAIMS A GROUP — bind it to the credential holder's
 	// REGISTERED group (a credential cannot poll another group's queue).
 	if err := s.bindAgentIdentity(ctx, req.GetGroup()); err != nil {
+		return nil, err
+	}
+	// F-31 §4 (HA): the poll is admitted only for the incarnation that HOLDS
+	// the name's lease (a displaced agent must not DRAW WORK for a contested
+	// name). Legacy posture (no incarnation) is admitted.
+	if err := s.requireNameLease(ctx, req.GetGroup(), req.GetIncarnation()); err != nil {
 		return nil, err
 	}
 	resp, err := s.db.ListPendingByGroup(ctx, &dbpb.ListPendingByGroupRequest{
@@ -2470,6 +2751,54 @@ func (s *GRPCServer) creditSound(name string) {
 	s.mu.Lock()
 	if agent, ok := s.live[name]; ok && !agent.lostCredSince.IsZero() {
 		agent.lostCredSince = time.Time{}
+	}
+	s.mu.Unlock()
+}
+
+// noteSeizure arms (or extends) the name-seizure clock after a heartbeat
+// revealed the agent's lease is held by ANOTHER incarnation (F-31 §4, HA).
+// A single revelation only STARTS the clock (a blip — a renewal racing a
+// rival's takeover, a transient DB oddity — is forgiven); the NEXT revelation
+// (one heartbeat later) exhausts the grace and tears the watch stream down,
+// mirroring the credential-loss bound (≤ one heartbeat + the reveal).
+func (s *GRPCServer) noteSeizure(name string) {
+	s.mu.Lock()
+	agent, ok := s.live[name]
+	if !ok {
+		s.mu.Unlock()
+		return
+	}
+	now := time.Now()
+	if agent.seizedSince.IsZero() {
+		agent.seizedSince = now
+		s.mu.Unlock()
+		return
+	}
+	elapse := now.Sub(agent.seizedSince)
+	if elapse < heartbeatInterval {
+		s.mu.Unlock()
+		return
+	}
+	channel, hasStream := s.watchers[name]
+	if hasStream {
+		close(channel)
+		delete(s.watchers, name)
+	}
+	delete(s.live, name)
+	s.mu.Unlock()
+	if hasStream {
+		s.logger.Warn("api: agent name lease seized by another incarnation; watch stream torn down",
+			"agent", name, "elapsed", elapse.Round(time.Second))
+		s.updateAgentMetrics()
+	}
+}
+
+// clearSeizure disarms the name-seizure clock after a SOUND renewal (the
+// lease is the agent's again — a disputed window settled in its favor).
+func (s *GRPCServer) clearSeizure(name string) {
+	s.mu.Lock()
+	if agent, ok := s.live[name]; ok && !agent.seizedSince.IsZero() {
+		agent.seizedSince = time.Time{}
 	}
 	s.mu.Unlock()
 }
