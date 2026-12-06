@@ -127,6 +127,16 @@ h2 { font-size: 16px; margin: 0; }
 .source-synced { color: var(--app-text-faint); }
 .source-error { color: var(--app-error); }
 .source-actions { display: flex; gap: 8px; }
+.source-cadence { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; font-size: 12px; }
+.source-cadence-text { color: var(--app-text-faint); }
+.source-cadence-label { color: var(--app-text-muted); font-weight: 600; }
+.source-cadence-editor { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+.source-cadence-mode { display: flex; gap: 16px; }
+.source-cadence-mode-option { display: inline-flex; align-items: center; gap: 6px; color: var(--app-text); font-weight: 600; cursor: pointer; }
+.source-cadence-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.source-cadence-actions { display: flex; gap: 8px; }
+.source-cadence-description { color: var(--app-text-muted); font-style: italic; }
+.source-cadence-cron-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .source-form { padding: 16px 20px; background: var(--app-bg); border-top: 1px dashed var(--app-border); display: flex; flex-direction: column; gap: 12px; }
 .source-form-heading { display: flex; align-items: center; justify-content: space-between; }
 @media (max-width: 700px) { .topbar { padding: 0 16px; } .brand-divider, .brand-subtitle, .sidebar-heading { display: none; } .workspace { grid-template-columns: 1fr; } .sidebar { padding: 12px 16px; border-right: 0; border-bottom: 1px solid var(--app-border); } .nav-current { width: fit-content; } .main { padding: 32px 20px; } .page-heading { align-items: flex-start; margin-bottom: 40px; } h1 { font-size: 26px; } }

@@ -59,10 +59,25 @@ func (s *Server) systemInfo(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"auth":      authSeg,
-		"idp":       s.describeIdpSegment(r.Context()),
-		"artifacts": s.describeArtifactsSegment(r.Context()),
+		"auth":            authSeg,
+		"idp":             s.describeIdpSegment(r.Context()),
+		"artifacts":       s.describeArtifactsSegment(r.Context()),
+		"pipeline_source": s.describePipelineSourceSegment(),
 	})
+}
+
+// describePipelineSourceSegment returns the pipeline-source refresh policy
+// (F-21.5.1): the GLOBAL half of the admin gate (whether a pipeline's
+// file-declared periodicRefresh override is honored at all) and the
+// system-default steady-state cadence. The UI reads this to decide what the
+// cadence editor may offer (e.g. hide the override options when the gate is
+// closed). It is derived from the API's own config, so it is always present
+// (never a degraded/null segment).
+func (s *Server) describePipelineSourceSegment() map[string]any {
+	return map[string]any{
+		"overrides_allowed": s.globalOverridesAllowed(),
+		"system_default":    s.systemDefaultInterval().String(),
+	}
 }
 
 // describeIdpSegment returns the IdP's enablement flags, or nil (=> JSON null)

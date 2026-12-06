@@ -49,8 +49,21 @@ function App() {
   // The route (page / sub-view / expanded pipeline) lives in the URL pathname
   // (clean URLs) so a refresh or a copied URL returns to the same place.
   const [route, setRoute] = useState(() => parsePath(window.location.pathname));
+  // The system info (GET /api/system/info): the pipeline-source refresh policy
+  // (the admin gate + the system default), read once on load to decide what
+  // the cadence editor may offer. Null while loading / on failure.
+  const [systemInfo, setSystemInfo] = useState(null);
 
   useEffect(() => onRouteChange(setRoute), []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/system/info', {signal: controller.signal})
+      .then(response => (response.ok ? response.json() : null))
+      .then(data => setSystemInfo(data))
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     try {
@@ -180,6 +193,7 @@ function App() {
                         <PipelineSource
                           pipelineId={id}
                           source={source}
+                          systemInfo={systemInfo}
                           onChange={() => setRevision(value => value + 1)}
                         />
                       )}
