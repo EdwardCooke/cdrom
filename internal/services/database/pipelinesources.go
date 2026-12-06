@@ -181,7 +181,12 @@ func (s *Server) DetachPipelineSource(ctx context.Context, req *dbpb.DetachPipel
 	if err := db.Where("pipeline_id = ?", req.GetPipelineId()).Delete(&models.PipelineSourceState{}).Error; err != nil {
 		return nil, grpcErr(err)
 	}
-	if err := db.Delete(&src).Error; err != nil {
+	// HARD delete: PipelineSource embeds gorm.Model (soft delete), but the
+	// unique index on pipeline_id still counts soft-deleted rows — a detach
+	// followed by a re-attach would violate it. A source row is pure
+	// configuration (no history references it), so removing it outright is
+	// correct (the Label/StorageObject models make the same choice).
+	if err := db.Unscoped().Delete(&src).Error; err != nil {
 		return nil, grpcErr(err)
 	}
 	return &emptypb.Empty{}, nil

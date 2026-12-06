@@ -330,6 +330,7 @@ func (s *Server) Handler() http.Handler {
 	// Attaching requires pipelines.can-edit; reading the source + its last
 	// sync state requires pipelines.can-view; a refresh runs the sync routine
 	// (select + decrypt the credential, dial the fetcher, record the outcome).
+	mux.HandleFunc("GET /api/pipeline-sources", s.listPipelineSources)
 	mux.HandleFunc("POST /api/pipelines/{id}/source", s.attachPipelineSource)
 	mux.HandleFunc("GET /api/pipelines/{id}/source", s.getPipelineSource)
 	mux.HandleFunc("DELETE /api/pipelines/{id}/source", s.detachPipelineSource)

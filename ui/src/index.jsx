@@ -1,7 +1,9 @@
 import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {BaseStyles, Button, Select, ThemeProvider} from '@primer/react';
-import {GitBranchIcon, PackageIcon, SyncIcon} from '@primer/octicons-react';
+import {GitBranchIcon, PackageIcon, PlusIcon, SyncIcon} from '@primer/octicons-react';
+import CreatePipeline from './create-pipeline';
+import {PipelineSource} from './pipeline-source';
 import './styles.css';
 
 const THEME_STORAGE_KEY = 'cdrom-ui-color-mode';
@@ -15,12 +17,28 @@ function initialColorMode() {
   }
 }
 
+// The API marshals protobuf messages with encoding/json, so proto fields
+// arrive in their Go struct form (PascalCase); read either casing.
+function field(object, ...names) {
+  for (const name of names) {
+    if (object && object[name] !== undefined && object[name] !== null) return object[name];
+  }
+  return undefined;
+}
+
+const pipelineId = pipeline => field(pipeline, 'id', 'Id');
+const pipelineName = pipeline => field(pipeline, 'name', 'Name');
+const pipelineDescription = pipeline => field(pipeline, 'description', 'Description');
+
 function App() {
   const [pipelines, setPipelines] = useState([]);
+  const [sources, setSources] = useState([]);
   const [status, setStatus] = useState('loading');
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   const [colorMode, setColorMode] = useState(initialColorMode);
+  const [creating, setCreating] = useState(false);
+  const [expanded, setExpanded] = useState(null);
 
   useEffect(() => {
     try {
@@ -33,14 +51,22 @@ function App() {
   useEffect(() => {
     const controller = new AbortController();
     setStatus('loading');
-    fetch('/api/pipelines', {signal: controller.signal})
-      .then(response => {
+    Promise.all([
+      fetch('/api/pipelines', {signal: controller.signal}).then(response => {
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();
-      })
-      .then(data => {
-        if (!Array.isArray(data)) throw new Error('Unexpected response from the API');
-        setPipelines(data);
+      }),
+      fetch('/api/pipeline-sources', {signal: controller.signal}).then(response => {
+        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        return response.json();
+      }),
+    ])
+      .then(([pipelineList, sourceList]) => {
+        if (!Array.isArray(pipelineList) || !Array.isArray(sourceList)) {
+          throw new Error('Unexpected response from the API');
+        }
+        setPipelines(pipelineList);
+        setSources(sourceList);
         setStatus('ready');
       })
       .catch(reason => {
@@ -50,6 +76,10 @@ function App() {
       });
     return () => controller.abort();
   }, [revision]);
+
+  const sourceByPipeline = new Map(
+    sources.map(source => [String(field(source, 'pipelineId', 'PipelineId', 'pipeline_id')), source]),
+  );
 
   return (
     <ThemeProvider colorMode={colorMode === 'dark' ? 'night' : colorMode === 'light' ? 'light' : 'auto'}>
@@ -72,20 +102,70 @@ function App() {
           <div className="workspace">
             <aside className="sidebar" aria-label="Navigation">
               <span className="sidebar-heading">WORKSPACE</span>
-              <div className="nav-current" aria-current="page"><GitBranchIcon size={16} /> Pipelines</div>
+              <nav className="nav-list">
+                <button
+                  type="button"
+                  className="nav-item nav-current"
+                  aria-current="page"
+                >
+                  <GitBranchIcon size={16} /> Pipelines
+                </button>
+              </nav>
             </aside>
             <main className="main">
+              {creating ? (
+                <CreatePipeline
+                  onCancel={() => setCreating(false)}
+                  onCreated={pipeline => {
+                    setCreating(false);
+                    setRevision(value => value + 1);
+                  }}
+                />
+              ) : (
+              <>
               <div className="page-heading">
                 <div><div className="eyebrow">WORKSPACE / PIPELINES</div><h1>Pipelines</h1><p className="subtitle">Your delivery pipelines, in one place.</p></div>
-                <Button leadingVisual={SyncIcon} onClick={() => setRevision(value => value + 1)} disabled={status === 'loading'}>Refresh</Button>
+                <div className="heading-actions">
+                  <Button leadingVisual={PlusIcon} onClick={() => setCreating(true)}>New pipeline</Button>
+                  <Button leadingVisual={SyncIcon} onClick={() => setRevision(value => value + 1)} disabled={status === 'loading'}>Refresh</Button>
+                </div>
               </div>
               <div className="section-heading"><h2>All pipelines</h2>{status === 'ready' && <span className="count">{pipelines.length}</span>}</div>
               <section className="pipeline-list" aria-live="polite">
                 {status === 'loading' && <div className="message">Loading pipelines...</div>}
                 {status === 'error' && <div className="message error"><strong>Unable to load pipelines.</strong><span>{error}</span></div>}
                 {status === 'ready' && pipelines.length === 0 && <div className="message empty"><span className="empty-icon"><GitBranchIcon size={20} /></span><strong>No pipelines yet</strong><span>Pipelines will appear here when they are created.</span></div>}
-                {status === 'ready' && pipelines.map(pipeline => <div className="pipeline-row" key={pipeline.id}><span className="pipeline-icon"><GitBranchIcon size={16} /></span><div><strong>{pipeline.name}</strong>{pipeline.description && <p>{pipeline.description}</p>}</div><span className="pipeline-id">#{pipeline.id}</span></div>)}
+                {status === 'ready' && pipelines.map(pipeline => {
+                  const id = pipelineId(pipeline);
+                  const source = sourceByPipeline.get(String(id));
+                  const isExpanded = expanded === String(id);
+                  return (
+                    <div className="pipeline-item" key={id}>
+                      <div className="pipeline-row">
+                        <span className="pipeline-icon"><GitBranchIcon size={16} /></span>
+                        <div><strong>{pipelineName(pipeline)}</strong>{pipelineDescription(pipeline) && <p>{pipelineDescription(pipeline)}</p>}</div>
+                        <span className="pipeline-id">#{id}</span>
+                        <Button
+                          size="small"
+                          aria-expanded={isExpanded}
+                          onClick={() => setExpanded(isExpanded ? null : String(id))}
+                        >
+                          {isExpanded ? 'Hide source' : 'Source'}
+                        </Button>
+                      </div>
+                      {isExpanded && (
+                        <PipelineSource
+                          pipelineId={id}
+                          source={source}
+                          onChange={() => setRevision(value => value + 1)}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
               </section>
+              </>
+              )}
             </main>
           </div>
         </div>

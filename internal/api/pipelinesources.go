@@ -78,6 +78,56 @@ type cadenceView struct {
 	SystemDefault       string `json:"system_default"`
 }
 
+// listPipelineSources returns every attached pipeline source (F-21.5.3),
+// each joined with its pipeline's name and its last sync state, so the UI's
+// pipeline-sources page can render the list in one round trip. It requires
+// pipelines.can-view (the same permission as reading a single source).
+func (s *Server) listPipelineSources(w http.ResponseWriter, r *http.Request) {
+	if !s.requirePermission(w, r, authz.PermPipelinesView, authz.Resource{}) {
+		return
+	}
+	response, err := s.clients.Database.ListPipelineSources(r.Context(), &dbpb.ListPipelineSourcesRequest{})
+	if err != nil {
+		grpcError(w, err)
+		return
+	}
+	sources := nonNil(response.GetSources())
+	// The pipeline names (for display) and the last sync states (for the
+	// per-row status) are joined in. A pipeline fetch failure degrades
+	// gracefully (the name is simply absent); a pipeline with no state row
+	// (never synced) simply has no state.
+	pipelines, _ := s.clients.Database.ListPipelines(r.Context(), &dbpb.ListPipelinesRequest{})
+	names := make(map[int64]string, len(pipelines.GetPipelines()))
+	for _, pipeline := range pipelines.GetPipelines() {
+		names[pipeline.GetId()] = pipeline.GetName()
+	}
+	states := make(map[int64]*dbpb.PipelineSourceState, len(sources))
+	for _, source := range sources {
+		state, err := s.clients.Database.GetPipelineSourceState(r.Context(), &dbpb.GetPipelineSourceStateRequest{PipelineId: source.GetPipelineId()})
+		if err == nil {
+			states[source.GetPipelineId()] = state
+		}
+	}
+	items := make([]pipelineSourceItem, 0, len(sources))
+	for _, source := range sources {
+		items = append(items, pipelineSourceItem{
+			PipelineSource: source,
+			PipelineName:   names[source.GetPipelineId()],
+			State:          states[source.GetPipelineId()],
+		})
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+// pipelineSourceItem is one entry of the pipeline-sources list: the source
+// row, its pipeline's name (for display), and its last sync state (nil when
+// the source has never synced).
+type pipelineSourceItem struct {
+	*dbpb.PipelineSource
+	PipelineName string                   `json:"pipeline_name,omitempty"`
+	State        *dbpb.PipelineSourceState `json:"state,omitempty"`
+}
+
 // attachPipelineSource attaches (or replaces) a source on a pipeline
 // (F-21.5.1). It requires pipelines.can-edit.
 func (s *Server) attachPipelineSource(w http.ResponseWriter, r *http.Request) {
