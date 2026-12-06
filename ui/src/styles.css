@@ -73,6 +73,13 @@ body { margin: 0; }
 .create-form { display: flex; flex-direction: column; gap: 4px; max-width: 720px; }
 .create-form .page-heading { margin-bottom: 32px; }
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+.field-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* The SSH key upload: the native file input is visually hidden (the themed
+   Button triggers its dialog); the status line shows what is set. */
+.key-upload { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.key-upload-input { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.key-upload-name { display: inline-flex; align-items: center; gap: 6px; color: var(--app-text-muted); font-size: 13px; }
+.key-upload-status { color: var(--app-text-faint); font-size: 13px; }
 .field label { font-size: 14px; font-weight: 600; }
 .field .optional { color: var(--app-text-faint); font-weight: 400; }
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }

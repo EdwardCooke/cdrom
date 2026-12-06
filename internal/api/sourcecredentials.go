@@ -156,6 +156,12 @@ func (s *Server) createSourceCredential(w http.ResponseWriter, r *http.Request) 
 		httpError(w, http.StatusBadRequest, "name is required")
 		return
 	}
+	if req.Kind == "git-ssh" {
+		if err := validatePrivateKey(req.PrivateKey); err != nil {
+			writeAPIError(w, http.StatusBadRequest, err.(*apiError))
+			return
+		}
+	}
 	encrypted, err := s.sourceCredentialSecretsToProto(r.Context(), &req)
 	if err != nil {
 		httpError(w, http.StatusBadRequest, "invalid secret material: %v", err)
@@ -204,6 +210,13 @@ func (s *Server) updateSourceCredential(w http.ResponseWriter, r *http.Request) 
 	var req sourceCredentialRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		httpError(w, http.StatusBadRequest, "invalid body: %v", err)
+		return
+	}
+	// The kind is immutable, so a git-ssh credential's key is validated here
+	// too (an empty key means "keep the stored key" — validatePrivateKey
+	// allows it).
+	if err := validatePrivateKey(req.PrivateKey); err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.(*apiError))
 		return
 	}
 	// A sensitive header whose value is EMPTY means "keep the stored value":

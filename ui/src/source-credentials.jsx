@@ -1,6 +1,6 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {Banner, Button, Select, TextInput, Textarea} from '@primer/react';
-import {KeyIcon, PlusIcon, SyncIcon, TrashIcon} from '@primer/octicons-react';
+import {KeyIcon, PlusIcon, SyncIcon, TrashIcon, UploadIcon} from '@primer/octicons-react';
 
 // Source credentials (F-21.3): named credentials that authenticate a fetch of
 // a private source. The API surface: GET /api/source-credentials (list, secret
@@ -48,7 +48,11 @@ function CredentialForm({existing, onSaved, onCancel}) {
   const [description, setDescription] = useState(existing ? credDescription(existing) || '' : '');
   const [username, setUsername] = useState(existing ? credUsername(existing) || '' : '');
   const [token, setToken] = useState('');
+  // The private key is uploaded as a file: `privateKey` holds the file's text
+  // (read client-side) and `keyFileName` the chosen file's name for display.
   const [privateKey, setPrivateKey] = useState('');
+  const [keyFileName, setKeyFileName] = useState('');
+  const keyFileInput = useRef(null);
   const [hostKey, setHostKey] = useState('');
   const [headers, setHeaders] = useState(
     existing
@@ -68,6 +72,26 @@ function CredentialForm({existing, onSaved, onCancel}) {
 
   function updateHeader(index, patch) {
     setHeaders(current => current.map((header, i) => (i === index ? {...header, ...patch} : header)));
+  }
+
+  // Read the uploaded key file's text into state; the file itself is never
+  // sent — only its contents (the API stores the key, not the file).
+  function onKeyFileChange(event) {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      setPrivateKey(String(reader.result || ''));
+      setKeyFileName(file.name);
+    };
+    reader.onerror = () => setError('Could not read the selected key file.');
+    reader.readAsText(file);
+  }
+
+  function clearKeyFile() {
+    setPrivateKey('');
+    setKeyFileName('');
+    if (keyFileInput.current) keyFileInput.current.value = '';
   }
 
   async function submit(event) {
@@ -207,15 +231,43 @@ function CredentialForm({existing, onSaved, onCancel}) {
       {kind === 'git-ssh' && (
         <>
           <div className="field">
-            <label htmlFor="credential-private-key">Private key (PEM)</label>
-            <Textarea
-              id="credential-private-key"
-              value={privateKey}
-              onChange={event => setPrivateKey(event.target.value)}
-              rows={5}
-              placeholder={existing ? '•••••••• (stored — paste to replace)' : '-----BEGIN OPENSSH PRIVATE KEY-----'}
-            />
-            <span className="field-hint">Encrypted at rest; never returned to the UI.</span>
+            <label htmlFor="credential-private-key-file">Private key (PEM file)</label>
+            <div className="key-upload">
+              {/* The native file input is visually hidden (it still works for
+                  the file dialog and stays accessible); the themed Button
+                  below is the only visible control. */}
+              <input
+                ref={keyFileInput}
+                id="credential-private-key-file"
+                type="file"
+                accept=".pem,.key,*/*"
+                onChange={onKeyFileChange}
+                className="key-upload-input"
+              />
+              <Button
+                leadingVisual={UploadIcon}
+                onClick={() => keyFileInput.current && keyFileInput.current.click()}
+              >
+                {keyFileName ? 'Replace key…' : existing ? 'Upload key…' : 'Choose key file…'}
+              </Button>
+              {keyFileName ? (
+                <span className="key-upload-name">
+                  Replacing with <strong>{keyFileName}</strong>
+                  <Button size="small" variant="invisible" leadingVisual={<TrashIcon size={14} />} onClick={clearKeyFile} aria-label="Remove key file">
+                    Remove
+                  </Button>
+                </span>
+              ) : existing ? (
+                <span className="key-upload-status">A key is stored — upload a file to replace it.</span>
+              ) : (
+                <span className="key-upload-status">No key file chosen.</span>
+              )}
+            </div>
+            <span className="field-hint">
+              {existing
+                ? 'Upload a key file to replace the stored key; leave empty to keep the stored key.'
+                : 'Upload the private key file (PEM). It is read in the browser and encrypted at rest; never returned to the UI.'}
+            </span>
           </div>
           <div className="field">
             <label htmlFor="credential-host-key">Host key <span className="optional">(optional)</span></label>
