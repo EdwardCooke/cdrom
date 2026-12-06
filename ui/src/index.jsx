@@ -8,10 +8,13 @@ import {createRoot} from 'react-dom/client';
 import '@primer/primitives/dist/css/functional/themes/light.css';
 import '@primer/primitives/dist/css/functional/themes/dark.css';
 import {BaseStyles, Button, Select, ThemeProvider} from '@primer/react';
-import {GitBranchIcon, KeyIcon, PackageIcon, PlusIcon, SyncIcon} from '@primer/octicons-react';
+import {GitBranchIcon, KeyIcon, LockIcon, PackageIcon, PersonIcon, PlusIcon, ShieldIcon, ShieldLockIcon, SyncIcon} from '@primer/octicons-react';
+import Auth from './auth';
 import CreatePipeline from './create-pipeline';
 import {PipelineSource} from './pipeline-source';
+import Roles, {RoleBindings} from './roles';
 import SourceCredentials from './source-credentials';
+import Users from './users';
 import {navigate, onRouteChange, parsePath} from './router';
 import './styles.css';
 
@@ -145,10 +148,53 @@ function App() {
                   <KeyIcon size={16} /> Source credentials
                 </button>
               </nav>
+              <span className="sidebar-heading">ADMIN</span>
+              <nav className="nav-list">
+                <button
+                  type="button"
+                  className={route.page === 'users' ? 'nav-item nav-current' : 'nav-item'}
+                  aria-current={route.page === 'users' ? 'page' : undefined}
+                  onClick={() => navigate({page: 'users'})}
+                >
+                  <PersonIcon size={16} /> Users
+                </button>
+                <button
+                  type="button"
+                  className={route.page === 'roles' ? 'nav-item nav-current' : 'nav-item'}
+                  aria-current={route.page === 'roles' ? 'page' : undefined}
+                  onClick={() => navigate({page: 'roles'})}
+                >
+                  <ShieldIcon size={16} /> Roles
+                </button>
+                <button
+                  type="button"
+                  className={route.page === 'bindings' ? 'nav-item nav-current' : 'nav-item'}
+                  aria-current={route.page === 'bindings' ? 'page' : undefined}
+                  onClick={() => navigate({page: 'bindings'})}
+                >
+                  <ShieldLockIcon size={16} /> Role bindings
+                </button>
+                <button
+                  type="button"
+                  className={route.page === 'auth' ? 'nav-item nav-current' : 'nav-item'}
+                  aria-current={route.page === 'auth' ? 'page' : undefined}
+                  onClick={() => navigate({page: 'auth'})}
+                >
+                  <LockIcon size={16} /> Authentication
+                </button>
+              </nav>
             </aside>
             <main className="main">
               {route.page === 'credentials' ? (
                 <SourceCredentials />
+              ) : route.page === 'users' ? (
+                <Users systemInfo={systemInfo} />
+              ) : route.page === 'roles' ? (
+                <Roles />
+              ) : route.page === 'bindings' ? (
+                <RoleBindings />
+              ) : route.page === 'auth' ? (
+                <Auth systemInfo={systemInfo} />
               ) : route.view === 'new' ? (
                 <CreatePipeline
                   onCancel={() => navigate({page: 'pipelines'})}

@@ -2706,6 +2706,14 @@ func (s *Server) requireAdmin(w http.ResponseWriter, r *http.Request) bool {
 	if s.rbacEnabled && s.authz != nil {
 		return s.requirePermission(w, r, authz.PermUsersManage, authz.Resource{})
 	}
+	// RBAC is not enforced (authentication disabled): the caller acts as a
+	// synthetic admin, consistent with requirePermission and the auth
+	// middleware's passthrough. Requiring a user here would make user
+	// management unreachable in a local run with authentication off (the
+	// middleware attaches no user in that mode), so allow it through.
+	if !s.rbacEnabled {
+		return true
+	}
 	user := auth.UserFromContext(r.Context())
 	if user.Subject == "" {
 		httpError(w, http.StatusUnauthorized, "authentication required")

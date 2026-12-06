@@ -56,6 +56,7 @@ func (s *Server) systemInfo(w http.ResponseWriter, r *http.Request) {
 		authSeg["userpass"] = s.cfg.Auth.UserPassEnabled
 		authSeg["api_keys"] = s.cfg.Auth.APIKey.Enabled
 		authSeg["service_accounts"] = s.cfg.Auth.ServiceAccount.Enabled
+		authSeg["roles"] = s.describeRoleClaimMapping()
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -64,6 +65,28 @@ func (s *Server) systemInfo(w http.ResponseWriter, r *http.Request) {
 		"artifacts":       s.describeArtifactsSegment(r.Context()),
 		"pipeline_source": s.describePipelineSourceSegment(),
 	})
+}
+
+// describeRoleClaimMapping returns the JWT claim-mapping configuration (F-14):
+// the token claim read for role mapping, the claim-value → role-name mappings,
+// and whether claim values are treated as role names directly. This is
+// deployment config (env/config file), so it is READ-ONLY here — the UI shows
+// it for transparency; changing it is a deployment concern. It is derived from
+// the API's own config, so it is always present (never a null segment).
+func (s *Server) describeRoleClaimMapping() map[string]any {
+	if s.cfg == nil {
+		return map[string]any{"role_claim": "", "role_mappings": map[string]string{}, "role_claim_as_names": false}
+	}
+	roles := s.cfg.Auth.Roles
+	mappings := roles.RoleMappings
+	if mappings == nil {
+		mappings = map[string]string{}
+	}
+	return map[string]any{
+		"role_claim":         roles.RoleClaim,
+		"role_mappings":      mappings,
+		"role_claim_as_names": roles.RoleClaimAsNames,
+	}
 }
 
 // describePipelineSourceSegment returns the pipeline-source refresh policy

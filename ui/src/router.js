@@ -6,6 +6,14 @@
 //   /credentials           the credentials list
 //   /credentials/new       the new-credential form
 //   /credentials/<name>    the edit-credential form
+//   /users                 the users list
+//   /users/new             the new-user form
+//   /users/<id>            the edit-user form
+//   /roles                 the roles list
+//   /roles/new             the new-role form
+//   /roles/<name>          the edit-role form
+//   /bindings              the role-bindings list (grants of roles to principals)
+//   /auth                  the authentication / JWT claim-mapping view
 //
 // The pathname is the single source of truth: navigation pushes a new history
 // entry, and a `popstate` listener (plus the notify() call in navigate, so
@@ -18,6 +26,12 @@ export const ROUTES = {
   newPipeline: 'pipelines/new',
   credentials: 'credentials',
   newCredential: 'credentials/new',
+  users: 'users',
+  newUser: 'users/new',
+  roles: 'roles',
+  newRole: 'roles/new',
+  bindings: 'bindings',
+  auth: 'auth',
 };
 
 // Parse the current pathname into a route object.
@@ -28,6 +42,18 @@ export function parsePath(pathname) {
     if (segments[1]) return {page: 'credentials', view: 'edit', name: decodeURIComponent(segments[1])};
     return {page: 'credentials', view: null};
   }
+  if (segments[0] === 'users') {
+    if (segments[1] === 'new') return {page: 'users', view: 'new'};
+    if (segments[1]) return {page: 'users', view: 'edit', id: decodeURIComponent(segments[1])};
+    return {page: 'users', view: null};
+  }
+  if (segments[0] === 'roles') {
+    if (segments[1] === 'new') return {page: 'roles', view: 'new'};
+    if (segments[1]) return {page: 'roles', view: 'edit', name: decodeURIComponent(segments[1])};
+    return {page: 'roles', view: null};
+  }
+  if (segments[0] === 'bindings') return {page: 'bindings', view: null};
+  if (segments[0] === 'auth') return {page: 'auth', view: null};
   // Default to the pipelines page.
   if (segments[0] === 'pipelines' && segments[1] === 'new') return {page: 'pipelines', view: 'new'};
   if (segments[0] === 'pipelines' && segments[1] && segments[2] === 'source') {
@@ -43,6 +69,18 @@ export function buildPath(route) {
     if (route.view === 'edit' && route.name) return `/credentials/${encodeURIComponent(route.name)}`;
     return '/credentials';
   }
+  if (route.page === 'users') {
+    if (route.view === 'new') return '/users/new';
+    if (route.view === 'edit' && route.id) return `/users/${encodeURIComponent(route.id)}`;
+    return '/users';
+  }
+  if (route.page === 'roles') {
+    if (route.view === 'new') return '/roles/new';
+    if (route.view === 'edit' && route.name) return `/roles/${encodeURIComponent(route.name)}`;
+    return '/roles';
+  }
+  if (route.page === 'bindings') return '/bindings';
+  if (route.page === 'auth') return '/auth';
   if (route.view === 'new') return '/pipelines/new';
   if (route.expanded) return `/pipelines/${route.expanded}/source`;
   return '/';
