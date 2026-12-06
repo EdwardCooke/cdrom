@@ -7,6 +7,10 @@ module.exports = {
     path: path.resolve(__dirname, 'dist'),
     filename: '[name].[contenthash].js',
     clean: true,
+    // Clean path-based routing means the app can be served from any depth
+    // (/credentials/new); assets must resolve from the site root, not relative
+    // to the current path.
+    publicPath: '/',
   },
   module: {
     rules: [

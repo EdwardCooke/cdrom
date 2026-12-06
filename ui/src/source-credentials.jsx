@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Banner, Button, Select, TextInput, Textarea} from '@primer/react';
 import {KeyIcon, PlusIcon, SyncIcon, TrashIcon, UploadIcon} from '@primer/octicons-react';
+import {navigate, onRouteChange, parsePath} from './router';
 
 // Source credentials (F-21.3): named credentials that authenticate a fetch of
 // a private source. The API surface: GET /api/source-credentials (list, secret
@@ -42,11 +43,23 @@ function emptyHeader() {
 }
 
 function CredentialForm({existing, onSaved, onCancel}) {
-  const [name, setName] = useState(existing ? credName(existing) : '');
-  const [kind, setKind] = useState(existing ? credKind(existing) : 'git-https');
-  const [prefix, setPrefix] = useState(existing ? credPrefix(existing) || '' : '');
-  const [description, setDescription] = useState(existing ? credDescription(existing) || '' : '');
-  const [username, setUsername] = useState(existing ? credUsername(existing) || '' : '');
+  // `existing` is either a credential object (from the loaded list) or a name
+  // string (a direct visit / refresh to an edit URL, before the list has
+  // loaded). The form is driven by `cred`: the object when we have it, else
+  // null until the fetch-by-name below populates it.
+  const initialCred = existing && typeof existing === 'object' ? existing : null;
+  // The credential's NAME is stable regardless of whether `existing` arrives
+  // as an object or a string; the fetch-by-name effect keys off this (not the
+  // `existing` prop, whose TYPE flips when the list loads and would otherwise
+  // re-trigger / abort the fetch mid-flight).
+  const existingName = existing ? (typeof existing === 'object' ? credName(existing) : existing) : '';
+  const [cred, setCred] = useState(initialCred);
+  const [loadError, setLoadError] = useState('');
+  const [name, setName] = useState(cred ? credName(cred) : '');
+  const [kind, setKind] = useState(cred ? credKind(cred) : 'git-https');
+  const [prefix, setPrefix] = useState(cred ? credPrefix(cred) || '' : '');
+  const [description, setDescription] = useState(cred ? credDescription(cred) || '' : '');
+  const [username, setUsername] = useState(cred ? credUsername(cred) || '' : '');
   const [token, setToken] = useState('');
   // The private key is uploaded as a file: `privateKey` holds the file's text
   // (read client-side) and `keyFileName` the chosen file's name for display.
@@ -55,8 +68,8 @@ function CredentialForm({existing, onSaved, onCancel}) {
   const keyFileInput = useRef(null);
   const [hostKey, setHostKey] = useState('');
   const [headers, setHeaders] = useState(
-    existing
-      ? credHeaders(existing).map(header => ({
+    cred
+      ? credHeaders(cred).map(header => ({
           name: field(header, 'name', 'Name') || '',
           // A redacted value means "unchanged": sending it back would store
           // the marker as the value, so leave it empty (the API replaces the
@@ -67,6 +80,57 @@ function CredentialForm({existing, onSaved, onCancel}) {
         }))
       : [],
   );
+
+  // A direct visit / refresh to an edit URL may land before the credentials
+  // list has loaded; fetch the named credential so the form is populated.
+  // The effect keys off the stable NAME (not the `existing` prop, whose type
+  // flips when the list loads) and skips once the credential is resolved, so
+  // it runs exactly once per credential and never aborts a fetch mid-flight.
+  // A transient failure (a 404 / network blip while the API settles on rapid
+  // refreshes) is retried briefly before being surfaced.
+  useEffect(() => {
+    if (cred || !existingName) return;
+    const controller = new AbortController();
+    let attempts = 0;
+    let timer = null;
+    const load = () => {
+      fetch(`/api/source-credentials/${encodeURIComponent(existingName)}`, {signal: controller.signal})
+        .then(response => {
+          if (!response.ok) throw Object.assign(new Error(`Request failed (${response.status})`), {status: response.status});
+          return response.json();
+        })
+        .then(loaded => {
+          setCred(loaded);
+          setName(credName(loaded));
+          setKind(credKind(loaded));
+          setPrefix(credPrefix(loaded) || '');
+          setDescription(credDescription(loaded) || '');
+          setUsername(credUsername(loaded) || '');
+          setHeaders(
+            credHeaders(loaded).map(header => ({
+              name: field(header, 'name', 'Name') || '',
+              value: field(header, 'value', 'Value') === REDACTED ? '' : field(header, 'value', 'Value') || '',
+              sensitive: Boolean(field(header, 'sensitive', 'Sensitive')),
+            })),
+          );
+        })
+        .catch(reason => {
+          if (reason.name === 'AbortError') return;
+          if (attempts < 3) {
+            attempts += 1;
+            timer = setTimeout(load, 150 * attempts);
+            return;
+          }
+          setLoadError(reason.message);
+        });
+    };
+    load();
+    return () => {
+      controller.abort();
+      if (timer) clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [existingName]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -164,6 +228,7 @@ function CredentialForm({existing, onSaved, onCancel}) {
       </div>
 
       {error && <Banner variant="critical" title={error} onDismiss={() => setError("")}/>}
+      {loadError && <Banner variant="critical" title={`Could not load this credential: ${loadError}`} onDismiss={() => setLoadError('')}/>}
 
       <div className="field">
         <label htmlFor="credential-name">Name</label>
@@ -330,9 +395,13 @@ function SourceCredentials() {
   const [status, setStatus] = useState('loading');
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
-  const [view, setView] = useState(null); // null = list, 'new' | {cred} = form
   const [deleting, setDeleting] = useState('');
   const [actionError, setActionError] = useState('');
+  // The sub-view (list / new / edit) lives in the URL pathname (clean URLs)
+  // so a refresh or a copied URL returns to the same place.
+  const [route, setRoute] = useState(() => parsePath(window.location.pathname));
+  useEffect(() => onRouteChange(setRoute), []);
+  const view = route.view === 'new' ? 'new' : route.view === 'edit' ? route.name : null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -374,14 +443,18 @@ function SourceCredentials() {
   }
 
   if (view) {
+    // For an edit, pass the credential from the loaded list when present;
+    // otherwise pass its NAME so the form fetches it (a direct visit / refresh
+    // to an edit URL can land before the list has loaded).
+    const existing = view === 'new' ? null : credentials.find(cred => credName(cred) === view) || view;
     return (
       <CredentialForm
-        existing={view === 'new' ? null : view}
+        existing={existing}
         onSaved={() => {
-          setView(null);
+          navigate({page: 'credentials'});
           setRevision(value => value + 1);
         }}
-        onCancel={() => setView(null)}
+        onCancel={() => navigate({page: 'credentials'})}
       />
     );
   }
@@ -395,7 +468,7 @@ function SourceCredentials() {
           <p className="subtitle">Named credentials that authenticate private pipeline sources.</p>
         </div>
         <div className="heading-actions">
-          <Button leadingVisual={PlusIcon} onClick={() => setView('new')}>New credential</Button>
+          <Button leadingVisual={PlusIcon} onClick={() => navigate({page: 'credentials', view: 'new'})}>New credential</Button>
           <Button leadingVisual={SyncIcon} onClick={() => setRevision(value => value + 1)} disabled={status === 'loading'}>Refresh</Button>
         </div>
       </div>
@@ -431,7 +504,7 @@ function SourceCredentials() {
                 </div>
               </div>
               <div className="source-actions">
-                <Button size="small" onClick={() => setView(cred)}>Edit</Button>
+                <Button size="small" onClick={() => navigate({page: 'credentials', view: 'edit', name})}>Edit</Button>
                 <Button size="small" variant="danger" leadingVisual={TrashIcon} disabled={deleting === name} onClick={() => remove(cred)}>
                   {deleting === name ? 'Deleting…' : 'Delete'}
                 </Button>

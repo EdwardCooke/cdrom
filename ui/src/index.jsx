@@ -12,6 +12,7 @@ import {GitBranchIcon, KeyIcon, PackageIcon, PlusIcon, SyncIcon} from '@primer/o
 import CreatePipeline from './create-pipeline';
 import {PipelineSource} from './pipeline-source';
 import SourceCredentials from './source-credentials';
+import {navigate, onRouteChange, parsePath} from './router';
 import './styles.css';
 
 const THEME_STORAGE_KEY = 'cdrom-ui-color-mode';
@@ -45,9 +46,11 @@ function App() {
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   const [colorMode, setColorMode] = useState(initialColorMode);
-  const [creating, setCreating] = useState(false);
-  const [expanded, setExpanded] = useState(null);
-  const [page, setPage] = useState('pipelines');
+  // The route (page / sub-view / expanded pipeline) lives in the URL pathname
+  // (clean URLs) so a refresh or a copied URL returns to the same place.
+  const [route, setRoute] = useState(() => parsePath(window.location.pathname));
+
+  useEffect(() => onRouteChange(setRoute), []);
 
   useEffect(() => {
     try {
@@ -114,30 +117,30 @@ function App() {
               <nav className="nav-list">
                 <button
                   type="button"
-                  className={page === 'pipelines' ? 'nav-item nav-current' : 'nav-item'}
-                  aria-current={page === 'pipelines' ? 'page' : undefined}
-                  onClick={() => {setPage('pipelines'); setCreating(false);}}
+                  className={route.page === 'pipelines' ? 'nav-item nav-current' : 'nav-item'}
+                  aria-current={route.page === 'pipelines' ? 'page' : undefined}
+                  onClick={() => navigate({page: 'pipelines'})}
                 >
                   <GitBranchIcon size={16} /> Pipelines
                 </button>
                 <button
                   type="button"
-                  className={page === 'credentials' ? 'nav-item nav-current' : 'nav-item'}
-                  aria-current={page === 'credentials' ? 'page' : undefined}
-                  onClick={() => {setPage('credentials'); setCreating(false);}}
+                  className={route.page === 'credentials' ? 'nav-item nav-current' : 'nav-item'}
+                  aria-current={route.page === 'credentials' ? 'page' : undefined}
+                  onClick={() => navigate({page: 'credentials'})}
                 >
                   <KeyIcon size={16} /> Source credentials
                 </button>
               </nav>
             </aside>
             <main className="main">
-              {page === 'credentials' ? (
+              {route.page === 'credentials' ? (
                 <SourceCredentials />
-              ) : creating ? (
+              ) : route.view === 'new' ? (
                 <CreatePipeline
-                  onCancel={() => setCreating(false)}
+                  onCancel={() => navigate({page: 'pipelines'})}
                   onCreated={pipeline => {
-                    setCreating(false);
+                    navigate({page: 'pipelines'});
                     setRevision(value => value + 1);
                   }}
                 />
@@ -146,7 +149,7 @@ function App() {
               <div className="page-heading">
                 <div><div className="eyebrow">WORKSPACE / PIPELINES</div><h1>Pipelines</h1><p className="subtitle">Your delivery pipelines, in one place.</p></div>
                 <div className="heading-actions">
-                  <Button leadingVisual={PlusIcon} onClick={() => setCreating(true)}>New pipeline</Button>
+                  <Button leadingVisual={PlusIcon} onClick={() => navigate({page: 'pipelines', view: 'new'})}>New pipeline</Button>
                   <Button leadingVisual={SyncIcon} onClick={() => setRevision(value => value + 1)} disabled={status === 'loading'}>Refresh</Button>
                 </div>
               </div>
@@ -158,7 +161,7 @@ function App() {
                 {status === 'ready' && pipelines.map(pipeline => {
                   const id = pipelineId(pipeline);
                   const source = sourceByPipeline.get(String(id));
-                  const isExpanded = expanded === String(id);
+                  const isExpanded = route.expanded === String(id);
                   return (
                     <div className="pipeline-item" key={id}>
                       <div className="pipeline-row">
@@ -168,7 +171,7 @@ function App() {
                         <Button
                           size="small"
                           aria-expanded={isExpanded}
-                          onClick={() => setExpanded(isExpanded ? null : String(id))}
+                          onClick={() => navigate(isExpanded ? {page: 'pipelines'} : {page: 'pipelines', expanded: String(id)})}
                         >
                           {isExpanded ? 'Hide source' : 'Source'}
                         </Button>
