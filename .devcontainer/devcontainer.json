@@ -5,6 +5,17 @@
     },
     "customizations": {
         "vscode": {
+            "mcp": {
+                "servers": {
+                    "Primer Brand": {
+                        "type": "stdio",
+                        "command": "npx",
+                        "args": [
+                            "@primer/brand-mcp@latest"
+                        ]
+                    }
+                }
+            },
             "extensions": [
                 "golang.go",
                 "ms-azuretools.vscode-azurecli",
@@ -47,8 +58,22 @@
         "source=${localEnv:HOME}/.config/ggshield,target=/home/vscode/.config/ggshield,type=bind",
         "source=/etc/localtime,target=/etc/localtime,type=bind"
     ],
+    "forwardPorts": [3000, 10350],
+    "portsAttributes": {
+        "3000": {
+            "label": "Cdrom UI",
+            "onAutoForward": "openPreview"
+        },
+        "10350": {
+            "label": "Tilt dashboard",
+            "onAutoForward": "silent"
+        }
+    },
     "remoteUser": "vscode",
     "features": {
-        "ghcr.io/devcontainers/features/node:2": {}
+        "ghcr.io/devcontainers/features/node:2": {},
+        "ghcr.io/devcontainers/features/docker-in-docker:4": {
+            "moby": false
+        }
     }
 }

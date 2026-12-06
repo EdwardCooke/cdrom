@@ -1,0 +1,27 @@
+{
+  "name": "cdrom-ui",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "start": "webpack serve --mode development --host 0.0.0.0",
+    "build": "webpack --mode production"
+  },
+  "dependencies": {
+    "@primer/octicons-react": "^19.43.0",
+    "@primer/react": "^38.48.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@babel/core": "^8.1.5",
+    "@babel/preset-env": "^8.1.5",
+    "@babel/preset-react": "^8.1.5",
+    "babel-loader": "^10.1.1",
+    "css-loader": "^7.1.5",
+    "html-webpack-plugin": "^5.6.8",
+    "style-loader": "^4.0.0",
+    "webpack": "^5.113.0",
+    "webpack-cli": "^7.3.1",
+    "webpack-dev-server": "^6.1.0"
+  }
+}

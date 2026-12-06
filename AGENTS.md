@@ -352,6 +352,9 @@ Rules:
 - `cmd/*` packages contain only thin `main` entrypoints; real logic lives in
   `internal/`.
 - The UI is not part of the Go module.
+- The UI is a Webpack-built React application using `@primer/react`. `tilt up`
+  runs its development server and a dedicated Docker Compose control plane;
+  see README for prerequisites and the development-only security caveat.
 
 ## Build & Tooling
 
