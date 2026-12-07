@@ -148,7 +148,7 @@ h2 { font-size: 16px; margin: 0; }
    the header's and the rows' flexible data columns resolving to the SAME
    widths — the header's trailing spacer matches the actions column width.
    Declared AFTER .pipeline-row so the grid wins over the generic flex row. */
-.user-row, .role-row, .binding-row, .list-header-row { --list-cols: 160px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); --list-actions: 130px; display: grid; grid-template-columns: 16px var(--list-cols) var(--list-actions); align-items: center; gap: 14px; }
+.user-row, .role-row, .binding-row, .sa-row, .list-header-row { --list-cols: 160px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); --list-actions: 130px; display: grid; grid-template-columns: 16px var(--list-cols) var(--list-actions); align-items: center; gap: 14px; }
 .list-header-row .list-header { width: 100%; }
 .source-actions { justify-content: flex-end; }
 /* The role-bindings list: Principal / Kind / Role / Scope columns. The
@@ -157,7 +157,31 @@ h2 { font-size: 16px; margin: 0; }
 .binding-row, .binding-list .list-header-row { --list-cols: 180px 120px minmax(0, 1fr) minmax(0, 1fr); }
 .binding-cell { min-width: 0; overflow-wrap: anywhere; }
 .binding-cell-kind { color: var(--app-text-muted); }
+/* The "(deleted)" note beside a tombstoned principal's name: a muted,
+   non-bold annotation (like the Kind column), not part of the name itself. */
+.binding-cell-deleted { margin-left: 6px; color: var(--app-text-muted); font-weight: 400; font-size: 12px; }
 .binding-cell-scope { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+/* The service-accounts list: Login / Display / Roles / Status / Keys columns.
+   The actions column is wider than the default (Edit + Disable + Delete).
+   .sa-row must be in the shared grid rule above (it re-declares the column
+   variables here); .sa-list .list-header-row overrides the header's columns. */
+.sa-row, .sa-list .list-header-row { --list-cols: 150px minmax(0, 1fr) minmax(0, 1fr) 90px minmax(0, 1fr); --list-actions: 210px; }
+.sa-cell { min-width: 0; overflow-wrap: anywhere; }
+.sa-cell-login { display: flex; align-items: center; gap: 8px; }
+.sa-cell-roles, .sa-cell-keys { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.sa-cell-empty { color: var(--app-text-faint); }
+.sa-include-deleted { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; font-size: 13px; font-weight: 400; color: var(--app-text-muted); cursor: pointer; }
+/* The detail view's panels: roles, key slots, and the lifecycle controls. */
+.sa-roles { display: flex; flex-direction: column; gap: 10px; padding: 16px 20px; font-size: 14px; }
+.sa-slot { display: flex; align-items: center; gap: 14px; padding: 16px 20px; border-bottom: 1px solid var(--app-border); font-size: 14px; }
+.sa-slot:last-child { border-bottom: 0; }
+.sa-slot-main { flex: 1; min-width: 0; }
+.sa-lifecycle { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 16px 20px; font-size: 14px; }
+/* The one-time key reveal: the plaintext is shown once and never stored. */
+.key-reveal { display: flex; flex-direction: column; gap: 12px; max-width: 720px; }
+.key-reveal-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--app-surface); border: 1px solid var(--app-border); border-radius: 6px; }
+.key-reveal-slot { font-weight: 600; white-space: nowrap; }
+.key-reveal-value { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
 /* The row's main content grows so the trailing action buttons line up on the
    right edge across rows (as on the pipeline rows). */
 .credential-main { flex: 1; min-width: 0; }

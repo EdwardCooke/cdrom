@@ -349,18 +349,29 @@ function RoleBindings() {
   }
 
   // The principal's display name: a user's username, or a service account's
-  // login name (falling back to its display name, then the raw id). The
-  // bindings list is searched and sorted on this.
-  const principalName = binding => {
+  // login name (falling back to its display name, then the raw id). A
+  // tombstoned principal (deprovisioned user / deleted service account) is
+  // annotated "(deleted)" so a binding to a gone identity is still readable.
+  // The name and the deleted flag are returned separately so the annotation
+  // can be rendered as a muted note. The bindings list is searched and sorted
+  // on the combined name.
+  const principal = binding => {
     const kind = bindingPrincipalKind(binding);
     const id = bindingPrincipalId(binding);
     if (kind === 'user') {
       const user = users.find(candidate => String(field(candidate, 'id', 'Id')) === String(id));
-      return user ? userUsername(user) : `user ${id}`;
+      if (!user) return {name: `user ${id}`, deleted: false};
+      return {name: userUsername(user), deleted: Boolean(field(user, 'deleted_at', 'DeletedAt', 'deletedAt'))};
     }
     const account = serviceAccounts.find(candidate => String(field(candidate, 'id', 'Id')) === String(id));
-    if (account) return field(account, 'login_name', 'loginName') || field(account, 'display_name', 'displayName') || `service account ${id}`;
-    return `service account ${id}`;
+    if (!account) return {name: `service account ${id}`, deleted: false};
+    const name = field(account, 'login_name', 'loginName') || field(account, 'display_name', 'displayName') || `service account ${id}`;
+    const deleted = Boolean(field(account, 'deleted', 'Deleted')) || Boolean(field(account, 'deleted_at', 'DeletedAt', 'deletedAt'));
+    return {name, deleted};
+  };
+  const principalName = binding => {
+    const {name, deleted} = principal(binding);
+    return deleted ? `${name} (deleted)` : name;
   };
 
   const principalKindLabel = binding => (bindingPrincipalKind(binding) === 'service-account' ? 'Service account' : 'User');
@@ -483,7 +494,10 @@ function RoleBindings() {
         {status === 'ready' && sortedBindings.map(binding => (
           <div className="pipeline-row binding-row" key={bindingId(binding)}>
             <span className="pipeline-icon"><ShieldIcon size={16} /></span>
-            <div className="binding-cell binding-cell-principal"><strong>{principalName(binding)}</strong></div>
+            <div className="binding-cell binding-cell-principal">
+              <strong>{principal(binding).name}</strong>
+              {principal(binding).deleted && <span className="binding-cell-deleted">(deleted)</span>}
+            </div>
             <div className="binding-cell binding-cell-kind">{principalKindLabel(binding)}</div>
             <div className="binding-cell binding-cell-role">{roleNameLabel(binding)}</div>
             <div className="binding-cell binding-cell-scope">

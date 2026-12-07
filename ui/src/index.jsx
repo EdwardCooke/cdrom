@@ -8,11 +8,12 @@ import {createRoot} from 'react-dom/client';
 import '@primer/primitives/dist/css/functional/themes/light.css';
 import '@primer/primitives/dist/css/functional/themes/dark.css';
 import {BaseStyles, Button, Select, ThemeProvider} from '@primer/react';
-import {GitBranchIcon, KeyIcon, LockIcon, PackageIcon, PersonIcon, PlusIcon, ShieldIcon, ShieldLockIcon, SyncIcon} from '@primer/octicons-react';
+import {GitBranchIcon, KeyIcon, LockIcon, OrganizationIcon, PackageIcon, PersonIcon, PlusIcon, ShieldIcon, ShieldLockIcon, SyncIcon} from '@primer/octicons-react';
 import Auth from './auth';
 import CreatePipeline from './create-pipeline';
 import {PipelineSource} from './pipeline-source';
 import Roles, {RoleBindings} from './roles';
+import ServiceAccounts from './service-accounts';
 import SourceCredentials from './source-credentials';
 import Users from './users';
 import {navigate, onRouteChange, parsePath} from './router';
@@ -176,6 +177,14 @@ function App() {
                 </button>
                 <button
                   type="button"
+                  className={route.page === 'service-accounts' ? 'nav-item nav-current' : 'nav-item'}
+                  aria-current={route.page === 'service-accounts' ? 'page' : undefined}
+                  onClick={() => navigate({page: 'service-accounts'})}
+                >
+                  <OrganizationIcon size={16} /> Service accounts
+                </button>
+                <button
+                  type="button"
                   className={route.page === 'auth' ? 'nav-item nav-current' : 'nav-item'}
                   aria-current={route.page === 'auth' ? 'page' : undefined}
                   onClick={() => navigate({page: 'auth'})}
@@ -193,6 +202,8 @@ function App() {
                 <Roles />
               ) : route.page === 'bindings' ? (
                 <RoleBindings />
+              ) : route.page === 'service-accounts' ? (
+                <ServiceAccounts systemInfo={systemInfo} />
               ) : route.page === 'auth' ? (
                 <Auth systemInfo={systemInfo} />
               ) : route.view === 'new' ? (

@@ -13,6 +13,9 @@
 //   /roles/new             the new-role form
 //   /roles/<name>          the edit-role form
 //   /bindings              the role-bindings list (grants of roles to principals)
+//   /service-accounts      the service-accounts list (non-human identities)
+//   /service-accounts/new  the new-service-account form
+//   /service-accounts/<id> the service-account detail / edit view
 //   /auth                  the authentication / JWT claim-mapping view
 //
 // The pathname is the single source of truth: navigation pushes a new history
@@ -31,6 +34,8 @@ export const ROUTES = {
   roles: 'roles',
   newRole: 'roles/new',
   bindings: 'bindings',
+  serviceAccounts: 'service-accounts',
+  newServiceAccount: 'service-accounts/new',
   auth: 'auth',
 };
 
@@ -53,6 +58,11 @@ export function parsePath(pathname) {
     return {page: 'roles', view: null};
   }
   if (segments[0] === 'bindings') return {page: 'bindings', view: null};
+  if (segments[0] === 'service-accounts') {
+    if (segments[1] === 'new') return {page: 'service-accounts', view: 'new'};
+    if (segments[1]) return {page: 'service-accounts', view: 'edit', id: decodeURIComponent(segments[1])};
+    return {page: 'service-accounts', view: null};
+  }
   if (segments[0] === 'auth') return {page: 'auth', view: null};
   // Default to the pipelines page.
   if (segments[0] === 'pipelines' && segments[1] === 'new') return {page: 'pipelines', view: 'new'};
@@ -80,6 +90,11 @@ export function buildPath(route) {
     return '/roles';
   }
   if (route.page === 'bindings') return '/bindings';
+  if (route.page === 'service-accounts') {
+    if (route.view === 'new') return '/service-accounts/new';
+    if (route.view === 'edit' && route.id) return `/service-accounts/${encodeURIComponent(route.id)}`;
+    return '/service-accounts';
+  }
   if (route.page === 'auth') return '/auth';
   if (route.view === 'new') return '/pipelines/new';
   if (route.expanded) return `/pipelines/${route.expanded}/source`;

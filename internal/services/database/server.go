@@ -4419,7 +4419,15 @@ func (s *Server) serviceAccountToProto(ctx context.Context, acc *models.ServiceA
 // getServiceAccount loads an account by id or login name. When includeDeleted
 // is false a deleted (tombstoned) account is treated as NotFound.
 func (s *Server) getServiceAccount(ctx context.Context, id, loginName string, includeDeleted bool) (*models.ServiceAccount, error) {
+	// The model embeds gorm.Model, whose DeletedAt makes GORM append
+	// `deleted_at IS NULL` to EVERY query. The tombstone is an explicit
+	// field the service controls (not GORM's soft delete), so an
+	// include_deleted read must bypass that implicit filter with Unscoped —
+	// otherwise a tombstoned account is never found even when asked for.
 	query := s.db.WithContext(ctx).Model(&models.ServiceAccount{})
+	if includeDeleted {
+		query = query.Unscoped()
+	}
 	if id != "" {
 		aid, err := parseServiceAccountID(id)
 		if err != nil {
@@ -4536,8 +4544,15 @@ func (s *Server) GetServiceAccount(ctx context.Context, req *dbpb.GetServiceAcco
 // roles). When include_deleted is false (the default) deleted accounts are
 // excluded.
 func (s *Server) ListServiceAccounts(ctx context.Context, req *dbpb.ListServiceAccountsRequest) (*dbpb.ListServiceAccountsResponse, error) {
+	// The model embeds gorm.Model, whose DeletedAt makes GORM append
+	// `deleted_at IS NULL` to EVERY query. The tombstone is an explicit field
+	// the service controls (not GORM's soft delete), so an include_deleted
+	// listing must bypass that implicit filter with Unscoped — otherwise
+	// tombstoned accounts are never returned even when asked for.
 	query := s.db.WithContext(ctx).Model(&models.ServiceAccount{})
-	if !req.GetIncludeDeleted() {
+	if req.GetIncludeDeleted() {
+		query = query.Unscoped()
+	} else {
 		query = query.Where("deleted_at IS NULL")
 	}
 	var accounts []models.ServiceAccount
@@ -4704,8 +4719,13 @@ func (s *Server) DeleteServiceAccount(ctx context.Context, req *dbpb.DeleteServi
 	if err != nil {
 		return nil, err
 	}
+	// Unscoped: the model embeds gorm.Model, whose DeletedAt makes GORM append
+	// `deleted_at IS NULL` to every query. Delete must be idempotent (an
+	// already-tombstoned account is returned unchanged), so the lookup has to
+	// see tombstoned rows — the implicit soft-delete filter would hide them and
+	// turn a repeated delete into a spurious NotFound.
 	var account models.ServiceAccount
-	if err := s.db.WithContext(ctx).Where("id = ?", id).First(&account).Error; err != nil {
+	if err := s.db.WithContext(ctx).Unscoped().Where("id = ?", id).First(&account).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, status.Error(codes.NotFound, "service account not found")
 		}
