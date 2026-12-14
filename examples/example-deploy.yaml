@@ -1,0 +1,54 @@
+# An example pipeline: four jobs, each targeting a different environment.
+#
+# The first three jobs run a simple shell step that prints a legible message;
+# the fourth (production) job pauses at an approval gate before its shell step,
+# so a human must intervene before the production deploy proceeds.
+#
+# Environments referenced (F-17): dev, staging, canary, production. Create them
+# (GET/POST /api/environments) before running — a job's `environment` names one
+# by name. The `production` environment should carry the `manual` automation
+# policy so its run also waits for an explicit proceed call.
+apiVersion: cdrom/alphav1
+kind: Pipeline
+metadata:
+  name: example-deploy
+  description: An example pipeline with four jobs across four environments
+  labels:
+    team: platform
+    example: "true"
+spec:
+  jobs:
+    # 1. Development — a simple shell step.
+    deploy-dev:
+      environment: dev
+      steps:
+        announce:
+          shell: echo "Deploying to development. Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua."
+
+    # 2. Staging — depends on development.
+    deploy-staging:
+      needs: [deploy-dev]
+      environment: staging
+      steps:
+        announce:
+          shell: echo "Deploying to staging. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat."
+
+    # 3. Canary — depends on staging.
+    deploy-canary:
+      needs: [deploy-staging]
+      environment: canary
+      steps:
+        announce:
+          shell: echo "Deploying to canary. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur."
+
+    # 4. Production — depends on canary, and pauses at an approval gate before
+    #    its shell step (manual intervention).
+    deploy-production:
+      needs: [deploy-canary]
+      environment: production
+      steps:
+        approve:
+          approval:
+            message: 'Approve the production deploy? Lorem ipsum dolor sit amet, consectetur adipiscing elit.'
+        announce:
+          shell: echo "Deploying to production. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum."
