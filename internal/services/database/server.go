@@ -1814,10 +1814,10 @@ func (s *Server) CreateJob(ctx context.Context, req *dbpb.CreateJobRequest) (*db
 				return nil, status.Error(codes.InvalidArgument, err.Error())
 			}
 			// Persist the definition in its own table (F-31 §1) — the request's
-		// job fields DESCRIBE the definition; the stored row carries only the
-		// authoring form. The job's raw depends_on (F-06, set from the request)
-		// is preserved on the definition row: a definition may carry both
-		// raw-id dependencies and key-based needs.
+			// job fields DESCRIBE the definition; the stored row carries only the
+			// authoring form. The job's raw depends_on (F-06, set from the request)
+			// is preserved on the definition row: a definition may carry both
+			// raw-id dependencies and key-based needs.
 			def := models.JobDefinition{
 				PipelineID:  pipelineID,
 				Key:         job.Key,
@@ -1896,25 +1896,25 @@ func (s *Server) GetJob(ctx context.Context, req *dbpb.GetJobRequest) (*dbpb.Job
 		maxAttempts = def.Spec.Retry.MaxAttempts
 	}
 	return toProtoJob(&models.Job{
-		Model:         gorm.Model{ID: def.ID},
-		PipelineID:    &def.PipelineID,
-		Key:           def.Key,
-		Name:          def.Name,
-		TargetGroup:   def.TargetGroup,
-		Status:        models.JobStatusPending,
-		Spec:          def.Spec,
-		Attempt:       1,
-		MaxAttempts:   maxAttempts,
-		IgnoreFailed:  def.Spec.IgnoreFailed,
-		Branch:        def.Spec.Branch,
-		StepBarrier:   def.Spec.StepBarrier,
-		FailureMode:   fm,
-		Environment:   def.Environment,
-		Automation:    def.Automation,
-		Approval:      def.Approval,
-		Variables:     def.Variables,
-		VaultImports:  def.VaultImports,
-		Labels:        loadLabels(s.db.WithContext(ctx), models.LabelOwnerJobDefinition, def.ID),
+		Model:        gorm.Model{ID: def.ID},
+		PipelineID:   &def.PipelineID,
+		Key:          def.Key,
+		Name:         def.Name,
+		TargetGroup:  def.TargetGroup,
+		Status:       models.JobStatusPending,
+		Spec:         def.Spec,
+		Attempt:      1,
+		MaxAttempts:  maxAttempts,
+		IgnoreFailed: def.Spec.IgnoreFailed,
+		Branch:       def.Spec.Branch,
+		StepBarrier:  def.Spec.StepBarrier,
+		FailureMode:  fm,
+		Environment:  def.Environment,
+		Automation:   def.Automation,
+		Approval:     def.Approval,
+		Variables:    def.Variables,
+		VaultImports: def.VaultImports,
+		Labels:       loadLabels(s.db.WithContext(ctx), models.LabelOwnerJobDefinition, def.ID),
 	}), nil
 }
 
@@ -6576,6 +6576,9 @@ func jobDefinitionsToProto(snapshots []models.JobDefinitionSnapshot) []*dbpb.Job
 			Key:          snapshots[i].Key,
 			Name:         snapshots[i].Name,
 			TargetGroup:  snapshots[i].TargetGroup,
+			Environment:  snapshots[i].Environment,
+			Automation:   automationToProto(snapshots[i].Automation),
+			Approval:     approvalPolicyToProto(snapshots[i].Approval),
 			Needs:        snapshots[i].Needs,
 			Spec:         specToProto(snapshots[i].Spec),
 			Labels:       snapshots[i].Labels,
@@ -6600,6 +6603,9 @@ func snapshotPipelineVersion(pipeline *models.Pipeline, defs []models.JobDefinit
 			Key:          defs[i].Key,
 			Name:         defs[i].Name,
 			TargetGroup:  defs[i].TargetGroup,
+			Environment:  defs[i].Environment,
+			Automation:   defs[i].Automation,
+			Approval:     defs[i].Approval,
 			Needs:        needsFromDependsOn(defs[i].DependsOn, keyMap),
 			Spec:         defs[i].Spec,
 			Labels:       defs[i].Labels,

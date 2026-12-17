@@ -167,6 +167,37 @@ func TestVersionSnapshotCapturesPolicy(t *testing.T) {
 	}
 }
 
+// TestVersionSnapshotCapturesJobEnvironment verifies the F-11 VERSION SNAPSHOT
+// captures each job's environment (F-17): a run bound to the version is
+// dispatched to, and gated by, the environment that was active when it
+// started, so the snapshot must carry it (not just the key/name/spec).
+func TestVersionSnapshotCapturesJobEnvironment(t *testing.T) {
+	client := startSourceCredentialServer(t)
+	ctx := context.Background()
+
+	created, err := client.CreatePipeline(ctx, &dbpb.CreatePipelineRequest{
+		Name: "pf-env-snap",
+		Jobs: []*dbpb.JobDefinition{{
+			Key:         "deploy",
+			Name:        "deploy",
+			Environment: "production",
+		}},
+	})
+	if err != nil {
+		t.Fatalf("CreatePipeline: %v", err)
+	}
+	v1, err := client.GetPipelineVersion(ctx, &dbpb.GetPipelineVersionRequest{PipelineId: created.GetId(), Version: 1})
+	if err != nil {
+		t.Fatalf("GetPipelineVersion(1): %v", err)
+	}
+	if len(v1.GetJobs()) != 1 {
+		t.Fatalf("v1 jobs = %d, want 1", len(v1.GetJobs()))
+	}
+	if v1.GetJobs()[0].GetEnvironment() != "production" {
+		t.Errorf("v1 job environment = %q, want production", v1.GetJobs()[0].GetEnvironment())
+	}
+}
+
 // TestRunRowStampedWithProvenance verifies the KICKOFF PROVENANCE STAMP
 // (F-21.5.1): a run of an externally-sourced pipeline carries
 // source_kind / source_reference / source_version / source_file_hash (from

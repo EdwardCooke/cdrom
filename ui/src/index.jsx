@@ -7,8 +7,8 @@ import {createRoot} from 'react-dom/client';
 // ThemeProvider via data-color-mode) resolves.
 import '@primer/primitives/dist/css/functional/themes/light.css';
 import '@primer/primitives/dist/css/functional/themes/dark.css';
-import {BaseStyles, Button, Select, ThemeProvider} from '@primer/react';
-import {GitBranchIcon, KeyIcon, LockIcon, OrganizationIcon, PackageIcon, PersonIcon, PlusIcon, ShieldIcon, ShieldLockIcon, SyncIcon} from '@primer/octicons-react';
+import {BaseStyles, Banner, Button, Select, ThemeProvider, UnderlineNav, VisuallyHidden} from '@primer/react';
+import {GitBranchIcon, KeyIcon, LockIcon, OrganizationIcon, PackageIcon, PersonIcon, PlusIcon, PlayIcon, RocketIcon, ShieldIcon, ShieldLockIcon, SyncIcon} from '@primer/octicons-react';
 import Auth from './auth';
 import CreatePipeline from './create-pipeline';
 import {PipelineSource} from './pipeline-source';
@@ -214,6 +214,15 @@ function App() {
                     setRevision(value => value + 1);
                   }}
                 />
+              ) : route.view === 'edit' ? (
+                <PipelineEdit
+                  id={route.id}
+                  pipelines={pipelines}
+                  sourceByPipeline={sourceByPipeline}
+                  systemInfo={systemInfo}
+                  onChange={() => setRevision(value => value + 1)}
+                  onBack={() => navigate({page: 'pipelines'})}
+                />
               ) : (
               <>
               <div className="page-heading">
@@ -230,8 +239,6 @@ function App() {
                 {status === 'ready' && pipelines.length === 0 && <div className="message empty"><span className="empty-icon"><GitBranchIcon size={20} /></span><strong>No pipelines yet</strong><span>Pipelines will appear here when they are created.</span></div>}
                 {status === 'ready' && pipelines.map(pipeline => {
                   const id = pipelineId(pipeline);
-                  const source = sourceByPipeline.get(String(id));
-                  const isExpanded = route.expanded === String(id);
                   return (
                     <div className="pipeline-item" key={id}>
                       <div className="pipeline-row">
@@ -240,20 +247,11 @@ function App() {
                         <span className="pipeline-id">#{id}</span>
                         <Button
                           size="small"
-                          aria-expanded={isExpanded}
-                          onClick={() => navigate(isExpanded ? {page: 'pipelines'} : {page: 'pipelines', expanded: String(id)})}
+                          onClick={() => navigate({page: 'pipelines', view: 'edit', id: String(id)})}
                         >
-                          {isExpanded ? 'Hide source' : 'Source'}
+                          View
                         </Button>
                       </div>
-                      {isExpanded && (
-                        <PipelineSource
-                          pipelineId={id}
-                          source={source}
-                          systemInfo={systemInfo}
-                          onChange={() => setRevision(value => value + 1)}
-                        />
-                      )}
                     </div>
                   );
                 })}
@@ -265,6 +263,375 @@ function App() {
         </div>
       </BaseStyles>
     </ThemeProvider>
+  );
+}
+
+// The pipeline edit page: tabs for the pipeline's runs and source. The runs
+// tab (the main view) lists the pipeline's runs with their version and the
+// environments each run's jobs target. The source tab shows the pipeline's
+// source panel (F-21.5.1).
+function PipelineEdit({id, pipelines, sourceByPipeline, systemInfo, onChange, onBack}) {
+  const [tab, setTab] = useState('runs');
+  const pipeline = pipelines.find(candidate => String(pipelineId(candidate)) === String(id));
+  const source = sourceByPipeline.get(String(id));
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <div className="eyebrow">WORKSPACE / PIPELINES / EDIT</div>
+          <h1>{pipeline ? pipelineName(pipeline) : `Pipeline ${id}`}</h1>
+          <p className="subtitle">{pipelineDescription(pipeline) || "The pipeline's runs and source."}</p>
+        </div>
+        <div className="heading-actions">
+          <Button onClick={onBack}>Back</Button>
+        </div>
+      </div>
+      <UnderlineNav aria-label="Pipeline views">
+        <UnderlineNav.Item as="button" aria-current={tab === 'runs' ? 'page' : undefined} onClick={() => setTab('runs')}>
+          <PlayIcon size={16} /> Runs
+        </UnderlineNav.Item>
+        <UnderlineNav.Item as="button" aria-current={tab === 'source' ? 'page' : undefined} onClick={() => setTab('source')}>
+          <GitBranchIcon size={16} /> Source
+        </UnderlineNav.Item>
+      </UnderlineNav>
+      {tab === 'runs' ? (
+        <PipelineRuns pipelineId={id} />
+      ) : (
+        <PipelineSource
+          pipelineId={id}
+          source={source}
+          systemInfo={systemInfo}
+          onChange={onChange}
+        />
+      )}
+    </>
+  );
+}
+
+// The run status enum (mirrors the API's RunStatus). The API marshals the
+// proto enum as its NUMBER (encoding/json on a protobuf message), so the
+// status arrives as an integer; map it to a label. The names are kept for
+// reference (RUN_STATUS_PENDING = 1, etc.).
+const RUN_STATUS_LABELS = {
+  1: 'pending',
+  2: 'running',
+  3: 'succeeded',
+  4: 'failed',
+  5: 'cancelled',
+};
+
+// Tooltips for the environment chips (the color alone never carries the
+// meaning — the title spells the state out for hover AND screen readers).
+const ENV_CHIP_TITLES = {
+  deployed: 'Deployed — the job completed in this environment.',
+  in_flight: 'Rolling out — a job is executing in this environment right now.',
+  gated: 'Paused at a gate (approval / manual proceed) — nothing has landed here yet.',
+  not_started: 'Not started — the job has not run in this environment.',
+};
+
+// Screen-reader phrases for the summary cards' state dots.
+const ENV_SUMMARY_STATES = {
+  deployed: 'deployed',
+  in_flight: 'rolling out',
+  gated: 'paused at a gate',
+  not_started: 'not started',
+};
+
+// Format a protobuf Timestamp for display. The API marshals a Timestamp as
+// its {seconds, nanos} object (encoding/json on a protobuf message), so read
+// the seconds field; fall back to an ISO string if the shape differs. Returns
+// '—' for a missing timestamp.
+function formatTimestamp(timestamp) {
+  if (!timestamp) return '—';
+  const seconds = field(timestamp, 'seconds', 'Seconds');
+  if (seconds === undefined) {
+    // Not a protobuf Timestamp: try parsing it as a date string.
+    const parsed = new Date(timestamp);
+    return Number.isNaN(parsed.getTime()) ? '—' : parsed.toLocaleString();
+  }
+  return new Date(seconds * 1000).toLocaleString();
+}
+
+// The runs tab: the pipeline's runs (most recent first), each showing its
+// version and the environments its jobs target. Fetches the runs and the
+// pipeline's versions (to map version -> job environments) on mount. The
+// "Create release" button kicks off a run of the pipeline's current version
+// (POST /api/pipelines/{id}/runs).
+function PipelineRuns({pipelineId}) {
+  const [runs, setRuns] = useState([]);
+  const [versions, setVersions] = useState([]);
+  const [jobs, setJobs] = useState([]);
+  const [status, setStatus] = useState('loading');
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const [releasing, setReleasing] = useState(false);
+  const [releaseError, setReleaseError] = useState('');
+  const [releasedRun, setReleasedRun] = useState(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setStatus('loading');
+    Promise.all([
+      fetch(`/api/pipelines/${pipelineId}/runs`, {signal: controller.signal}).then(response => {
+        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        return response.json();
+      }),
+      fetch(`/api/pipelines/${pipelineId}/versions`, {signal: controller.signal}).then(response => {
+        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        return response.json();
+      }),
+      fetch(`/api/jobs?pipeline_id=${pipelineId}`, {signal: controller.signal}).then(response => {
+        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        return response.json();
+      }),
+    ])
+      .then(([runList, versionList, jobList]) => {
+        if (!Array.isArray(runList) || !Array.isArray(versionList) || !Array.isArray(jobList)) {
+          throw new Error('Unexpected response from the API');
+        }
+        setRuns(runList);
+        setVersions(versionList);
+        setJobs(jobList);
+        setStatus('ready');
+      })
+      .catch(reason => {
+        if (reason.name === 'AbortError') return;
+        setError(reason.message);
+        setStatus('error');
+      });
+    return () => controller.abort();
+  }, [pipelineId, revision]);
+
+  // Kick off a run of the pipeline's current version (a "release"). The run
+  // appears in the list once the revision bumps and the list re-fetches.
+  async function createRelease() {
+    setReleasing(true);
+    setReleaseError('');
+    setReleasedRun(null);
+    try {
+      const response = await fetch(`/api/pipelines/${pipelineId}/runs`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({trigger: 'manual'}),
+      });
+      if (!response.ok) {
+        const detail = await response.json().catch(() => null);
+        throw new Error(detail?.error || `Request failed (${response.status})`);
+      }
+      const run = await response.json();
+      setReleasedRun(run);
+      setRevision(value => value + 1);
+    } catch (reason) {
+      setReleaseError(reason.message);
+    } finally {
+      setReleasing(false);
+    }
+  }
+
+  // Map version number -> the environments its jobs target (from the version
+  // snapshot's job definitions). A run's environments are looked up by its
+  // pipeline_version.
+  const environmentsByVersion = new Map();
+  for (const version of versions) {
+    const versionNumber = field(version, 'version', 'Version');
+    const versionJobs = field(version, 'jobs', 'Jobs') || [];
+    const environments = versionJobs
+      .map(job => field(job, 'environment', 'Environment'))
+      .filter(Boolean);
+    environmentsByVersion.set(String(versionNumber), environments);
+  }
+
+  // Classify each job by its ACTUAL deployment state. The proto enum's
+  // NUMERIC order is a TRAP: awaiting_approval (8) and awaiting_proceed (9)
+  // compare greater-than-equal-to RUNNING (2), so a naive `status >= 2`
+  // painted gated environments as deployed even though NOTHING has landed
+  // there yet. Enumerate the states explicitly instead.
+  const JOB_STATE_DEPLOYED = 'deployed';     // the job's work COMPLETED
+  const JOB_STATE_IN_FLIGHT = 'in_flight';   // executing right now
+  const JOB_STATE_GATED = 'gated';           // paused at a gate (F-13/F-17): not deployed
+  const JOB_STATE_NOT_STARTED = 'not_started'; // pending / skipped / unspecifiable
+  function classifyJob(state) {
+    switch (state) {
+      case 3: return JOB_STATE_DEPLOYED;                       // succeeded
+      case 2: return JOB_STATE_IN_FLIGHT;                      // running
+      case 8:                                                  // awaiting_approval (F-13)
+      case 9: return JOB_STATE_GATED;                           // awaiting_proceed (F-17)
+      default: return JOB_STATE_NOT_STARTED;                   // pending, skipped, failed, ...
+    }
+  }
+
+  // Per run, bucket its jobs' environments by deployment state (highest
+  // precedence wins: deployed > in flight > gated > not started).
+  const jobsByRun = new Map();
+  for (const job of jobs) {
+    const runId = field(job, 'run_id', 'RunId');
+    if (!runId) continue;
+    const status = field(job, 'status', 'Status');
+    const environment = field(job, 'environment', 'Environment');
+    if (!jobsByRun.has(runId)) {
+      jobsByRun.set(runId, []);
+    }
+    jobsByRun.get(runId).push({status, environment});
+  }
+
+  const PRECEDENCE = {[JOB_STATE_DEPLOYED]: 3, [JOB_STATE_IN_FLIGHT]: 2, [JOB_STATE_GATED]: 1, [JOB_STATE_NOT_STARTED]: 0};
+  const environmentsByRun = new Map(); // runId -> [{environment, state}]
+  for (const [runId, runJobs] of jobsByRun.entries()) {
+    const best = new Map(); // environment -> winning state
+    for (const job of runJobs) {
+      if (!job.environment) continue;
+      const state = classifyJob(job.status);
+      const current = best.get(job.environment);
+      if (!current || PRECEDENCE[state] > PRECEDENCE[current]) {
+        best.set(job.environment, state);
+      }
+    }
+    environmentsByRun.set(String(runId), [...best.entries()].map(([environment, state]) => ({environment, state})));
+  }
+
+  // Compute the summary: for each environment, the version CURRENTLY LIVE
+  // there and the state of the MOST RECENT rollout attempt. The two are
+  // tracked SEPARATELY on purpose: the live version is the last run that
+  // actually LANDED in the environment (a newer run paused at a gate or
+  // still rolling out has NOT superseded it — the old version is STILL what
+  // is running), while the state describes the newest attempt (deployed /
+  // in flight / gated / not started). An amber ring beside v13 therefore
+  // reads "v13 is live; a newer rollout awaits a gate." Within one run,
+  // states tie-break toward the further-reaching one (deployed > in flight >
+  // gated > not started).
+  const environmentSummary = new Map();
+  for (const run of runs) {
+    const runId = String(field(run, 'id', 'Id'));
+    const runNum = parseInt(runId);
+    const version = field(run, 'pipeline_version', 'PipelineVersion');
+    for (const {environment, state} of environmentsByRun.get(runId) || []) {
+      const existing = environmentSummary.get(environment) || {};
+      const next = {...existing};
+      if (existing.runId === undefined || runNum > parseInt(existing.runId) ||
+          (runNum === parseInt(existing.runId) && PRECEDENCE[state] > PRECEDENCE[existing.state])) {
+        next.runId = runId;
+        next.state = state;
+        next.latestVersion = version;
+      }
+      // The LIVE version advances only on an actual deploy: a newer gated /
+      // in-flight / not-started attempt does NOT replace it.
+      if (state === JOB_STATE_DEPLOYED &&
+          (existing.deployedRunId === undefined || runNum > existing.deployedRunId)) {
+        next.deployedVersion = version;
+        next.deployedRunId = runNum;
+      }
+      environmentSummary.set(environment, next);
+    }
+  }
+
+  return (
+    <>
+      <div className="section-heading runs-heading">
+        <h2>Runs</h2>
+        {status === 'ready' && <span className="count">{runs.length}</span>}
+        <div className="heading-actions">
+          <Button leadingVisual={RocketIcon} size="small" variant="primary" onClick={createRelease} disabled={releasing}>
+            {releasing ? 'Releasing…' : 'Create release'}
+          </Button>
+          <Button leadingVisual={SyncIcon} size="small" onClick={() => setRevision(value => value + 1)} disabled={status === 'loading'}>
+            Refresh
+          </Button>
+        </div>
+      </div>
+      {releaseError && <Banner variant="critical" title={releaseError} onDismiss={() => setReleaseError('')}/>}
+      {releasedRun && (
+        <Banner variant="success" title={`Release kicked off — run #${field(releasedRun, 'id', 'Id')}`}>
+          The run is starting; it will appear in the list below.
+        </Banner>
+      )}
+      {status === 'ready' && environmentSummary.size > 0 && (
+        <div className="environment-summary">
+          <h3>Current deployments</h3>
+          <div className="environment-summary-grid">
+            {Array.from(environmentSummary.entries()).map(([environment, info]) => {
+              // The version shown is the one LIVE in the environment (the
+              // last run that actually deployed there), NOT the newest
+              // attempt's version — a gated/rolling-out successor has not
+              // replaced it. When the newest attempt differs, a faint suffix
+              // previews it ("· v14 pending").
+              const liveVersion = info.deployedVersion;
+              const pendingVersion = info.latestVersion !== undefined && info.latestVersion !== liveVersion
+                ? info.latestVersion : null;
+              return (
+                <div className={`environment-summary-item env-state-${info.state}`} key={environment}>
+                  <span className="environment-name">{environment}</span>
+                  <span className="environment-version">
+                    {liveVersion !== undefined ? `v${liveVersion}` : '—'}
+                    {pendingVersion !== null && <span className="environment-version-pending">{' '}· v{pendingVersion} pending</span>}
+                  </span>
+                  {/* The dot colors the card by deployment state: GREEN = the
+                      newest rollout LANDED here; AMBER = still rolling out or
+                      PAUSED at a gate (approval / manual proceed) — the live
+                      version above is unaffected until it lands. Shape
+                      carries the meaning TOO (filled vs ringed dot), so the
+                      palette never stands alone for color-vision deficiencies. */}
+                  <span className="environment-dot" aria-hidden="true"/>
+                  <VisuallyHidden>
+                    {(ENV_SUMMARY_STATES[info.state] || info.state) +
+                      (liveVersion !== undefined ? `, v${liveVersion} live` : ', nothing deployed yet')}
+                  </VisuallyHidden>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      <section className="pipeline-list" aria-live="polite">
+        {status === 'loading' && <div className="message">Loading runs...</div>}
+        {status === 'error' && <div className="message error"><strong>Unable to load runs.</strong><span>{error}</span></div>}
+        {status === 'ready' && runs.length === 0 && (
+          <div className="message empty">
+            <span className="empty-icon"><PlayIcon size={20} /></span>
+            <strong>No runs yet</strong>
+            <span>Trigger a run to see it here.</span>
+          </div>
+        )}
+        {status === 'ready' && runs.map(run => {
+          const runId = field(run, 'id', 'Id');
+          // The status arrives as the proto enum's NUMBER (encoding/json on a
+          // protobuf message), so key the label map and the CSS class by the
+          // number; fall back to the raw value for an unknown status.
+          const runStatus = field(run, 'status', 'Status');
+          const statusLabel = RUN_STATUS_LABELS[runStatus] || String(runStatus ?? '');
+          const version = field(run, 'pipeline_version', 'PipelineVersion');
+          // The environments this run's jobs touch, EACH tagged with its
+          // deployment state (deployed / in flight / gated / not started) —
+          // the chip paints accordingly (green = landed, amber = rolling out
+          // or paused at a gate, grey = untouched).
+          const environments = environmentsByRun.get(String(runId)) || [];
+          const createdAt = field(run, 'created_at', 'CreatedAt');
+          return (
+            <div className="pipeline-row run-row" key={runId}>
+              <span className="pipeline-icon"><PlayIcon size={16} /></span>
+              <div className="run-cell run-cell-id"><strong>Run #{runId}</strong></div>
+              <div className="run-cell run-cell-version">v{version}</div>
+              <div className="run-cell run-cell-status">
+                <span className={`kind-chip run-status-${runStatus}`}>
+                  {statusLabel}
+                </span>
+              </div>
+              <div className="run-cell run-cell-environments">
+                {environments.length > 0 ? (
+                  <span className="role-chips">
+                    {environments.map(({environment, state}) => (
+                      <span className={`role-chip env-chip-${state}`} key={environment} title={ENV_CHIP_TITLES[state]}>{environment}</span>
+                    ))}
+                  </span>
+                ) : <span className="run-cell-empty">—</span>}
+              </div>
+              <div className="run-cell run-cell-created">
+                {formatTimestamp(createdAt)}
+              </div>
+            </div>
+          );
+        })}
+      </section>
+    </>
   );
 }
 

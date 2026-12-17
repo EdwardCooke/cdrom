@@ -2,7 +2,7 @@
 // the app state:
 //   /                      pipelines list
 //   /pipelines/new         the new-pipeline form
-//   /pipelines/<id>/source the pipelines list with pipeline <id>'s source expanded
+//   /pipelines/<id>/source the edit page for pipeline <id> (its source)
 //   /credentials           the credentials list
 //   /credentials/new       the new-credential form
 //   /credentials/<name>    the edit-credential form
@@ -27,6 +27,7 @@
 export const ROUTES = {
   pipelines: 'pipelines',
   newPipeline: 'pipelines/new',
+  editPipeline: 'pipelines/:id/source',
   credentials: 'credentials',
   newCredential: 'credentials/new',
   users: 'users',
@@ -67,9 +68,9 @@ export function parsePath(pathname) {
   // Default to the pipelines page.
   if (segments[0] === 'pipelines' && segments[1] === 'new') return {page: 'pipelines', view: 'new'};
   if (segments[0] === 'pipelines' && segments[1] && segments[2] === 'source') {
-    return {page: 'pipelines', view: null, expanded: segments[1]};
+    return {page: 'pipelines', view: 'edit', id: decodeURIComponent(segments[1])};
   }
-  return {page: 'pipelines', view: null, expanded: null};
+  return {page: 'pipelines', view: null};
 }
 
 // Build the pathname for a route object.
@@ -97,7 +98,7 @@ export function buildPath(route) {
   }
   if (route.page === 'auth') return '/auth';
   if (route.view === 'new') return '/pipelines/new';
-  if (route.expanded) return `/pipelines/${route.expanded}/source`;
+  if (route.view === 'edit' && route.id) return `/pipelines/${encodeURIComponent(route.id)}/source`;
   return '/';
 }
 

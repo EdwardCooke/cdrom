@@ -37,9 +37,18 @@ services:
     environment:
       CDROM_LISTEN_ADDR: 0.0.0.0:7104
       CDROM_IDP_GRPC_ADDR: 0.0.0.0:7106
+      # Container-relative issuer: the API dials http://idp:7104 for OIDC
+      # discovery, and the IdP derives the advertised issuer from the
+      # request's Host — so tokens come back stamped iss=http://idp:7104,
+      # which is what the API's verifier expects.
       CDROM_IDP_ISSUER: http://idp:7104
       CDROM_DB_ADDR: database:7101
     restart: on-failure
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/7104'"]
+      interval: 2s
+      timeout: 1s
+      retries: 30
     depends_on:
       database:
         condition: service_healthy
@@ -62,12 +71,62 @@ services:
       CDROM_IDP_GRPC_ADDR: idp:7106
       CDROM_PIPELINE_SOURCE_ADDR: pipelinesource:7107
       CDROM_AUTH_ENABLED: "false"
+      # Job-token auth (F-30.4): the API mints a job token per execution via
+      # the IdP and the worker spends it on GetJob/report calls. Point the
+      # discovery at the CONTAINER-RELATIVE IdP address (the house default
+      # 127.0.0.1:7104 is unreachable from inside the api container — that
+      # miss is what silently disabled the agent-credential guard earlier).
+      # Plaintext mesh (no CDNROM_TLS_*), so discovery speaks http.
+      CDROM_GRPC_AUTH_ENABLED: "true"
+      CDROM_GRPC_AUTH_IDP_ADDR: http://idp:7104
+      CDROM_GRPC_AUTH_AUDIENCES: cdrom-api
     depends_on:
-      - database
-      - scheduler
-      - artifacts
-      - idp
-      - pipelinesource
+      database:
+        condition: service_started
+      scheduler:
+        condition: service_started
+      artifacts:
+        condition: service_started
+      # Healthy-gated: the API performs OIDC discovery against the IdP at
+      # startup (job-token auth + the agent-credential guard) and EXITS on
+      # failure, so it must not race the IdP's boot.
+      idp:
+        condition: service_healthy
+      pipelinesource:
+        condition: service_started
+
+  # The dev execution target (long-lived agent, F-30.x): WITHOUT one, released
+  # jobs pile up pending and the runs' status freezes at "running" (nothing
+  # consumes the queue). The agent's credential comes from a FILE (F-30.3) —
+  # the bootstrap script ISSUES it once via the API's management endpoint
+  # (the dev API runs with auth OFF: synthetic-admin passthrough) and then
+  # execs the agent, which adopts the file lazily (registration retries until
+  # the credential exists). The volume keeps the credential across restarts,
+  # so issuance happens only on first boot.
+  #
+  # ENROLLMENT: the agent joins group "default" and serves the example
+  # pipeline's four environments (ListPendingByGroup matches group OR
+  # environment; the jobs carry no target_group, so the environment clause
+  # is what lands them here). ADD new environments to this list when a
+  # pipeline gains one — the match is exact, there is no wildcard.
+  agent:
+    image: cdrom-tilt
+    command: ["/usr/bin/bash", "/bootstrap/provision-agent.sh"]
+    environment:
+      CDROM_AGENT_NAME: dev-agent
+      CDROM_AGENT_GROUP: default
+      CDROM_AGENT_ENVIRONMENTS: dev,staging,canary,production
+      CDROM_AGENT_CREDENTIAL_FILE: /data/agent.cred
+      CDROM_AGENT_WORKER_BINARY: /usr/local/bin/worker
+      CDROM_AGENT_ROOT: /data/agent
+      CDROM_WORKER_ROOT: /data/agent/workers
+      CDROM_API_ADDR: api:7105
+      CDROM_API_HTTP_ADDR: api:8080
+    volumes:
+      - agent-data:/data
+      - ./bootstrap:/bootstrap:ro
+    depends_on:
+      - api
 
   ui:
     image: cdrom-ui-tilt
@@ -86,3 +145,4 @@ services:
 volumes:
   database:
   artifacts:
+  agent-data:

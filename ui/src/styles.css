@@ -90,14 +90,17 @@ body { margin: 0; }
 .header-row > :nth-child(2) { flex: 2; min-width: 0; }
 .header-sensitive { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 400; white-space: nowrap; }
 .header-row > button { margin-left: auto; }
-.jobs-heading { margin-top: 8px; }
-.job-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 16px; margin-bottom: 16px; background: var(--app-surface); border: 1px solid var(--app-border); border-radius: 6px; }
-.job-card .field { width: 100%; }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }
 .eyebrow { margin-bottom: 12px; }
 h1 { margin: 0; font-size: 30px; line-height: 1.2; }
 .subtitle { margin: 8px 0 0; color: var(--app-text-muted); font-size: 14px; }
 .section-heading { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+/* The runs tab heading: breathing room below the underline-nav tabs, and the
+   action buttons (Create release / Refresh) pushed to the right edge — the
+   same convention the page headings use. Scoped to the runs tab so the other
+   section headings (which carry no actions) are untouched. */
+.runs-heading { margin-top: 16px; }
+.runs-heading .heading-actions { margin-left: auto; }
 h2 { font-size: 16px; margin: 0; }
 /* The list toolbar: search on the left, the pager right-aligned. Rendered
    above AND below the list so the pager is reachable at the bottom of a long
@@ -151,6 +154,43 @@ h2 { font-size: 16px; margin: 0; }
 .user-row, .role-row, .binding-row, .sa-row, .list-header-row { --list-cols: 160px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); --list-actions: 130px; display: grid; grid-template-columns: 16px var(--list-cols) var(--list-actions); align-items: center; gap: 14px; }
 .list-header-row .list-header { width: 100%; }
 .source-actions { justify-content: flex-end; }
+/* The pipeline runs list: Run / Version / Status / Environments / Created
+   columns. The runs list has no trailing actions column, so the grid is just
+   the icon column plus the five data columns. */
+.run-row { --list-cols: 100px 80px 110px minmax(0, 1fr) 170px; display: grid; grid-template-columns: 16px var(--list-cols); align-items: center; gap: 14px; }
+.run-cell { min-width: 0; overflow-wrap: anywhere; }
+.run-cell-id { display: flex; align-items: center; gap: 8px; }
+.run-cell-version { color: var(--app-text-muted); font-weight: 600; }
+.run-cell-environments { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.run-cell-created { color: var(--app-text-faint); font-size: 12px; }
+.run-cell-empty { color: var(--app-text-faint); }
+/* The "Current deployments" cards: tinted by state with a leading DOT whose
+   COLOR and SHAPE both encode the state (filled = landed, ringed = rolled
+   out / gated, hollow-grey = untouched) — redundant encoding for color-vision
+   deficiency. */
+.environment-summary { margin: 0 0 16px; }
+.environment-summary h3 { margin: 0 0 8px; font-size: 13px; color: var(--app-text-muted); }
+.environment-summary-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.environment-summary-item { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--app-border); border-radius: 6px; background: var(--app-surface); font-size: 13px; }
+.environment-summary-item .environment-name { font-weight: 600; }
+.environment-summary-item .environment-version { color: var(--app-text-muted); }
+/* The faint "· vX pending" suffix: a NEWER attempt exists but has not landed
+   (gated / rolling out), so the bold-ish live version stays the headline. */
+.environment-version-pending { color: var(--app-text-faint); font-size: 12px; }
+.environment-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.env-state-deployed { border-color: var(--app-accent); }
+.env-state-deployed .environment-dot { background: var(--app-accent); }
+.env-state-in_flight, .env-state-gated { border-color: var(--fgColor-attention, #9a6700); }
+.env-state-in_flight .environment-dot, .env-state-gated .environment-dot { background: transparent; border: 2px solid var(--fgColor-attention, #9a6700); width: 7px; height: 7px; }
+.env-state-not_started .environment-dot { background: transparent; border: 2px solid var(--app-text-faint); width: 7px; height: 7px; }
+/* The run status chips, keyed by the proto enum's NUMBER (the API marshals
+   the enum as its number): 1 pending, 2 running, 3 succeeded, 4 failed,
+   5 cancelled. */
+.run-status-1 { background: var(--app-chip-bg); color: var(--app-text-muted); }
+.run-status-2 { background: var(--app-accent-bg); color: var(--app-accent-strong); }
+.run-status-3 { background: var(--app-accent-bg); color: var(--app-accent-strong); }
+.run-status-4 { background: var(--app-error); color: #fff; }
+.run-status-5 { background: var(--app-chip-bg); color: var(--app-text-muted); }
 /* The role-bindings list: Principal / Kind / Role / Scope columns. The
    principal column is a little wider (usernames and service-account login
    names), the kind column is narrow (User / Service account). */
@@ -188,6 +228,22 @@ h2 { font-size: 16px; margin: 0; }
 .user-main, .role-main, .binding-main, .auth-main { flex: 1; min-width: 0; }
 .role-chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .role-chip { padding: 1px 8px; border-radius: 12px; background: var(--app-accent-bg); color: var(--app-accent-strong); font-weight: 600; font-size: 11px; }
+/* The environment chips, colored by DEPLOYMENT STATE (computed from the job
+   statuses, never from the raw enum comparison — awaiting_approval (8) sorts
+   ABOVE running (2) numerically, the trap this coloring sidesteps):
+     deployed   — the job COMPLETED here (green, accent family);
+     in_flight  — executing right now (amber, Primer's attention token);
+     gated      — paused at an approval / manual-proceed gate (amber: nothing
+                  has landed yet);
+     not_started — pending / skipped / failed (grey, the base chip).
+   Amber comes from Primer's functional-theme token (--fgColor-attention), so
+   it tracks light/dark automatically. These rules FOLLOW .role-chip on
+   purpose: equal specificity, so source order is what lets them WIN. Hue is
+   never the sole carrier — the chips' titles spell the state out, and the
+   summary dots vary in SHAPE (filled vs ringed) besides color. */
+.env-chip-deployed { background: var(--app-accent-bg); color: var(--app-accent-strong); }
+.env-chip-in_flight, .env-chip-gated { background: var(--bgColor-attention-muted, #fff8c5); color: var(--fgColor-attention, #9a6700); }
+.env-chip-not_started { background: var(--app-chip-bg); color: var(--app-text-muted); }
 .role-checkboxes { display: flex; flex-wrap: wrap; gap: 12px 20px; }
 .role-checkbox { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
 .role-transfer { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: stretch; }

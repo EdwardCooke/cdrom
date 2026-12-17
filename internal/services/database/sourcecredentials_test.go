@@ -273,3 +273,57 @@ func TestPipelineSourceCRUD(t *testing.T) {
 		t.Fatalf("missing source should be NotFound, got: %v", err)
 	}
 }
+
+// TestPipelineSourceDetachReattachSync is the regression for the UNIQUE
+// constraint violation on pipeline_source_states.pipeline_id: a detach left a
+// SOFT-deleted state row (the unique index counts it), so a re-attach followed
+// by a sync tried to INSERT a duplicate and failed. The detach now hard-deletes
+// the state row, and SetPipelineSourceState revives any tombstoned row.
+func TestPipelineSourceDetachReattachSync(t *testing.T) {
+	client := startSourceCredentialServer(t)
+	ctx := context.Background()
+
+	pipe, err := client.CreatePipeline(ctx, &dbpb.CreatePipelineRequest{Name: "reattach-pipeline"})
+	if err != nil {
+		t.Fatalf("CreatePipeline: %v", err)
+	}
+
+	// Attach a source and record a sync (creates the state row).
+	if _, err := client.AttachPipelineSource(ctx, &dbpb.AttachPipelineSourceRequest{
+		PipelineId: pipe.GetId(),
+		Kind:       "http",
+		Reference:  "http:https://api.example.com/file.yaml",
+	}); err != nil {
+		t.Fatalf("AttachPipelineSource: %v", err)
+	}
+	if _, err := client.SetPipelineSourceState(ctx, &dbpb.SetPipelineSourceStateRequest{
+		PipelineId: pipe.GetId(),
+		LastVersion: "v1",
+	}); err != nil {
+		t.Fatalf("SetPipelineSourceState (first): %v", err)
+	}
+
+	// Detach (hard-deletes the source AND its state row).
+	if _, err := client.DetachPipelineSource(ctx, &dbpb.DetachPipelineSourceRequest{PipelineId: pipe.GetId()}); err != nil {
+		t.Fatalf("DetachPipelineSource: %v", err)
+	}
+
+	// Re-attach and sync again — this must NOT violate the unique constraint.
+	if _, err := client.AttachPipelineSource(ctx, &dbpb.AttachPipelineSourceRequest{
+		PipelineId: pipe.GetId(),
+		Kind:       "http",
+		Reference:  "http:https://api.example.com/file2.yaml",
+	}); err != nil {
+		t.Fatalf("re-AttachPipelineSource: %v", err)
+	}
+	state, err := client.SetPipelineSourceState(ctx, &dbpb.SetPipelineSourceStateRequest{
+		PipelineId:  pipe.GetId(),
+		LastVersion: "v2",
+	})
+	if err != nil {
+		t.Fatalf("SetPipelineSourceState (after re-attach): %v", err)
+	}
+	if state.GetLastVersion() != "v2" {
+		t.Fatalf("state = %+v, want last_version v2", state)
+	}
+}

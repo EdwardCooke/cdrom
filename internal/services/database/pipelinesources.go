@@ -136,7 +136,13 @@ func (s *Server) CountSourcesByCredential(ctx context.Context, req *dbpb.CountSo
 func (s *Server) SetPipelineSourceState(ctx context.Context, req *dbpb.SetPipelineSourceStateRequest) (*dbpb.PipelineSourceState, error) {
 	db := s.db.WithContext(ctx)
 	var state models.PipelineSourceState
-	err := db.Where("pipeline_id = ?", req.GetPipelineId()).First(&state).Error
+	// Unscoped: the unique index on pipeline_id counts soft-deleted rows, so a
+	// scoped lookup would miss a tombstoned row and the Save below would try to
+	// INSERT a duplicate (UNIQUE constraint violation). Find the row regardless
+	// of its tombstone and revive it. GORM's Save does NOT clear a loaded row's
+	// deleted_at (it writes the field back as-is), so the tombstone is cleared
+	// explicitly below.
+	err := db.Unscoped().Where("pipeline_id = ?", req.GetPipelineId()).First(&state).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		state = models.PipelineSourceState{PipelineID: uint(req.GetPipelineId())}
 	} else if err != nil {
@@ -158,7 +164,10 @@ func (s *Server) SetPipelineSourceState(ctx context.Context, req *dbpb.SetPipeli
 		state.FileHash = h
 	}
 	state.LastError = req.GetLastError()
-	if err := db.Save(&state).Error; err != nil {
+	// Revive a tombstoned row: GORM's Save writes the loaded deleted_at back
+	// as-is (it does not clear it), so clear it explicitly before saving.
+	state.DeletedAt = gorm.DeletedAt{}
+	if err := db.Unscoped().Save(&state).Error; err != nil {
 		return nil, grpcErr(err)
 	}
 	return &dbpb.PipelineSourceState{
@@ -178,7 +187,13 @@ func (s *Server) DetachPipelineSource(ctx context.Context, req *dbpb.DetachPipel
 	if err := db.Where("pipeline_id = ?", req.GetPipelineId()).First(&src).Error; err != nil {
 		return nil, grpcErr(err)
 	}
-	if err := db.Where("pipeline_id = ?", req.GetPipelineId()).Delete(&models.PipelineSourceState{}).Error; err != nil {
+	// HARD delete: PipelineSourceState embeds gorm.Model (soft delete), but the
+	// unique index on pipeline_id still counts soft-deleted rows — a detach
+	// followed by a re-attach + sync would violate it (SetPipelineSourceState
+	// would find no live row and try to INSERT a duplicate). A state row is
+	// pure bookkeeping (no history references it), so removing it outright is
+	// correct (the same choice the source row below makes).
+	if err := db.Unscoped().Where("pipeline_id = ?", req.GetPipelineId()).Delete(&models.PipelineSourceState{}).Error; err != nil {
 		return nil, grpcErr(err)
 	}
 	// HARD delete: PipelineSource embeds gorm.Model (soft delete), but the
