@@ -3,6 +3,8 @@
 //   /                      pipelines list
 //   /pipelines/new         the new-pipeline form
 //   /pipelines/<id>/source the edit page for pipeline <id> (its source)
+//   /pipelines/<id>/runs/<runId> the run detail page (its jobs, approval
+//                                 gates, and actions)
 //   /credentials           the credentials list
 //   /credentials/new       the new-credential form
 //   /credentials/<name>    the edit-credential form
@@ -28,6 +30,7 @@ export const ROUTES = {
   pipelines: 'pipelines',
   newPipeline: 'pipelines/new',
   editPipeline: 'pipelines/:id/source',
+  runDetail: 'pipelines/:id/runs/:runId',
   credentials: 'credentials',
   newCredential: 'credentials/new',
   users: 'users',
@@ -70,6 +73,9 @@ export function parsePath(pathname) {
   if (segments[0] === 'pipelines' && segments[1] && segments[2] === 'source') {
     return {page: 'pipelines', view: 'edit', id: decodeURIComponent(segments[1])};
   }
+  if (segments[0] === 'pipelines' && segments[1] && segments[2] === 'runs' && segments[3]) {
+    return {page: 'pipelines', view: 'run', id: decodeURIComponent(segments[1]), runId: decodeURIComponent(segments[3])};
+  }
   return {page: 'pipelines', view: null};
 }
 
@@ -99,6 +105,9 @@ export function buildPath(route) {
   if (route.page === 'auth') return '/auth';
   if (route.view === 'new') return '/pipelines/new';
   if (route.view === 'edit' && route.id) return `/pipelines/${encodeURIComponent(route.id)}/source`;
+  if (route.view === 'run' && route.id && route.runId) {
+    return `/pipelines/${encodeURIComponent(route.id)}/runs/${encodeURIComponent(route.runId)}`;
+  }
   return '/';
 }
 

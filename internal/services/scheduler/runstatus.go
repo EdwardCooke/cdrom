@@ -72,21 +72,86 @@ func (s *Server) StartRunStatusLoop(ctx context.Context) {
 	}()
 }
 
-// processRunStatuses re-derives the status of every in-flight run (pending or
-// running) from its job instances and, when the derived status differs from
-// the stored one, persists it and appends a "run_status" event to the shared
-// event log (F-23). db and publisher are the loop's dependencies (the
-// concrete clients in production, fakes in tests); publisher may be nil to
-// skip the event append.
+// processRunStatuses re-derives the status of every CANDIDATE run from its
+// job instances and, when the derived status differs from the stored one,
+// persists it and appends a "run_status" event to the shared event log
+// (F-23). Candidates are the in-flight runs (pending or running) PLUS any
+// run holding an in-flight job instance: a run can WRONGLY sit terminal (a
+// transient mis-derivation, a job re-run resetting it to pending, a
+// re-delivery resurrecting work) while its jobs are still in flight, and a
+// terminal run was formerly NEVER revisited — the wrong status stuck
+// forever. The correction is symmetric with the derivation: once every job
+// is terminal, the derived status agrees with reality and the loop goes
+// quiet. db and publisher are the loop's dependencies (the concrete clients
+// in production, fakes in tests); publisher may be nil to skip the event
+// append.
 func (s *Server) processRunStatuses(ctx context.Context, db runStatusDB, publisher runStatusPublisher) {
 	runs, err := s.inFlightRuns(ctx, db)
 	if err != nil {
 		s.logger.Warn("scheduler: run-status list runs", "err", err)
 		return
 	}
+	seen := make(map[int64]bool)
 	for _, run := range runs {
+		seen[run.GetId()] = true
 		s.processRun(ctx, db, publisher, run)
 	}
+	// Supplement with runs holding in-flight jobs (possibly terminal runs).
+	withLiveJobs, err := s.runsWithLiveJobs(ctx, db)
+	if err != nil {
+		s.logger.Warn("scheduler: run-status list runs with live jobs", "err", err)
+		return
+	}
+	for _, run := range withLiveJobs {
+		if seen[run.GetId()] {
+			continue
+		}
+		s.processRun(ctx, db, publisher, run)
+	}
+}
+
+// runsWithLiveJobs lists the DISTINCT runs that hold at least one in-flight
+// job instance (pending, running, awaiting approval, or awaiting proceed).
+// It powers the run-status loop's revisit of runs whose stored status is
+// terminal but whose jobs are NOT (a re-run reset, a resurrection): without
+// it, a wrongly-terminal run is never re-derived.
+func (s *Server) runsWithLiveJobs(ctx context.Context, db runStatusDB) ([]*dbpb.PipelineRun, error) {
+	byRun := make(map[int64]*dbpb.PipelineRun)
+	order := make([]int64, 0, 8)
+	for _, status := range []dbpb.JobStatus{
+		dbpb.JobStatus_JOB_STATUS_PENDING,
+		dbpb.JobStatus_JOB_STATUS_RUNNING,
+		dbpb.JobStatus_JOB_STATUS_AWAITING_APPROVAL,
+		dbpb.JobStatus_JOB_STATUS_AWAITING_PROCEED,
+	} {
+		response, err := db.ListJobs(ctx, &dbpb.ListJobsRequest{Status: status})
+		if err != nil {
+			return nil, err
+		}
+		for _, job := range response.GetJobs() {
+			runID := job.GetRunId()
+			if runID == 0 {
+				continue
+			}
+			if _, ok := byRun[runID]; ok {
+				continue
+			}
+			run, err := db.GetRun(ctx, &dbpb.GetRunRequest{Id: runID})
+			if err != nil {
+				// A job pointing at a missing run: skip it (the job's own
+				// lifecycle is the scheduler's concern, not this loop's).
+				s.logger.Warn("scheduler: run-status get run for live job", "run", runID, "err", err)
+				continue
+			}
+			byRun[runID] = run
+			order = append(order, runID)
+		}
+	}
+	runs := make([]*dbpb.PipelineRun, 0, len(order))
+	for _, runID := range order {
+		runs = append(runs, byRun[runID])
+	}
+	return runs, nil
 }
 
 // inFlightRuns lists the runs that are not yet in a terminal state (pending

@@ -521,7 +521,15 @@ func TestAgentStopOrdersDrainThenKill(t *testing.T) {
 	cancel()
 	<-done
 
-	// Stage 2: cooperative child (traps SIGINT, exits 0 promptly).
+	// Stage 2: cooperative child (traps SIGINT, exits 0 promptly). A CLEAN
+	// exit no longer implies silence: the agent PROBES the execution's
+	// liveness (clean-exit reconciliation — a worker that exits without
+	// reporting would otherwise leave the execution ACTIVE forever, blocking
+	// every subsequent start of its coordinate). The probe is ReportChildDeath,
+	// which is CONDITIONAL server-side (F-05 immunity: an execution already
+	// terminal is left as-is), so exactly one probe is expected here — the
+	// fake has no execution row, mirroring a worker that DID report (the
+	// server would answer failed=false and change nothing).
 	api2 := &fakeSupervisorAPI{seenCoords: map[coordKey]bool{}}
 	w2 := newSupervisedAgent([]string{"-c", `trap 'exit 0' INT; while :; do sleep 0.2; done`}, api2)
 	w2.deps.ShutdownGrace = shortStop.ShutdownGrace
@@ -539,11 +547,16 @@ func TestAgentStopOrdersDrainThenKill(t *testing.T) {
 	w2.Stop(stopCtx2)
 	stopCancel2()
 	waitFor(t, func() bool { return w2.childCount() == 0 }, "cooperative child settled", 5*time.Second)
+	waitFor(t, func() bool {
+		api2.mu.Lock()
+		defer api2.mu.Unlock()
+		return len(api2.reportDeaths) >= 1
+	}, "clean-exit reconciliation probe", 5*time.Second)
 	api2.mu.Lock()
 	stage2Deaths := len(api2.reportDeaths)
 	api2.mu.Unlock()
-	if stage2Deaths != 0 {
-		t.Errorf("stage 2: %d ReportChildDeath(es) after a CLEAN interrupt exit (want 0)", stage2Deaths)
+	if stage2Deaths != 1 {
+		t.Errorf("stage 2: %d ReportChildDeath probe(s) after a CLEAN interrupt exit (want exactly 1: the liveness probe)", stage2Deaths)
 	}
 	cancel2()
 	<-done2

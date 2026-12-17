@@ -191,6 +191,18 @@ type Agent struct {
 	// back to exit-code inference for their metrics).
 	channel *channelServer
 
+	// adoptedSettleTimers arms the ADOPTED SETTLEMENT DEADLINE per adopted
+	// coordinate: an adopted coordinate whose worker NEVER reconnects (the
+	// typical case when the agent's container/recycle killed the worker WITH
+	// it — the resume lane presumes the worker SURVIVED the agent's restart,
+	// which holds for a host-supervised agent but NOT for a containerized
+	// one) is settled by a deadline: after adoptedSettleTimeout the agent
+	// concludes the worker is gone and fails the execution via
+	// ReportChildDeath (conditional, F-05-immune). Without it the execution
+	// stays ACTIVE forever and blocks every subsequent start of its
+	// coordinate. Timers are armed at adoption and STOPPED at settlement
+	// (whichever comes first wins).
+	adoptedSettleTimers map[spawnCoordinate]*time.Timer
 	// ADOPTED ORPHANS (F-30.4 slice 3, item B2): the coordinates this
 	// INSTANCE adopted from a predecessor (discovered at boot; the worker
 	// reconnects via the resume lane and its telemetry lands here). Freed
@@ -244,17 +256,18 @@ func New(name, group string, environments []string, labels map[string]string, de
 		os.Exit(1)
 	}
 	a := &Agent{
-		name:         name,
-		group:        group,
-		incarnation:  incarnation,
-		environments: environments,
-		labels:       labels,
-		deps:         deps,
-		logger:       logger,
-		ledger:       make(map[spawnCoordinate]struct{}),
-		liveChildren: make(map[spawnCoordinate]Child),
-		adopted:      make(map[spawnCoordinate]bool),
-		sweepDone:    make(chan struct{}),
+		name:                name,
+		group:               group,
+		incarnation:         incarnation,
+		environments:        environments,
+		labels:              labels,
+		deps:                deps,
+		logger:              logger,
+		ledger:              make(map[spawnCoordinate]struct{}),
+		liveChildren:        make(map[spawnCoordinate]Child),
+		adopted:             make(map[spawnCoordinate]bool),
+		adoptedSettleTimers: make(map[spawnCoordinate]*time.Timer),
+		sweepDone:           make(chan struct{}),
 	}
 	// Boot the supervision channel (F-30.4 slice 2): a listener on the
 	// CONFIGURED BIND (default loopback — the local-substrate posture),
@@ -301,8 +314,22 @@ func (w *Agent) settleAdopted(coord spawnCoordinate) {
 	}
 	w.freeLedger(coord)
 	w.releaseAdopted(coord)
+	w.stopAdoptedSettleTimer(coord)
 	w.refreshInflight()
 	w.logger.Info("agent: adopted worker completed; account absorbed", "job", coord.jobID, "attempt", coord.attempt)
+}
+
+// stopAdoptedSettleTimer disarms a coordinate's settlement deadline (the
+// coordinate settled through the normal path — the timer must not fire
+// afterwards and fail an execution that is already terminal).
+func (w *Agent) stopAdoptedSettleTimer(coord spawnCoordinate) {
+	w.adoptMu.Lock()
+	timer, ok := w.adoptedSettleTimers[coord]
+	delete(w.adoptedSettleTimers, coord)
+	w.adoptMu.Unlock()
+	if ok {
+		timer.Stop()
+	}
 }
 
 // isAdopted reports whether the coordinate is one the agent ADOPTED from a
@@ -322,7 +349,9 @@ func (w *Agent) markAdopted(coord spawnCoordinate) {
 }
 
 // releaseAdopted drops the coordinate from the adoption set (the terminal
-// report arrived — observation duty discharged).
+// report arrived — observation duty discharged). Callers disarm the
+// coordinate's settlement deadline separately (stopAdoptedSettleTimer) so
+// the unlock discipline stays flat.
 func (w *Agent) releaseAdopted(coord spawnCoordinate) {
 	w.adoptMu.Lock()
 	defer w.adoptMu.Unlock()
@@ -448,8 +477,14 @@ func (w *Agent) Run(ctx context.Context) error {
 	// still-running executions (orphans of a predecessor incarnation) and
 	// adopt observation duty for each. Runs in the BACKGROUND (the boot
 	// must not stall on the API); Stop WAITS for it (a stopped agent must
-	// not leave adopted duties dangling).
-	go w.adoptionSweep(ctx)
+	// not leave adopted duties dangling). RECURRING (guardian loop): the
+	// sweep originally ran ONCE at boot — an orphan CREATED afterwards (a
+	// worker killed mid-flight whose departure the clean-exit path missed)
+	// would never be swept, and the ACTIVE-coordinate guard would then
+	// decline every subsequent start of its coordinate forever. The loop
+	// re-discovers periodically; each pass reserves only UNRESERVED
+	// coordinates, so adopted duties are never disturbed.
+	go w.adoptionGuardian(ctx)
 
 	defer func() {
 		// Graceful-stop ordering (F-30.4 slice 3): drain → interrupt →
@@ -634,7 +669,34 @@ func (w *Agent) allExited() <-chan struct{} {
 	return done
 }
 
-// adoptionSweep (F-30.4 slice 3, item B2): at boot, discover this LINEAGE's
+// adoptionGuardianInterval is how often the adoption guardian re-discovers
+// this lineage's still-running executions. It is a VARIABLE (not a constant)
+// so tests can shorten it.
+var adoptionGuardianInterval = 30 * time.Second
+
+// adoptionGuardian runs the adoption sweep RECURSIVELY (F-30.4 slice 3,
+// item B2, hardened): the first pass is the boot sweep (discover the
+// predecessor's orphans and adopt observation duty for each young one);
+// subsequent passes re-discover periodically, catching orphans CREATED
+// AFTER boot — a worker killed mid-flight whose departure the clean-exit
+// reconciliation missed, for instance. Each pass reserves only UNRESERVED
+// coordinates, so adopted/live duties are never disturbed. Stop waits for
+// the first pass (sweepDone) as before.
+func (w *Agent) adoptionGuardian(ctx context.Context) {
+	w.adoptionSweep(ctx)
+	ticker := time.NewTicker(adoptionGuardianInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			w.adoptionSweep(ctx)
+		}
+	}
+}
+
+// adoptionSweep (F-30.4 slice 3, item B2): discover this LINEAGE's
 // still-running executions (the orphans of a predecessor incarnation — the
 // API's blindness to restarts is cured by retiring the register-time
 // AbandonAgentExecutions) and ADOPT observation duty for each young one:
@@ -642,18 +704,34 @@ func (w *Agent) allExited() <-chan struct{} {
 // the worker is still running) and await the worker's CONNECT (resume lane)
 // or its terminal report. Orphans OLDER than the horizon are deemed DEAD
 // (their worker is gone): fail them via ReportChildDeath (the fast-failure
-// escape hatch) instead of awaiting forever. Runs once; Stop waits for it.
+// escape hatch) instead of awaiting forever. Called by the adoption
+// guardian (once at boot, then periodically).
 func (w *Agent) adoptionSweep(ctx context.Context) {
-	defer close(w.sweepDone)
-	// Brief settle: the registration (and its credential exchange) happens
-	// moments before Run returns to its loops; give the API a beat to have
-	// processed it so the sweep's identity call is not racing the
-	// registration's own writes.
+	// Boot-pass detection: sweepDone is closed by the FIRST pass's
+	// conclusion (Stop waits on it — a stopped agent must not leave
+	// adopted duties dangling). While it is OPEN this is the boot pass.
+	firstPass := true
 	select {
-	case <-ctx.Done():
-		return
-	case <-time.After(2 * time.Second):
+	case <-w.sweepDone:
+		firstPass = false
+	default:
 	}
+	if firstPass {
+		// BRIEF SETTLE (boot pass only): the registration (and its
+		// credential exchange) happens moments before Run returns to its
+		// loops; give the API a beat to have processed it so the sweep's
+		// identity call is not racing the registration's own writes.
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(2 * time.Second):
+		}
+	}
+	defer func() {
+		if firstPass {
+			close(w.sweepDone)
+		}
+	}()
 	ctx, err := w.credentialCtx(ctx)
 	if err != nil {
 		w.logger.Warn("agent: adoption sweep: credential unavailable; skipping", "err", err)
@@ -665,7 +743,7 @@ func (w *Agent) adoptionSweep(ctx context.Context) {
 		return
 	}
 	if len(resp.GetExecutions()) == 0 {
-		w.logger.Info("agent: adoption sweep: no orphans (fresh lineage)")
+		w.logger.Debug("agent: adoption sweep: no orphans")
 		return
 	}
 	horizon := w.deps.AdoptionHorizon
@@ -683,14 +761,53 @@ func (w *Agent) adoptionSweep(ctx context.Context) {
 			continue
 		}
 		if !w.reserveLedger(coord) {
-			// A live child already holds it (should not happen at boot —
-			// the ledger is empty then; belt).
+			// A live child or a PRIOR pass already holds the coordinate
+			// (routine on recurring passes: the reservation is permanent
+			// until the duty settles).
 			continue
 		}
 		w.markAdopted(coord)
+		w.armAdoptedSettleTimer(coord)
 		w.logger.Info("agent: ADOPTED orphaned execution (observation duty)",
 			"job", coord.jobID, "attempt", coord.attempt, "age", age.Round(time.Second))
 	}
+}
+
+// armAdoptedSettleTimer gives an adopted coordinate a settlement deadline:
+// if its worker never reconnects (the resume lane's premise failed — the
+// worker died WITH the predecessor agent, typically a containerized recycle),
+// conclude it is gone and fail the execution via ReportChildDeath (conditional,
+// F-05-immune) so the ACTIVE coordinate frees and the job can be re-delivered.
+// A worker that DOES reconnect settles the coordinate through the telemetry
+// path, which stops this timer.
+func (w *Agent) armAdoptedSettleTimer(coord spawnCoordinate) {
+	w.adoptMu.Lock()
+	defer w.adoptMu.Unlock()
+	if _, ok := w.adoptedSettleTimers[coord]; ok {
+		return // already armed (a prior pass re-discovered it)
+	}
+	timer := time.AfterFunc(adoptedSettleTimeout, func() {
+		w.settleMissingAdopted(coord)
+	})
+	w.adoptedSettleTimers[coord] = timer
+}
+
+// settleMissingAdopted is the adopted-settlement deadline's callback: the
+// coordinate's worker never reconnected within the timeout — presume it dead
+// and fail the execution (best-effort; a failure degrades to the next
+// guardian pass / the scheduler's zombie sweep).
+func (w *Agent) settleMissingAdopted(coord spawnCoordinate) {
+	w.adoptMu.Lock()
+	_, ok := w.adoptedSettleTimers[coord]
+	delete(w.adoptedSettleTimers, coord)
+	adopted := w.adopted[coord]
+	w.adoptMu.Unlock()
+	if !ok || !adopted {
+		return // settled through the normal path; nothing to do
+	}
+	w.logger.Warn("agent: adopted worker never reconnected; presuming it dead",
+		"job", coord.jobID, "attempt", coord.attempt)
+	w.failDeadOrphan(context.Background(), coord, "adopted worker never reconnected (settlement deadline)")
 }
 
 // defaultAdoptionHorizon bounds how old an orphan may be for the sweep to
@@ -699,6 +816,16 @@ func (w *Agent) adoptionSweep(ctx context.Context) {
 // than any sane foreground job (and the F-03 watchdog would have reaped
 // them eventually anyway).
 const defaultAdoptionHorizon = time.Hour
+
+// adoptedSettleTimeout is how long an ADOPTED coordinate waits for its
+// worker's reconnect (the resume lane) before concluding the worker is gone
+// and failing the execution via ReportChildDeath. Short: the resume lane's
+// premise is that the worker SURVIVED the agent's restart (host-supervised
+// posture); when it did not (a containerized agent recycling takes its
+// workers with it), the sooner the execution is settled the sooner the job
+// can be re-delivered. A worker that DOES reconnect settles the coordinate
+// through the normal telemetry/account path, stopping this timer.
+var adoptedSettleTimeout = 15 * time.Second
 
 // failDeadOrphan reports a dead orphan's execution via ReportChildDeath
 // (the fast-failure escape hatch) — best-effort (the F-03 watchdog is the
@@ -1128,6 +1255,20 @@ func (w *Agent) observeChild(coord spawnCoordinate, child Child) {
 	}
 	if err == nil {
 		w.logger.Info("agent: worker exited", "job", coord.jobID, "attempt", coord.attempt, "child_id", child.ID())
+		// CLEAN-EXIT RECONCILIATION (the zombie-execution guard): a clean
+		// exit NORMALLY means the worker reported its terminal status
+		// before exiting — but "normally" is not a GUARANTEE. A worker
+		// killed between its last report and exit, a report that raced
+		// ahead of the execution row's visibility, or a worker that exits
+		// without reporting AT ALL leaves the execution ACTIVE (running)
+		// forever: the F-03 watchdog only reaps jobs that DECLARE a
+		// timeout, and the ACTIVE-coordinate guard then declines every
+		// subsequent start of the coordinate — a re-run would pend
+		// eternally. Probe the execution's liveness (cheap, conditional,
+		// F-05-immune server-side) and fail it via ReportChildDeath iff it
+		// is STILL running: a worker that DID report leaves the row
+		// terminal and the probe is a no-op; a zombie gets finalized now.
+		w.reconcileExitedExecution(coord, exitCode)
 		return
 	}
 	// Abnormal exit (F-30.4 slice 3): ESCALATE to ReportChildDeath — the
@@ -1139,6 +1280,34 @@ func (w *Agent) observeChild(coord spawnCoordinate, child Child) {
 	// watchdog's eventual reap.
 	w.logger.Warn("agent: worker died abnormally", "job", coord.jobID, "attempt", coord.attempt, "child_id", child.ID(), "exit_code", exitCode, "err", err)
 	w.reportChildDeath(coord, fmt.Sprintf("worker exited abnormally (exit_code=%d: %v)", exitCode, err))
+}
+
+// reconcileExitedExecution probes a CLEANLY-exited worker's execution and
+// finalizes it iff it is STILL running (the worker never reported a terminal
+// status): ReportChildDeath is conditional server-side (F-05 immunity — an
+// execution already terminal is left as-is), so the probe is a no-op when
+// the worker DID report and a fast-fail when it did not. Best-effort: a
+// failed probe degrades to the boot adoption sweep's eventual settlement.
+func (w *Agent) reconcileExitedExecution(coord spawnCoordinate, exitCode int) {
+	ctx, err := w.credentialCtx(context.Background())
+	if err != nil {
+		w.logger.Warn("agent: reconcile exited execution: credential unavailable", "job", coord.jobID, "err", err)
+		return
+	}
+	callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	resp, err := w.deps.API.ReportChildDeath(callCtx, &apipb.ReportChildDeathRequest{
+		JobId:     coord.jobID,
+		AgentName: w.name,
+		Reason:    fmt.Sprintf("worker exited cleanly (exit_code=%d) without reporting a terminal status", exitCode),
+	})
+	if err != nil {
+		w.logger.Warn("agent: reconcile exited execution", "job", coord.jobID, "err", err)
+		return
+	}
+	if resp.GetFailed() {
+		w.logger.Info("agent: exited execution was unreported; failed it", "job", coord.jobID, "attempt", coord.attempt, "exit_code", exitCode)
+	}
 }
 
 // reportChildDeath tells the API the child died abnormally (F-30.4 slice 3):

@@ -32,9 +32,9 @@ type wsMessage struct {
 // wsSnapshot is the state sent to a subscriber on connect so it can
 // resynchronize without replaying history.
 type wsSnapshot struct {
-	Jobs    []wsJob    `json:"jobs"`
+	Jobs   []wsJob   `json:"jobs"`
 	Agents []wsAgent `json:"agents"`
-	Runs    []wsRun    `json:"runs"`
+	Runs   []wsRun   `json:"runs"`
 	// Queue is the pending-queue state (F-16): the pending jobs (with the
 	// resource(s) blocking each), the per-group and global load, and the
 	// per-key load. It is nil when the database service is not wired up.

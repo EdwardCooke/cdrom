@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"testing"
@@ -23,11 +24,20 @@ func testLogger() *slog.Logger {
 type fakeDB struct {
 	running []*dbpb.Job
 	reaped  map[int64]bool // job id -> whether ReapJob reported reaped
+	// Zombie-sweep fixtures: candidate jobs served per status (ListJobs),
+	// executions per job (ListJobExecutions), and the FailOrphanExecution
+	// call log.
+	candidateJobs map[dbpb.JobStatus][]*dbpb.Job
+	executions    map[int64][]*dbpb.JobExecution
+	fails         []string
 }
 
 func (f *fakeDB) ListJobs(ctx context.Context, in *dbpb.ListJobsRequest, opts ...grpc.CallOption) (*dbpb.ListJobsResponse, error) {
 	if in.GetStatus() != dbpb.JobStatus_JOB_STATUS_RUNNING {
-		return &dbpb.ListJobsResponse{}, nil
+		// The zombie sweep's candidate jobs (terminal / pending statuses).
+		resp := &dbpb.ListJobsResponse{}
+		resp.Jobs = append(resp.Jobs, f.candidateJobs[in.GetStatus()]...)
+		return resp, nil
 	}
 	resp := &dbpb.ListJobsResponse{}
 	for _, job := range f.running {
@@ -48,6 +58,21 @@ func (f *fakeDB) ReapJob(ctx context.Context, in *dbpb.ReapJobRequest, opts ...g
 		}
 	}
 	return &dbpb.ReapJobResponse{Reaped: reaped}, nil
+}
+
+// The zombie-execution sweep's stubs. The timeout-reaper tests leave the
+// candidate-job list empty (their fake only serves RUNNING jobs), so the
+// execution lenses are unused THERE; the zombie tests populate them.
+func (f *fakeDB) ListJobExecutions(ctx context.Context, in *dbpb.ListJobExecutionsRequest, opts ...grpc.CallOption) (*dbpb.ListJobExecutionsResponse, error) {
+	if execs, ok := f.executions[in.GetJobId()]; ok {
+		return &dbpb.ListJobExecutionsResponse{Executions: execs}, nil
+	}
+	return &dbpb.ListJobExecutionsResponse{}, nil
+}
+
+func (f *fakeDB) FailOrphanExecution(ctx context.Context, in *dbpb.FailOrphanExecutionRequest, opts ...grpc.CallOption) (*dbpb.FailOrphanExecutionResponse, error) {
+	f.fails = append(f.fails, fmt.Sprintf("%d/%s", in.GetJobId(), in.GetAgentName()))
+	return &dbpb.FailOrphanExecutionResponse{Failed: true}, nil
 }
 
 // fakeStatusPublisher is a stub Database publisher that records the
@@ -179,6 +204,42 @@ func TestReapTimedOutJobsNoAPI(t *testing.T) {
 
 	if len(db.running) != 0 {
 		t.Errorf("running jobs after reap = %d, want 0 (job 1 should be reaped)", len(db.running))
+	}
+}
+
+// TestReapZombieExecutions verifies the zombie-execution sweep: an execution
+// left ACTIVE while its job is no longer in flight (and past the grace
+// window) is failed via FailOrphanExecution; a YOUNG execution (between the
+// worker's start and its first report) and a job that MOVED recently are left
+// alone.
+func TestReapZombieExecutions(t *testing.T) {
+	old := time.Now().UTC().Add(-10 * time.Minute)
+	zombieDb := &fakeDB{
+		candidateJobs: map[dbpb.JobStatus][]*dbpb.Job{
+			dbpb.JobStatus_JOB_STATUS_SUCCEEDED: {
+				// Old terminal job with an ACTIVE execution: a zombie.
+				{Id: 1, UpdatedAt: timestamppb.New(old)},
+			},
+			dbpb.JobStatus_JOB_STATUS_PENDING: {
+				// Recently-reset (re-run) job: inside the grace window.
+				{Id: 2, UpdatedAt: timestamppb.New(time.Now().UTC())},
+			},
+		},
+		executions: map[int64][]*dbpb.JobExecution{
+			1: {{JobId: 1, AgentName: "ghost-agent", Attempt: 1,
+				Status: dbpb.JobStatus_JOB_STATUS_RUNNING,
+				StartedAt: timestamppb.New(old)}},
+			2: {{JobId: 2, AgentName: "ghost-agent", Attempt: 1,
+				Status: dbpb.JobStatus_JOB_STATUS_RUNNING,
+				StartedAt: timestamppb.New(old)}},
+		},
+	}
+	s := &Server{logger: testLogger()}
+
+	s.reapZombieExecutions(context.Background(), zombieDb)
+
+	if len(zombieDb.fails) != 1 || zombieDb.fails[0] != "1/ghost-agent" {
+		t.Errorf("FailOrphanExecution calls = %v, want exactly [1/ghost-agent]", zombieDb.fails)
 	}
 }
 

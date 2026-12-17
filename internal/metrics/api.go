@@ -1,12 +1,22 @@
 package metrics
 
 import (
+	"bufio"
+	"errors"
+	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 )
+
+// ErrResponseWriterNotHijackable is returned by statusRecorder.Hijack when
+// the underlying ResponseWriter does not support hijacking (the rare case:
+// the recorder is only ever placed over the std lib's concrete writer, which
+// does support it — the guard keeps the delegation total).
+var ErrResponseWriterNotHijackable = errors.New("metrics: response writer does not support hijacking")
 
 // AgentState is one agent's identity and state, as reported to the API's
 // agents gauge (cdrom_api_agents). Group is the agent's group; Environments
@@ -194,7 +204,13 @@ func NewAPIMetrics(reg prometheus.Registerer) *APIMetrics {
 }
 
 // statusRecorder captures the response status code so the metrics middleware
-// can label the request with it.
+// can label the request with it. Embedding http.ResponseWriter promotes ONLY
+// the methods of THAT INTERFACE — the concrete writer's extras (Hijack for
+// WebSocket upgrades, Flush for streaming, Push for HTTP/2, Read for
+// 1xx provisional responses) are NOT promoted, and a consumer type-asserting
+// them (gorilla/websocket asserting http.Hijacker, for /api/ws) fails. The
+// delegating methods below restore the OPTIONAL interfaces so wrapping never
+// degrades the handler underneath.
 type statusRecorder struct {
 	http.ResponseWriter
 	status int
@@ -204,6 +220,42 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.status = code
 	r.ResponseWriter.WriteHeader(code)
 }
+
+// Hijack delegates to the underlying writer when it supports hijacking
+// (WebSocket upgrades). Compile-time assertions below guarantee the
+// delegation compiles; the runtime check guards writers that lack it.
+func (r *statusRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	if hj, ok := r.ResponseWriter.(http.Hijacker); ok {
+		return hj.Hijack()
+	}
+	return nil, nil, ErrResponseWriterNotHijackable
+}
+
+// Flush delegates to the underlying writer when it supports flushing
+// (streaming responses, SSE, WebSocket pings).
+func (r *statusRecorder) Flush() {
+	if fl, ok := r.ResponseWriter.(http.Flusher); ok {
+		fl.Flush()
+	}
+}
+
+// Read delegates to the underlying writer when it supports reading (1xx
+// provisional responses).
+func (r *statusRecorder) Read(b []byte) (int, error) {
+	if rd, ok := r.ResponseWriter.(io.Reader); ok {
+		return rd.Read(b)
+	}
+	return 0, errors.New("metrics: response writer does not support reading")
+}
+
+// Optional-interface guarantees: the recorder must satisfy every interface
+// the embedded writer might concretely implement, so a wrapped handler can
+// still discover them via type assertion.
+var (
+	_ http.Hijacker = (*statusRecorder)(nil)
+	_ http.Flusher  = (*statusRecorder)(nil)
+	_ io.Reader     = (*statusRecorder)(nil)
+)
 
 // Middleware wraps next (the API's inner HTTP mux) to record
 // cdrom_api_http_requests_total and cdrom_api_http_request_duration_seconds

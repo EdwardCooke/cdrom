@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	dbpb "cdrom/internal/gen/cdrom/db/v1"
 	schedpb "cdrom/internal/gen/cdrom/scheduler/v1"
@@ -75,9 +77,22 @@ func (f *fakeRunStatusDB) ListJobs(ctx context.Context, in *dbpb.ListJobsRequest
 		if in.GetRunId() != 0 && job.GetRunId() != in.GetRunId() {
 			continue
 		}
+		if in.GetStatus() != dbpb.JobStatus_JOB_STATUS_UNSPECIFIED && job.GetStatus() != in.GetStatus() {
+			continue
+		}
 		response.Jobs = append(response.Jobs, job)
 	}
 	return response, nil
+}
+
+// GetRun serves the runs-with-live-jobs supplement (a job's run_id lookup).
+func (f *fakeRunStatusDB) GetRun(ctx context.Context, in *dbpb.GetRunRequest, opts ...grpc.CallOption) (*dbpb.PipelineRun, error) {
+	for _, run := range f.runs {
+		if run.GetId() == in.GetId() {
+			return run, nil
+		}
+	}
+	return nil, status.Error(codes.NotFound, "run not found")
 }
 
 func (f *fakeRunStatusDB) UpdateRun(ctx context.Context, in *dbpb.UpdateRunRequest, opts ...grpc.CallOption) (*dbpb.PipelineRun, error) {
@@ -131,6 +146,35 @@ func TestRunStatusLoopSucceedsRun(t *testing.T) {
 	}
 	if len(publisher.notified) != 1 || publisher.notified[0].GetRunId() != 100 || publisher.notified[0].GetStatus() != dbpb.RunStatus_RUN_STATUS_SUCCEEDED {
 		t.Errorf("PublishRunStatus = %+v, want run 100 SUCCEEDED", publisher.notified)
+	}
+}
+
+// TestRunStatusLoopRevisitsTerminalRunWithLiveJobs verifies the loop
+// RE-VISITS a run whose stored status is terminal while its jobs are still
+// in flight (a re-run reset, a resurrection): the wrongly-cancelled run is
+// re-derived as running. Formerly terminal runs were never revisited, so a
+// wrong terminal status stuck forever.
+func TestRunStatusLoopRevisitsTerminalRunWithLiveJobs(t *testing.T) {
+	db := &fakeRunStatusDB{
+		runs: []*dbpb.PipelineRun{{Id: 300, PipelineId: 1, Status: dbpb.RunStatus_RUN_STATUS_CANCELLED}},
+		jobs: []*dbpb.Job{
+			{Id: 1, RunId: 300, Status: dbpb.JobStatus_JOB_STATUS_SUCCEEDED},
+			{Id: 2, RunId: 300, Status: dbpb.JobStatus_JOB_STATUS_PENDING}, // re-run reset
+		},
+	}
+	publisher := &fakeRunStatusPublisher{}
+	s := &Server{db: db, logger: testLogger()}
+
+	s.processRunStatuses(context.Background(), db, publisher)
+
+	if len(db.updated) != 1 {
+		t.Fatalf("UpdateRun called %d times, want 1", len(db.updated))
+	}
+	if db.updated[0].GetId() != 300 {
+		t.Errorf("UpdateRun id = %d, want 300", db.updated[0].GetId())
+	}
+	if db.updated[0].GetStatus() != dbpb.RunStatus_RUN_STATUS_RUNNING {
+		t.Errorf("UpdateRun status = %v, want RUNNING (the run holds a pending job)", db.updated[0].GetStatus())
 	}
 }
 

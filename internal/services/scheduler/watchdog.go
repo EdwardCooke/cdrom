@@ -40,6 +40,14 @@ var watchdogInterval = 5 * time.Second
 type jobReaper interface {
 	ListJobs(ctx context.Context, in *dbpb.ListJobsRequest, opts ...grpc.CallOption) (*dbpb.ListJobsResponse, error)
 	ReapJob(ctx context.Context, in *dbpb.ReapJobRequest, opts ...grpc.CallOption) (*dbpb.ReapJobResponse, error)
+	// ListJobExecutions lists a job's executions (one per agent that started
+	// it); the orphan-execution sweep uses it to find executions whose target
+	// died mid-flight.
+	ListJobExecutions(ctx context.Context, in *dbpb.ListJobExecutionsRequest, opts ...grpc.CallOption) (*dbpb.ListJobExecutionsResponse, error)
+	// FailOrphanExecution marks ONE execution failed (conditional on it
+	// still being running — F-05 immunity server-side); the orphan-execution
+	// sweep finalizes zombies through it.
+	FailOrphanExecution(ctx context.Context, in *dbpb.FailOrphanExecutionRequest, opts ...grpc.CallOption) (*dbpb.FailOrphanExecutionResponse, error)
 }
 
 // jobStatusPublisher is the subset of the Database client the watchdog uses
@@ -52,8 +60,12 @@ type jobStatusPublisher interface {
 // StartWatchdog runs the job-timeout watchdog in the background until ctx is
 // cancelled. It periodically reaps running jobs that have exceeded their
 // declared timeout (F-03), covering the case where the execution target goes
-// silent and never reports. It is a no-op when the Database client is nil
-// (e.g. in tests that do not exercise the watchdog).
+// silent and never reports. It ALSO sweeps for ZOMBIE EXECUTIONS (below):
+// executions left running by a target that died mid-flight on jobs with NO
+// declared timeout — the timeout reaper cannot touch those, and an active
+// zombie blocks every subsequent start of its coordinate. It is a no-op when
+// the Database client is nil (e.g. in tests that do not exercise the
+// watchdog).
 func (s *Server) StartWatchdog(ctx context.Context) {
 	if s.db == nil {
 		return
@@ -68,6 +80,7 @@ func (s *Server) StartWatchdog(ctx context.Context) {
 			case <-ticker.C:
 				s.observeLoopTick("watchdog", func() {
 					s.reapTimedOutJobs(ctx, s.db, s.db)
+					s.reapZombieExecutions(ctx, s.db)
 				})
 			}
 		}
@@ -166,6 +179,95 @@ func (s *Server) reap(ctx context.Context, db jobReaper, publisher jobStatusPubl
 		}
 	}
 	return true
+}
+
+// zombieExecutionAge is how long an execution may sit ACTIVE (running) with
+// its job no longer in flight before the zombie sweep deems its worker dead
+// and fails it. Generous: a legitimately running job's execution is paired
+// with an in-flight job row, and the job row leaves the in-flight set the
+// moment the worker reports — so an execution outliving its job's in-flight
+// window by this margin is definitively orphaned (a target that died
+// mid-flight, or a worker that exited without reporting).
+var zombieExecutionAge = 2 * time.Minute
+
+// reapZombieExecutions sweeps for ZOMBIE executions (the companion to the
+// timeout reaper): an execution left ACTIVE (running) while its JOB is no
+// longer in flight (terminal, or pending after a re-run reset). Such an
+// execution's worker is gone — the job's status moved on WITHOUT it — and
+// left in place it occupies the (job, agent, attempt) ACTIVE coordinate, so
+// StartJobExecution's duplicate-episode guard declines every subsequent
+// start of that coordinate FOREVER (a re-run would pend eternally). The
+// grace window (zombieExecutionAge past the job's last movement) protects
+// executions that are merely BETWEEN the worker's start and its first
+// report. Finalization goes through FailOrphanExecution (conditional on the
+// execution still being running — F-05 immunity server-side).
+func (s *Server) reapZombieExecutions(ctx context.Context, db jobReaper) {
+	// Candidate jobs: every job NOT in an in-flight status. Their executions
+	// are the only place a zombie can hide (an in-flight job's running
+	// execution is legitimate — its worker may still be working).
+	var candidates []*dbpb.Job
+	for _, status := range []dbpb.JobStatus{
+		dbpb.JobStatus_JOB_STATUS_SUCCEEDED,
+		dbpb.JobStatus_JOB_STATUS_FAILED,
+		dbpb.JobStatus_JOB_STATUS_CANCELLED,
+		dbpb.JobStatus_JOB_STATUS_TIMED_OUT,
+		dbpb.JobStatus_JOB_STATUS_SKIPPED,
+		dbpb.JobStatus_JOB_STATUS_PENDING,
+	} {
+		response, err := db.ListJobs(ctx, &dbpb.ListJobsRequest{Status: status})
+		if err != nil {
+			s.logger.Warn("scheduler: zombie sweep list candidate jobs", "status", status.String(), "err", err)
+			return
+		}
+		candidates = append(candidates, response.GetJobs()...)
+	}
+	threshold := time.Now().UTC().Add(-zombieExecutionAge)
+	for _, job := range candidates {
+		ref := jobUpdatedRef(job)
+		if ref.After(threshold) {
+			// The job moved recently (a re-run reset, a late report): give
+			// its executions the grace window before judging them.
+			continue
+		}
+		execs, err := db.ListJobExecutions(ctx, &dbpb.ListJobExecutionsRequest{JobId: job.GetId()})
+		if err != nil {
+			s.logger.Warn("scheduler: zombie sweep list executions", "job", job.GetId(), "err", err)
+			continue
+		}
+		for _, ex := range execs.GetExecutions() {
+			if ex.GetStatus() != dbpb.JobStatus_JOB_STATUS_RUNNING {
+				continue
+			}
+			started := ex.GetStartedAt()
+			if started == nil || started.AsTime().After(threshold) {
+				continue // too young to judge
+			}
+			resp, err := db.FailOrphanExecution(ctx, &dbpb.FailOrphanExecutionRequest{
+				JobId:     job.GetId(),
+				AgentName: ex.GetAgentName(),
+			})
+			if err != nil {
+				s.logger.Warn("scheduler: zombie sweep fail execution", "job", job.GetId(), "agent", ex.GetAgentName(), "err", err)
+				continue
+			}
+			if resp.GetFailed() {
+				s.logger.Info("scheduler: reaped zombie execution", "job", job.GetId(), "agent", ex.GetAgentName(), "attempt", ex.GetAttempt())
+			}
+		}
+	}
+}
+
+// jobUpdatedRef returns the job's last-movement instant (updated_at when
+// present, else created_at, else the epoch) — the zombie sweep's grace-window
+// reference.
+func jobUpdatedRef(job *dbpb.Job) time.Time {
+	if ts := job.GetUpdatedAt(); ts != nil {
+		return ts.AsTime()
+	}
+	if ts := job.GetCreatedAt(); ts != nil {
+		return ts.AsTime()
+	}
+	return time.Time{}
 }
 
 // jobDeadline returns the deadline (started_at + effective timeout) for a job,

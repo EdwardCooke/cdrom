@@ -13,6 +13,7 @@ import Auth from './auth';
 import CreatePipeline from './create-pipeline';
 import {PipelineSource} from './pipeline-source';
 import Roles, {RoleBindings} from './roles';
+import RunDetail from './run-detail';
 import ServiceAccounts from './service-accounts';
 import SourceCredentials from './source-credentials';
 import Users from './users';
@@ -222,6 +223,12 @@ function App() {
                   systemInfo={systemInfo}
                   onChange={() => setRevision(value => value + 1)}
                   onBack={() => navigate({page: 'pipelines'})}
+                />
+              ) : route.view === 'run' ? (
+                <RunDetail
+                  pipelineId={route.id}
+                  runId={route.runId}
+                  onBack={() => navigate({page: 'pipelines', view: 'edit', id: route.id})}
                 />
               ) : (
               <>
@@ -615,7 +622,20 @@ function PipelineRuns({pipelineId}) {
           const environments = environmentsByRun.get(String(runId)) || [];
           const createdAt = field(run, 'created_at', 'CreatedAt');
           return (
-            <div className="pipeline-row run-row" key={runId}>
+            <div
+              className="pipeline-row run-row run-row-clickable"
+              key={runId}
+              role="link"
+              tabIndex={0}
+              aria-label={`Open run #${runId}`}
+              onClick={() => navigate({page: 'pipelines', view: 'run', id: String(pipelineId), runId: String(runId)})}
+              onKeyDown={event => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  navigate({page: 'pipelines', view: 'run', id: String(pipelineId), runId: String(runId)});
+                }
+              }}
+            >
               <span className="pipeline-icon"><PlayIcon size={16} /></span>
               <div className="run-cell run-cell-id"><strong>Run #{runId}</strong></div>
               <div className="run-cell run-cell-version">v{version}</div>

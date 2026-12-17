@@ -158,6 +158,13 @@ h2 { font-size: 16px; margin: 0; }
    columns. The runs list has no trailing actions column, so the grid is just
    the icon column plus the five data columns. */
 .run-row { --list-cols: 100px 80px 110px minmax(0, 1fr) 170px; display: grid; grid-template-columns: 16px var(--list-cols); align-items: center; gap: 14px; }
+/* Clickable run rows (the runs tab): the whole row opens the run detail page.
+   Keyboard-focusable (role=link + tabindex in markup); the affordance is a
+   hover wash + pointer, and the chevron-free layout keeps the columns lined
+   up. */
+.run-row-clickable { cursor: pointer; }
+.run-row-clickable:hover { background: var(--app-chip-bg); }
+.run-row-clickable:focus-visible { outline: 2px solid var(--app-accent); outline-offset: -2px; }
 .run-cell { min-width: 0; overflow-wrap: anywhere; }
 .run-cell-id { display: flex; align-items: center; gap: 8px; }
 .run-cell-version { color: var(--app-text-muted); font-weight: 600; }
@@ -183,6 +190,42 @@ h2 { font-size: 16px; margin: 0; }
 .env-state-in_flight, .env-state-gated { border-color: var(--fgColor-attention, #9a6700); }
 .env-state-in_flight .environment-dot, .env-state-gated .environment-dot { background: transparent; border: 2px solid var(--fgColor-attention, #9a6700); width: 7px; height: 7px; }
 .env-state-not_started .environment-dot { background: transparent; border: 2px solid var(--app-text-faint); width: 7px; height: 7px; }
+/* ---- The run detail page (/pipelines/<id>/runs/<runId>) ------------------ */
+.run-detail-heading { margin-top: 16px; }
+.run-detail-times { color: var(--app-text-faint); font-size: 12px; }
+/* Job rows: a bordered list (sharing .pipeline-list's chrome) where each job
+   is a titled band with its meta line, optional gate message, and actions on
+   the right. Gated jobs (awaiting approval / proceed) get an amber left rail
+   so the decision points pop out of the list. */
+.run-job-list { display: flex; flex-direction: column; }
+.run-job-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; padding: 14px 20px; border-bottom: 1px solid var(--app-border); }
+.run-job-row:last-child { border-bottom: 0; }
+.run-job-gated { border-left: 3px solid var(--fgColor-attention, #9a6700); background: var(--bgColor-attention-muted, rgba(210, 153, 34, 0.06)); }
+.run-job-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.run-job-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.run-job-meta { display: flex; flex-wrap: wrap; gap: 12px; color: var(--app-text-faint); font-size: 12px; }
+.run-job-message { padding: 8px 12px; border-radius: 6px; background: var(--app-bg); border: 1px dashed var(--app-border); font-size: 13px; }
+/* The "waiting for its dependencies" note on a pending job: quieter than the
+   gate message (informational, not a decision point). */
+.run-job-note-block { color: var(--app-text-muted); font-size: 12px; }
+.run-job-expand { margin-left: auto; padding: 2px 8px; border: 1px solid var(--app-border); border-radius: 6px; background: transparent; color: var(--app-text-muted); font-size: 12px; cursor: pointer; }
+.run-job-expand:hover { background: var(--app-chip-bg); color: var(--app-text); }
+.run-job-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.run-job-note { color: var(--app-text-muted); font-size: 12px; max-width: 220px; }
+/* The job status chips, keyed by tone (the enum's numbers map to tones in
+   run-detail.jsx): gate states wear the amber attention palette. */
+.job-status-success { background: var(--app-accent-bg); color: var(--app-accent-strong); }
+.job-status-danger { background: var(--app-error); color: #fff; }
+.job-status-accent { background: var(--app-accent-bg); color: var(--app-accent-strong); }
+.job-status-gate { background: var(--bgColor-attention-muted, #fff8c5); color: var(--fgColor-attention, #9a6700); }
+.job-status-muted { background: var(--app-chip-bg); color: var(--app-text-muted); }
+/* The collapsible log pane: a mono pre in a recessed box, with a file picker
+   strip when a job produced more than one log file. */
+.run-job-logs { flex-basis: 100%; display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.run-job-log-files { display: flex; flex-wrap: wrap; gap: 6px; }
+.run-job-log-file { padding: 2px 10px; border: 1px solid var(--app-border); border-radius: 12px; background: transparent; color: var(--app-text-muted); font-size: 11px; cursor: pointer; }
+.run-job-log-file.active { background: var(--app-chip-bg); color: var(--app-text); border-color: var(--app-text-faint); }
+.run-job-log-body { margin: 0; padding: 12px; border-radius: 6px; background: var(--app-bg); border: 1px solid var(--app-border); color: var(--app-text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.5; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The run status chips, keyed by the proto enum's NUMBER (the API marshals
    the enum as its number): 1 pending, 2 running, 3 succeeded, 4 failed,
    5 cancelled. */

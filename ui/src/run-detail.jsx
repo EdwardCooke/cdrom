@@ -1,0 +1,403 @@
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {Banner, Button, Textarea} from '@primer/react';
+import {ArrowLeftIcon, CheckIcon, PlayIcon, XIcon} from '@primer/octicons-react';
+
+// The run detail page: ONE pipeline run's jobs, with the actions that matter
+// while a run is in flight — approving/rejecting an F-13 approval gate (the
+// job resumes or fails on the decision), cancelling, and re-running finished
+// jobs. Reached by clicking a run on the pipeline's runs tab
+// (/pipelines/<id>/runs/<runId>).
+//
+// Data: the run (GET /api/pipelines/{id}/runs, filtered client-side — the
+// list endpoint has no single-run sibling the UI needs), the run's jobs
+// (GET /api/jobs?pipeline_id=..., filtered by run_id), and each job's log
+// files (GET /api/jobs/{id}/logs, fetched lazily per expanded job). Actions:
+// POST /api/jobs/{id}/approve | /reject (optional {reason}), /cancel, /rerun.
+//
+// LIVENESS: the shared event bus (GET /api/ws) pushes job_status / run_status
+// events; any event touching THIS run bumps a debounce timer that re-fetches
+// the run + its jobs, so gates appearing/resolving and statuses advancing
+// show up without a manual refresh. The socket is opportunistic: if it fails,
+// the page still works (manual Refresh).
+
+// The run status enum (mirrors the API's RunStatus; the API marshals the proto
+// enum as its NUMBER). Kept in sync with index.jsx's copy.
+const RUN_STATUS_LABELS = {
+  1: 'pending',
+  2: 'running',
+  3: 'succeeded',
+  4: 'failed',
+  5: 'cancelled',
+};
+
+// The job status enum (mirrors the API's JobStatus), with the chip tone used
+// for each state. 8/9 are the NON-TERMINAL gate states (F-13/F-17): they keep
+// the run "running" and are the ones this page exists to act on.
+const JOB_STATUS_META = {
+  1: {label: 'pending', tone: 'muted'},
+  2: {label: 'running', tone: 'accent'},
+  3: {label: 'succeeded', tone: 'success'},
+  4: {label: 'failed', tone: 'danger'},
+  5: {label: 'cancelled', tone: 'muted'},
+  6: {label: 'timed out', tone: 'danger'},
+  7: {label: 'skipped', tone: 'muted'},
+  8: {label: 'awaiting approval', tone: 'gate'},
+  9: {label: 'awaiting proceed', tone: 'gate'},
+};
+
+// Format a protobuf Timestamp ({seconds, nanos}) for display; '—' when absent.
+function formatTimestamp(timestamp) {
+  if (!timestamp) return '—';
+  const seconds = timestamp.seconds !== undefined ? timestamp.seconds
+    : timestamp.Seconds !== undefined ? timestamp.Seconds : undefined;
+  if (seconds === undefined) {
+    const parsed = new Date(timestamp);
+    return Number.isNaN(parsed.getTime()) ? '—' : parsed.toLocaleString();
+  }
+  return new Date(seconds * 1000).toLocaleString();
+}
+
+// The API marshals protobuf messages with encoding/json, so proto fields
+// arrive in their Go struct form (PascalCase); read either casing.
+function field(object, ...names) {
+  for (const name of names) {
+    if (object && object[name] !== undefined && object[name] !== null) return object[name];
+  }
+  return undefined;
+}
+
+// One job row: status chip, timing, expandable log pane, and the action
+// buttons appropriate to its state.
+function RunJobRow({job, onChanged}) {
+  const jobId = field(job, 'id', 'Id');
+  const jobStatus = field(job, 'status', 'Status');
+  const meta = JOB_STATUS_META[jobStatus] || {label: String(jobStatus ?? ''), tone: 'muted'};
+  const [expanded, setExpanded] = useState(false);
+  const [logs, setLogs] = useState(null);       // null = not fetched yet
+  const [logBody, setLogBody] = useState('');
+  const [logName, setLogName] = useState('');
+  const [acting, setActing] = useState('');     // which action is in flight
+  const [actionError, setActionError] = useState('');
+  const [reason, setReason] = useState('');
+  const [showReason, setShowReason] = useState(false);
+
+  const awaitingApproval = jobStatus === 8;
+  const awaitingProceed = jobStatus === 9;
+  const finished = [3, 4, 5, 6, 7].includes(jobStatus);
+
+  // Load the job's logs on demand (expand): list the log files, then fetch the
+  // combined job.log when present (otherwise the first listed file). Guards:
+  //   - a LOADED flag stops repeats once the file list is in hand;
+  //   - a MOUNTED flag stops setState after unmount (collapse / navigate);
+  //   - NO abort-on-clean: StrictMode's simulated remount runs the cleanup
+  //     between the two simulated mounts, and an abort there would kill the
+  //     very fetch the second mount started — the pane would stay blank. The
+  //     fetches are cheap and idempotent, so overlapping them is harmless.
+  const logsLoaded = useRef(false);
+  useEffect(() => {
+    if (!expanded || logsLoaded.current) return undefined;
+    logsLoaded.current = true;
+    let mounted = true;
+    fetch(`/api/jobs/${jobId}/logs`)
+      .then(response => (response.ok ? response.json() : []))
+      .then(list => {
+        if (!mounted) return;
+        const files = Array.isArray(list) ? list : [];
+        setLogs(files);
+        const preferred = files.find(file => file.name === 'job.log') || files[0];
+        if (!preferred) {
+          setLogBody('No output.');
+          return null;
+        }
+        setLogName(preferred.name);
+        return fetch(`/api/jobs/${jobId}/logs/${encodeURIComponent(preferred.name)}`)
+          .then(response => (response.ok ? response.text() : ''));
+      })
+      .then(text => {
+        if (mounted && text !== null && text !== undefined) setLogBody(text || 'No output.');
+      })
+      .catch(() => {
+        // Surface the failure AND reset the latch so a later expand retries.
+        logsLoaded.current = false;
+        if (mounted) setLogBody('Unable to load logs.');
+      });
+    return () => { mounted = false; };
+  }, [expanded, jobId]);
+
+  const act = useCallback(async (path, body) => {
+    setActing(path);
+    setActionError('');
+    try {
+      const response = await fetch(`/api/jobs/${jobId}/${path}`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body || {}),
+      });
+      if (!response.ok) {
+        const detail = await response.json().catch(() => null);
+        throw new Error(detail?.error || `Request failed (${response.status})`);
+      }
+      setReason('');
+      setShowReason(false);
+      onChanged();
+    } catch (cause) {
+      setActionError(cause.message);
+    } finally {
+      setActing('');
+    }
+  }, [jobId, onChanged]);
+
+  return (
+    <div className={`run-job-row${awaitingApproval || awaitingProceed ? ' run-job-gated' : ''}`}>
+      <div className="run-job-main">
+        <div className="run-job-title">
+          <strong>{field(job, 'name', 'Name')}</strong>
+          <span className={`kind-chip job-status-${meta.tone}`}>{meta.label}</span>
+          {field(job, 'environment', 'Environment') && (
+            <span className="role-chip">{field(job, 'environment', 'Environment')}</span>
+          )}
+          <button
+            type="button"
+            className="run-job-expand"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(value => !value)}
+          >
+            {expanded ? 'Hide logs' : 'Logs'}
+          </button>
+        </div>
+        <div className="run-job-meta">
+          <span>attempt {field(job, 'attempt', 'Attempt') || 1}{field(job, 'max_attempts', 'MaxAttempts') ? ` of ${field(job, 'max_attempts', 'MaxAttempts')}` : ''}</span>
+          <span>created {formatTimestamp(field(job, 'created_at', 'CreatedAt'))}</span>
+          {field(job, 'started_at', 'StartedAt') && <span>started {formatTimestamp(field(job, 'started_at', 'StartedAt'))}</span>}
+          {field(job, 'finished_at', 'FinishedAt') && <span>finished {formatTimestamp(field(job, 'finished_at', 'FinishedAt'))}</span>}
+        </div>
+        {jobStatus === 1 && (field(job, 'depends_on', 'DependsOn') || []).length > 0 && (
+          <div className="run-job-note-block">Waiting for its dependencies to finish — it starts automatically once they do.</div>
+        )}
+        {awaitingApproval && field(job, 'approval_message', 'ApprovalMessage') && (
+          <div className="run-job-message">{field(job, 'approval_message', 'ApprovalMessage')}</div>
+        )}
+        {actionError && <Banner variant="critical" title={actionError} onDismiss={() => setActionError('')}/>}
+        {showReason && (
+          <Textarea
+            aria-label="Decision reason"
+            value={reason}
+            onChange={event => setReason(event.target.value)}
+            placeholder="Optional reason…"
+            rows={2}
+          />
+        )}
+      </div>
+      <div className="run-job-actions">
+        {awaitingApproval && (
+          <>
+            {!showReason && (
+              <Button size="small" variant="outline" onClick={() => setShowReason(true)}>Add reason…</Button>
+            )}
+            <Button
+              leadingVisual={CheckIcon}
+              size="small"
+              variant="primary"
+              disabled={!!acting}
+              onClick={() => act('approve', reason ? {reason} : {})}
+            >
+              {acting === 'approve' ? 'Approving…' : 'Approve'}
+            </Button>
+            <Button
+              leadingVisual={XIcon}
+              size="small"
+              disabled={!!acting}
+              onClick={() => act('reject', reason ? {reason} : {})}
+            >
+              {acting === 'reject' ? 'Rejecting…' : 'Reject'}
+            </Button>
+          </>
+        )}
+        {awaitingProceed && (
+          <span className="run-job-note">Held by a manual environment — proceed it from the run controls.</span>
+        )}
+        {!finished && !awaitingProceed && (
+          <Button
+            size="small"
+            disabled={!!acting}
+            onClick={() => act('cancel')}
+          >
+            {acting === 'cancel' ? 'Cancelling…' : 'Cancel'}
+          </Button>
+        )}
+        {finished && (
+          <Button
+            leadingVisual={PlayIcon}
+            size="small"
+            disabled={!!acting}
+            onClick={() => act('rerun')}
+          >
+            {acting === 'rerun' ? 'Re-running…' : 'Re-run'}
+          </Button>
+        )}
+      </div>
+      {expanded && (
+        <div className="run-job-logs">
+          {logs !== null && logs.length > 1 && (
+            <div className="run-job-log-files">
+              {logs.map(logFile => (
+                <button
+                  type="button"
+                  key={logFile.name}
+                  className={logFile.name === logName ? 'run-job-log-file active' : 'run-job-log-file'}
+                  onClick={() => {
+                    setLogName(logFile.name);
+                    fetch(`/api/jobs/${jobId}/logs/${encodeURIComponent(logFile.name)}`)
+                      .then(response => (response.ok ? response.text() : ''))
+                      .then(text => setLogBody(text || '(empty)'));
+                  }}
+                >
+                  {logFile.name}
+                </button>
+              ))}
+            </div>
+          )}
+          <pre className="run-job-log-body">{logBody}</pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// The page: run header (status, version, trigger, timings), the job list, and
+// the run-level actions.
+export default function RunDetail({pipelineId, runId, onBack}) {
+  const [run, setRun] = useState(null);
+  const [jobs, setJobs] = useState([]);
+  const [status, setStatus] = useState('loading');
+  const [error, setError] = useState('');
+  const [tick, setTick] = useState(0);
+
+  // Fetch the run + its jobs. The run comes from the pipeline's run list
+  // (matched by id); the jobs from the pipeline's job list (filtered by
+  // run_id).
+  const refresh = useCallback(() => {
+    const controller = new AbortController();
+    Promise.all([
+      fetch(`/api/pipelines/${pipelineId}/runs`, {signal: controller.signal}).then(response => {
+        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        return response.json();
+      }),
+      fetch(`/api/jobs?pipeline_id=${pipelineId}`, {signal: controller.signal}).then(response => {
+        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        return response.json();
+      }),
+    ])
+      .then(([runList, jobList]) => {
+        const match = (Array.isArray(runList) ? runList : []).find(
+          candidate => String(field(candidate, 'id', 'Id')) === String(runId));
+        if (!match) throw new Error(`Run ${runId} not found`);
+        setRun(match);
+        setJobs((Array.isArray(jobList) ? jobList : []).filter(
+          job => String(field(job, 'run_id', 'RunId')) === String(runId)));
+        setStatus('ready');
+      })
+      .catch(reason => {
+        if (reason.name === 'AbortError') return;
+        setError(reason.message);
+        setStatus('error');
+      });
+    return () => controller.abort();
+  }, [pipelineId, runId]);
+
+  useEffect(() => refresh(), [refresh, tick]);
+
+  // Debounced bump: any event mentioning this run schedules ONE re-fetch.
+  const bumpTimer = React.useRef(null);
+  const bump = useCallback(() => {
+    clearTimeout(bumpTimer.current);
+    bumpTimer.current = setTimeout(() => setTick(value => value + 1), 250);
+  }, []);
+  useEffect(() => () => clearTimeout(bumpTimer.current), []);
+
+  // Live updates over the shared event bus (opportunistic: a failed socket
+  // leaves the manual Refresh in place).
+  useEffect(() => {
+    let socket;
+    try {
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      socket = new WebSocket(`${protocol}//${window.location.host}/api/ws`);
+    } catch {
+      return undefined;
+    }
+    socket.onmessage = event => {
+      let message;
+      try {
+        message = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      const evt = message.event || message;
+      if (evt.type !== 'job_status' && evt.type !== 'run_status') return;
+      const touchesRun = String(evt.run_id || '') === String(runId)
+        || (evt.job_id && jobs.some(job => String(field(job, 'id', 'Id')) === String(evt.job_id)));
+      if (touchesRun) bump();
+    };
+    return () => socket.close();
+  }, [runId, jobs, bump]);
+
+  const runStatus = run ? field(run, 'status', 'Status') : undefined;
+  const gatedJobs = jobs.filter(job => [8, 9].includes(field(job, 'status', 'Status')));
+
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <div className="eyebrow">WORKSPACE / PIPELINES / RUN</div>
+          <h1>Run #{runId}</h1>
+          <p className="subtitle">
+            {run
+              ? `Version ${field(run, 'pipeline_version', 'PipelineVersion') ?? '—'} · triggered by ${field(run, 'trigger', 'Trigger') || 'unknown'} · created ${formatTimestamp(field(run, 'created_at', 'CreatedAt'))}`
+              : 'Loading…'}
+          </p>
+        </div>
+        <div className="heading-actions">
+          <Button leadingVisual={ArrowLeftIcon} onClick={onBack}>Back to runs</Button>
+          <Button leadingVisual={PlayIcon} onClick={() => setTick(value => value + 1)} disabled={status === 'loading'}>
+            Refresh
+          </Button>
+        </div>
+      </div>
+      {status === 'loading' && <div className="message">Loading run…</div>}
+      {status === 'error' && (
+        <div className="message error"><strong>Unable to load the run.</strong><span>{error}</span></div>
+      )}
+      {status === 'ready' && run && (
+        <>
+          <div className="section-heading run-detail-heading">
+            <h2>Status</h2>
+            <span className={`kind-chip run-status-${runStatus}`}>
+              {RUN_STATUS_LABELS[runStatus] || String(runStatus ?? '')}
+            </span>
+            {field(run, 'started_at', 'StartedAt') && (
+              <span className="run-detail-times">started {formatTimestamp(field(run, 'started_at', 'StartedAt'))}</span>
+            )}
+            {field(run, 'finished_at', 'FinishedAt') && (
+              <span className="run-detail-times">finished {formatTimestamp(field(run, 'finished_at', 'FinishedAt'))}</span>
+            )}
+          </div>
+          {gatedJobs.length > 0 && (
+            <Banner variant="warning" title={`${gatedJobs.length} job${gatedJobs.length > 1 ? 's' : ''} waiting on a gate`}>
+              Decide the highlighted job{gatedJobs.length > 1 ? 's' : ''} below to let the run continue.
+            </Banner>
+          )}
+          <div className="section-heading">
+            <h2>Jobs</h2>
+            {status === 'ready' && <span className="count">{jobs.length}</span>}
+          </div>
+          <section className="pipeline-list run-job-list" aria-live="polite">
+            {jobs.length === 0 && <div className="message">No jobs in this run.</div>}
+            {jobs.map(job => (
+              <RunJobRow key={field(job, 'id', 'Id')} job={job} onChanged={() => setTick(value => value + 1)}/>
+            ))}
+          </section>
+        </>
+      )}
+    </>
+  );
+}
