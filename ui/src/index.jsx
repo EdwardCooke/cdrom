@@ -389,7 +389,16 @@ function PipelineRuns({pipelineId}) {
         if (!Array.isArray(runList) || !Array.isArray(versionList) || !Array.isArray(jobList)) {
           throw new Error('Unexpected response from the API');
         }
-        setRuns(runList);
+        // Newest first, REGARDLESS of the order the API returned (the list
+        // endpoint promises most-recent-first, but sorting here keeps the
+        // tab honest even if that promise lapses). Numeric descending by
+        // run id; ties keep their original relative order.
+        const sortedRuns = [...runList].sort((a, b) => {
+          const idA = parseInt(field(a, 'id', 'Id'), 10) || 0;
+          const idB = parseInt(field(b, 'id', 'Id'), 10) || 0;
+          return idB - idA;
+        });
+        setRuns(sortedRuns);
         setVersions(versionList);
         setJobs(jobList);
         setStatus('ready');

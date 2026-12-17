@@ -1838,13 +1838,18 @@ func TestListAndGetRun(t *testing.T) {
 		t.Fatalf("CreateRun B: %v", err)
 	}
 
-	// Listing all runs returns both.
+	// Listing all runs returns both, MOST RECENT FIRST (descending id): the
+	// documented contract the API's list endpoint and the UI's runs tab rely on.
 	all, err := client.ListRuns(ctx, &dbpb.ListRunsRequest{})
 	if err != nil {
 		t.Fatalf("ListRuns: %v", err)
 	}
 	if got := len(all.GetRuns()); got != 2 {
 		t.Errorf("ListRuns (all) = %d, want 2", got)
+	}
+	if all.GetRuns()[0].GetId() < all.GetRuns()[1].GetId() {
+		t.Errorf("ListRuns (all) not in descending id order: [%d, %d]",
+			all.GetRuns()[0].GetId(), all.GetRuns()[1].GetId())
 	}
 	// Listing by pipeline returns only that pipeline's run.
 	byPipeline, err := client.ListRuns(ctx, &dbpb.ListRunsRequest{PipelineId: pipelineA.GetId()})

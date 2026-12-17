@@ -1633,9 +1633,12 @@ func (s *Server) ListRuns(ctx context.Context, req *dbpb.ListRunsRequest) (*dbpb
 	// Preload each run's pipeline so the response carries the pipeline's name
 	// (F-09): the scheduler's event loop matches a finished run against the
 	// pipelines its event triggers watch by name, without fetching every
-	// pipeline.
+	// pipeline. Ordered MOST RECENT FIRST (descending id), honoring the
+	// documented contract (the API's GET /api/pipelines/{id}/runs and the UI's
+	// runs tab both assume it); consumers that iterate in order see the newest
+	// run first.
 	var runs []models.PipelineRun
-	if err := query.Preload("Pipeline").Order("id").Find(&runs).Error; err != nil {
+	if err := query.Preload("Pipeline").Order("id DESC").Find(&runs).Error; err != nil {
 		return nil, grpcErr(err)
 	}
 	response := &dbpb.ListRunsResponse{}
