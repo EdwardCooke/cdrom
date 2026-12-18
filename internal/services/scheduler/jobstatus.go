@@ -284,10 +284,12 @@ func deriveJobStatus(executions []*dbpb.JobExecution, mode models.FailureMode) m
 			anyFailed = true
 		case dbpb.JobStatus_JOB_STATUS_TIMED_OUT:
 			anyTimedOut = true
-		case dbpb.JobStatus_JOB_STATUS_PENDING, dbpb.JobStatus_JOB_STATUS_RUNNING, dbpb.JobStatus_JOB_STATUS_AWAITING_APPROVAL:
+		case dbpb.JobStatus_JOB_STATUS_PENDING, dbpb.JobStatus_JOB_STATUS_RUNNING, dbpb.JobStatus_JOB_STATUS_AWAITING_APPROVAL, dbpb.JobStatus_JOB_STATUS_PARKED:
 			// Awaiting approval (F-13) is in-flight: an agent paused at an
 			// approval gate has not finished, so its execution does not count
-			// as a terminal outcome.
+			// as a terminal outcome. PARKED (F-13.1) likewise: the worker
+			// evaporated but the execution awaits a human decision — equally
+			// non-terminal.
 			anyRunning = true
 		}
 	}

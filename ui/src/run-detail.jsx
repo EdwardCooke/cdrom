@@ -32,7 +32,11 @@ const RUN_STATUS_LABELS = {
 
 // The job status enum (mirrors the API's JobStatus), with the chip tone used
 // for each state. 8/9 are the NON-TERMINAL gate states (F-13/F-17): they keep
-// the run "running" and are the ones this page exists to act on.
+// the run "running" and are the ones this page exists to act on. 10 is the
+// F-13.1 PARKED state: the job's worker EVAPORATED at an approval gate (the
+// execution is checkpointed, no process resident) — the gate is still
+// decisive here (approve/reject), and the gate's AGE is surfaced (the
+// timeout clock is frozen while parked).
 const JOB_STATUS_META = {
   1: {label: 'pending', tone: 'muted'},
   2: {label: 'running', tone: 'accent'},
@@ -43,6 +47,7 @@ const JOB_STATUS_META = {
   7: {label: 'skipped', tone: 'muted'},
   8: {label: 'awaiting approval', tone: 'gate'},
   9: {label: 'awaiting proceed', tone: 'gate'},
+  10: {label: 'parked at gate', tone: 'gate'},
 };
 
 // Format a protobuf Timestamp ({seconds, nanos}) for display; '—' when absent.
@@ -55,6 +60,30 @@ function formatTimestamp(timestamp) {
     return Number.isNaN(parsed.getTime()) ? '—' : parsed.toLocaleString();
   }
   return new Date(seconds * 1000).toLocaleString();
+}
+
+// Humanize a duration in millis as a coarse age ("3h", "5d", "42m", "just
+// now"). Used for the gate's AGE (F-13.1): a reviewer sees staleness without
+// the timeout clock punishing it (the clock freezes while parked).
+function formatAge(milliseconds) {
+  if (!(milliseconds > 0)) return 'just now';
+  const seconds = Math.floor(milliseconds / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}
+
+// Extract a protobuf Timestamp's epoch millis from either JSON casing
+// ({seconds}/{Seconds}); NaN when absent.
+function timestampMillis(timestamp) {
+  if (!timestamp) return Number.NaN;
+  const seconds = timestamp.seconds !== undefined ? timestamp.seconds
+    : timestamp.Seconds !== undefined ? timestamp.Seconds : undefined;
+  if (typeof seconds !== 'number') return Number.NaN;
+  return seconds * 1000;
 }
 
 // The API marshals protobuf messages with encoding/json, so proto fields
@@ -83,7 +112,18 @@ function RunJobRow({job, onChanged}) {
 
   const awaitingApproval = jobStatus === 8;
   const awaitingProceed = jobStatus === 9;
+  // PARKED (F-13.1): the worker evaporated at the gate — the gate is still
+  // decisive (approve/reject), and the row wears the gated treatment.
+  const parked = jobStatus === 10;
   const finished = [3, 4, 5, 6, 7].includes(jobStatus);
+  // The gate's AGE (F-13.1): from the job's gate-entry time to now (or to
+  // the decision time once resolved). Recomputed on each render — the page
+  // re-fetches on every job_status event, so the age stays honest.
+  const gateEnteredAt = timestampMillis(field(job, 'approval_requested_at', 'ApprovalRequestedAt'));
+  const gateDecidedAt = timestampMillis(field(job, 'approval_decided_at', 'ApprovalDecidedAt'));
+  const gateAge = Number.isFinite(gateEnteredAt)
+    ? formatAge((Number.isFinite(gateDecidedAt) ? gateDecidedAt : Date.now()) - gateEnteredAt)
+    : '';
 
   // Load the job's logs on demand (expand): list the log files, then fetch the
   // combined job.log when present (otherwise the first listed file). Guards:
@@ -148,7 +188,7 @@ function RunJobRow({job, onChanged}) {
   }, [jobId, onChanged]);
 
   return (
-    <div className={`run-job-row${awaitingApproval || awaitingProceed ? ' run-job-gated' : ''}`}>
+    <div className={`run-job-row${awaitingApproval || awaitingProceed || parked ? ' run-job-gated' : ''}`}>
       <div className="run-job-main">
         <div className="run-job-title">
           <strong>{field(job, 'name', 'Name')}</strong>
@@ -174,8 +214,17 @@ function RunJobRow({job, onChanged}) {
         {jobStatus === 1 && (field(job, 'depends_on', 'DependsOn') || []).length > 0 && (
           <div className="run-job-note-block">Waiting for its dependencies to finish — it starts automatically once they do.</div>
         )}
-        {awaitingApproval && field(job, 'approval_message', 'ApprovalMessage') && (
+        {(awaitingApproval || parked) && field(job, 'approval_message', 'ApprovalMessage') && (
           <div className="run-job-message">{field(job, 'approval_message', 'ApprovalMessage')}</div>
+        )}
+        {/* The gate's AGE (F-13.1): staleness visible without the timeout
+            clock punishing it — the clock freezes while a job is parked. */}
+        {(awaitingApproval || parked) && gateAge && (
+          <div className="run-job-note-block">
+            {parked
+              ? `Parked at the gate ${gateAge} ago — the worker detached; approving spawns a resume worker.`
+              : `Waiting at the gate for ${gateAge}.`}
+          </div>
         )}
         {actionError && <Banner variant="critical" title={actionError} onDismiss={() => setActionError('')}/>}
         {showReason && (
@@ -189,7 +238,7 @@ function RunJobRow({job, onChanged}) {
         )}
       </div>
       <div className="run-job-actions">
-        {awaitingApproval && (
+        {(awaitingApproval || parked) && (
           <>
             {!showReason && (
               <Button size="small" variant="outline" onClick={() => setShowReason(true)}>Add reason…</Button>

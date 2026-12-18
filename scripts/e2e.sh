@@ -216,5 +216,6 @@ run_test 26-supervision-channel.sh
 run_test 27-failure-concurrency.sh
 run_test 28-duplicate-agent-names.sh
 run_test 29-ha-name-leases.sh
+run_test 30-parked-gates.sh
 
 log ">> e2e PASSED"

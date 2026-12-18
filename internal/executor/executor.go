@@ -49,6 +49,18 @@ var ErrTimeout = errors.New("executor: timed out")
 // the job's context cancellation instead (see the agent's user-cancel path).
 var ErrCancelled = errors.New("executor: cancelled")
 
+// ErrParked is returned by Execute when a step handler VOLUNTARILY DETACHES
+// at an approval gate (F-13.1): the job's worker evaporation is a PLANNED
+// exit, not a failure — the execution is checkpointed as PARKED (the gate
+// step + the recorded step results + the banked elapsed-active time) and the
+// job awaits a human decision. Callers use errors.Is(err, ErrParked) to take
+// the park path (bank the checkpoint through the API, exit with the reserved
+// code) instead of reporting a terminal status. A step handler signals it by
+// wrapping this sentinel; the executor propagates it UNMODIFIED (it is not a
+// step failure: the step's status is not recorded as failed, and the job's
+// outcome is decided by the park, not by the step).
+var ErrParked = errors.New("executor: parked at approval gate")
+
 // StepOutputDirEnv is the environment variable the executor sets on every
 // step: it names the per-step directory the step writes its output files into.
 // After the step runs the executor reads every file in that directory and
@@ -92,8 +104,20 @@ func Execute(ctx context.Context, spec *dbpb.JobSpec, logger *slog.Logger) error
 	// A job-level timeout derives a context that bounds the whole job (all
 	// steps combined). A zero timeout means no job-level limit; the parent
 	// ctx still bounds the job.
+	//
+	// RESUME (F-13.1): when the execution is resuming from a park, the
+	// timeout clock EXCLUDES the banked park time — the effective window is
+	// the declared timeout LESS the accrued active time at park (floored at a
+	// millisecond so a fully-spent budget still permits the continuation's
+	// bookkeeping rather than insta-timing-out).
 	jobCtx := ctx
 	if timeout := spec.GetTimeout().AsDuration(); timeout > 0 {
+		if rd := ReplayFromContext(ctx); rd != nil && rd.BankedElapsed > 0 {
+			timeout -= rd.BankedElapsed
+			if timeout < time.Millisecond {
+				timeout = time.Millisecond
+			}
+		}
 		var cancel context.CancelFunc
 		jobCtx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
@@ -122,8 +146,40 @@ func Execute(ctx context.Context, spec *dbpb.JobSpec, logger *slog.Logger) error
 	// step's name, so a step's condition can reference a prior step by name
 	// (F-06). A step with no name is keyed by its position ("step-<i>").
 	priorSteps := make(map[string]StepConditionInfo, len(spec.GetSteps()))
+	// RESUME (F-13.1): a parked execution replays from the gate step. The
+	// steps BEFORE the gate are located by INDEX (the spec's positions are
+	// the step names' — an unnamed step is keyed "step-<i>"), their recorded
+	// outcomes seed priorSteps (conditions interpolate identically to a
+	// continuous run) and the step-status reporter (the final report carries
+	// the whole attempt's outcomes), and the loop skips them. The gate step
+	// itself RUNS: its handler observes the durable decision and proceeds.
+	replay := ReplayFromContext(ctx)
+	gateIndex := -1
+	if replay != nil {
+		for i, step := range spec.GetSteps() {
+			if stepNameOf(step, i) == replay.GateStep {
+				gateIndex = i
+				break
+			}
+		}
+		if gateIndex < 0 {
+			return fmt.Errorf("executor: resume directive names unknown gate step %q", replay.GateStep)
+		}
+		for _, sr := range replay.PriorResults {
+			priorSteps[sr.Name] = StepConditionInfo{Name: sr.Name, Status: string(sr.Status), Outputs: sr.Outputs}
+			reportStepStatus(ctx, sr.Name, sr.Status, sr.Error, sr.Outputs)
+		}
+		logger.Info("executor: resuming parked execution", "gate_step", replay.GateStep, "banked_elapsed", replay.BankedElapsed)
+	}
 	for i, step := range spec.GetSteps() {
 		stepName := stepNameOf(step, i)
+		// RESUME (F-13.1): a step positioned BEFORE the gate already ran (its
+		// outcome is recorded and immutable) — skip it; the gate step and
+		// everything after it run normally.
+		if replay != nil && i < gateIndex {
+			logger.Info("executor: step skipped (ran before the park)", "step", stepName)
+			continue
+		}
 		// A step's condition (F-06) is evaluated before the step runs: when it
 		// renders to false the step is skipped (it does not run and does not
 		// fail the job); when it fails to parse or render, that is a spec
@@ -204,6 +260,16 @@ func Execute(ctx context.Context, spec *dbpb.JobSpec, logger *slog.Logger) error
 		observeStep(ctx, step, stepName)
 		stepStart := time.Now()
 		stepErr := runStep(stepCtx, stepName, stepToRun, logger)
+		// A VOLUNTARY DETACH at an approval gate (F-13.1) is not a step
+		// FAILURE: the handler parked the job (the execution is checkpointed
+		// and the worker exits with the reserved code). Propagate the sentinel
+		// UNMODIFIED — no step status is recorded (the gate step is neither
+		// succeeded nor failed; the park record carries the checkpoint), and
+		// the job's outcome is decided by the park, not by the step.
+		if errors.Is(stepErr, ErrParked) {
+			logger.Info("executor: step parked at approval gate; detaching", "step", stepName)
+			return stepErr
+		}
 		stepStatus := StepStatusSucceeded
 		if stepErr != nil {
 			stepStatus = StepStatusFailed
@@ -525,6 +591,92 @@ func ContextWithApproval(ctx context.Context, gate Approval) context.Context {
 func ApprovalFromContext(ctx context.Context) Approval {
 	gate, _ := ctx.Value(approvalKey{}).(Approval)
 	return gate
+}
+
+// ParkSupport lets a step handler CHECKPOINT the execution before it
+// VOLUNTARILY DETACHES at an approval gate (F-13.1): the handler reports the
+// gate step + the step results recorded so far, the target banks them through
+// the API (the execution flips to PARKED), and the handler returns ErrParked
+// so the executor propagates the detach without recording a step failure. The
+// execution target implements it by calling the API's ParkJobExecution RPC,
+// presenting the job's own token. A step handler that gates on approval
+// obtains it from the context (via ParkSupportFromContext); nil means the
+// target does not support parking (the handler then waits indefinitely, the
+// F-13 behaviour).
+//
+// Implementations must be safe for concurrent use and must return promptly
+// when the step's context is done.
+type ParkSupport interface {
+	// Park checkpoints the execution at gateStep with the recorded step
+	// results (the snapshot taken at park time), reporting the job as parked
+	// (the API + Database service flip the execution and the job to PARKED).
+	// It returns whether the park WON the race (false when a decision or a
+	// terminal report landed first — the caller then obeys the decision
+	// instead of detaching).
+	Park(ctx context.Context, gateStep string, stepResults []StepResult) (parked bool, err error)
+}
+
+// ReplayDirective instructs Execute to RESUME a parked execution (F-13.1):
+// the steps BEFORE GateStep are NOT re-run — their recorded outcomes (the
+// park checkpoint's snapshot) seed the condition context and the step-status
+// reporter, so a step's condition and the gate's message interpolate
+// identically to a continuous run — and the job-level timeout EXCLUDES the
+// banked park time (the clock froze while parked). The gate step itself runs
+// normally: its handler observes the durable decision (CheckApproval answers
+// immediately) and proceeds. Set in the context via ContextWithReplay; the
+// target derives it from the job's resume directive (GetJob).
+type ReplayDirective struct {
+	// GateStep is the name of the approval step the execution parked at.
+	// Steps positioned BEFORE it (by index) are skipped; the gate step and
+	// everything after it run.
+	GateStep string
+	// PriorResults are the step results recorded up to the park (the prior
+	// steps' outcomes and outputs — immutable). Seeded into the condition
+	// context and the step-status reporter.
+	PriorResults []StepResult
+	// BankedElapsed is the job's accrued ACTIVE time at park (the timeout
+	// clock froze while parked): the job-level timeout's effective window is
+	// reduced by this amount on resume.
+	BankedElapsed time.Duration
+}
+
+type replayKey struct{}
+
+// ContextWithReplay returns a context that carries rd, so Execute resumes a
+// parked execution instead of running the spec from the top. A nil rd
+// returns ctx unchanged.
+func ContextWithReplay(ctx context.Context, rd *ReplayDirective) context.Context {
+	if rd == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, replayKey{}, rd)
+}
+
+// ReplayFromContext returns the *ReplayDirective carried by ctx, or nil when
+// none is set (an ordinary run).
+func ReplayFromContext(ctx context.Context) *ReplayDirective {
+	rd, _ := ctx.Value(replayKey{}).(*ReplayDirective)
+	return rd
+}
+
+type parkSupportKey struct{}
+
+// ContextWithParkSupport returns a context that carries ps, so step handlers
+// can checkpoint the execution before detaching at an approval gate. A nil ps
+// returns ctx unchanged.
+func ContextWithParkSupport(ctx context.Context, ps ParkSupport) context.Context {
+	if ps == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, parkSupportKey{}, ps)
+}
+
+// ParkSupportFromContext returns the ParkSupport carried by ctx, or nil when
+// none is set. Step handlers call this to checkpoint before a voluntary
+// detach.
+func ParkSupportFromContext(ctx context.Context) ParkSupport {
+	ps, _ := ctx.Value(parkSupportKey{}).(ParkSupport)
+	return ps
 }
 
 // Notifier lets a step handler send a notification through the API (F-18):
@@ -1386,6 +1538,15 @@ func StepStatusReporterFromContext(ctx context.Context) StepStatusReporter {
 	return reporter
 }
 
+// StepResultCollectorFromContext returns the *StepResultCollector the
+// context's StepStatusReporter is (when it is one), or nil otherwise. A step
+// handler uses it to snapshot the step results recorded SO FAR (F-13.1: the
+// park checkpoint's evidence — the prior steps' outcomes and outputs).
+func StepResultCollectorFromContext(ctx context.Context) *StepResultCollector {
+	collector, _ := ctx.Value(stepStatusReporterKey{}).(*StepResultCollector)
+	return collector
+}
+
 // reportStepStatus reports a step's terminal status to the context's
 // StepStatusReporter, when one is set.
 func reportStepStatus(ctx context.Context, stepName string, status StepStatus, errMsg string, outputs map[string]string) {
@@ -1517,6 +1678,24 @@ func stepStatusToProto(status StepStatus) dbpb.StepStatus {
 		return dbpb.StepStatus_STEP_STATUS_TIMED_OUT
 	default:
 		return dbpb.StepStatus_STEP_STATUS_UNSPECIFIED
+	}
+}
+
+// StepStatusFromProto converts a proto StepStatus enum to its StepStatus
+// (the inverse of the collector's ToProto). Unrecognized values map to
+// Failed (a conservative default: an unreadable outcome is not a success).
+func StepStatusFromProto(status dbpb.StepStatus) StepStatus {
+	switch status {
+	case dbpb.StepStatus_STEP_STATUS_SUCCEEDED:
+		return StepStatusSucceeded
+	case dbpb.StepStatus_STEP_STATUS_FAILED:
+		return StepStatusFailed
+	case dbpb.StepStatus_STEP_STATUS_SKIPPED:
+		return StepStatusSkipped
+	case dbpb.StepStatus_STEP_STATUS_TIMED_OUT:
+		return StepStatusTimedOut
+	default:
+		return StepStatusFailed
 	}
 }
 

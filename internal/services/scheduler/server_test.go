@@ -81,10 +81,37 @@ func TestCancelJobNoopWhenTerminal(t *testing.T) {
 type fakeDispatchDB struct {
 	dbpb.DatabaseClient         // nil
 	assignments         []int64 // job ids an "assignment" event was published for
+	// synthesized scripts SynthesizeLeadingEdgeGate per job id (F-13.1): a
+	// job mapped to true is synthesized (held at its leading-edge gate, NOT
+	// dispatched); unmapped jobs are not synthesized.
+	synthesized map[int64]bool
 }
 
 func (f *fakeDispatchDB) PublishAssignment(ctx context.Context, in *dbpb.PublishAssignmentRequest, opts ...grpc.CallOption) (*dbpb.PublishEventResponse, error) {
 	f.assignments = append(f.assignments, in.GetJobId())
+	return &dbpb.PublishEventResponse{}, nil
+}
+
+// SynthesizeLeadingEdgeGate scripts the F-13.1 leading-edge synthesis: the
+// job is synthesized when the script says so (the dispatch path then holds it
+// at the gate instead of assigning it).
+func (f *fakeDispatchDB) SynthesizeLeadingEdgeGate(ctx context.Context, in *dbpb.SynthesizeLeadingEdgeGateRequest, opts ...grpc.CallOption) (*dbpb.SynthesizeLeadingEdgeGateResponse, error) {
+	return &dbpb.SynthesizeLeadingEdgeGateResponse{Synthesized: f.synthesized[in.GetJobId()]}, nil
+}
+
+// GetJob serves the job the synthesis path re-fetches to append its
+// job_status event (F-23). The synthesized job is returned as awaiting
+// approval; any other job is returned pending (the tests' fixtures).
+func (f *fakeDispatchDB) GetJob(ctx context.Context, in *dbpb.GetJobRequest, opts ...grpc.CallOption) (*dbpb.Job, error) {
+	if f.synthesized[in.GetId()] {
+		return &dbpb.Job{Id: in.GetId(), Status: dbpb.JobStatus_JOB_STATUS_AWAITING_APPROVAL}, nil
+	}
+	return &dbpb.Job{Id: in.GetId(), Status: dbpb.JobStatus_JOB_STATUS_PENDING}, nil
+}
+
+// PublishJobStatus records the job_status events the synthesis path appends
+// to the shared event log (F-23).
+func (f *fakeDispatchDB) PublishJobStatus(ctx context.Context, in *dbpb.PublishJobStatusRequest, opts ...grpc.CallOption) (*dbpb.PublishEventResponse, error) {
 	return &dbpb.PublishEventResponse{}, nil
 }
 
@@ -112,6 +139,92 @@ func TestDispatchRunInstanceHoldsNeeds(t *testing.T) {
 
 	if got := db.assignments; len(got) != 1 || got[0] != 2 {
 		t.Errorf("assignments = %v, want [2] (only the dependency-free group job)", got)
+	}
+}
+
+// TestDispatchRunInstanceHoldsLeadingEdgeGate verifies the F-13.1
+// leading-edge synthesis on the dispatch path: a pending job whose leading
+// edge is an approval gate is synthesized (held at the gate, NO assignment
+// published — no worker is ever spawned for it until the gate is decided),
+// while a job that is not synthesized dispatches ordinarily.
+func TestDispatchRunInstanceHoldsLeadingEdgeGate(t *testing.T) {
+	db := &fakeDispatchDB{synthesized: map[int64]bool{4: true}}
+	s := &Server{db: db, logger: testLogger()}
+	ctx := context.Background()
+
+	// A leading-edge gated job: synthesized -> held (no assignment).
+	s.dispatchRunInstance(ctx, &dbpb.Job{Id: 4, RunId: 10, TargetGroup: "linux", Status: dbpb.JobStatus_JOB_STATUS_PENDING})
+	// An ungated job: dispatches ordinarily.
+	s.dispatchRunInstance(ctx, &dbpb.Job{Id: 5, RunId: 10, TargetGroup: "linux", Status: dbpb.JobStatus_JOB_STATUS_PENDING})
+
+	if got := db.assignments; len(got) != 1 || got[0] != 5 {
+		t.Errorf("assignments = %v, want [5] (the gated job 4 is held, not dispatched)", got)
+	}
+}
+
+// fakeWakeDB is a stub Database client for the F-13.1 wake-up: it scripts
+// ResolveApproval's disposition and serves the job's POST-resolution state
+// (parked vs running), recording the assignment events the scheduler appends.
+type fakeWakeDB struct {
+	dbpb.DatabaseClient // nil
+	resolved            bool
+	postResolution      *dbpb.Job
+	assignments         []int64
+	resolveRequests     []*dbpb.ResolveApprovalRequest
+}
+
+func (f *fakeWakeDB) GetJob(ctx context.Context, in *dbpb.GetJobRequest, opts ...grpc.CallOption) (*dbpb.Job, error) {
+	return f.postResolution, nil
+}
+
+func (f *fakeWakeDB) ResolveApproval(ctx context.Context, in *dbpb.ResolveApprovalRequest, opts ...grpc.CallOption) (*dbpb.ResolveApprovalResponse, error) {
+	f.resolveRequests = append(f.resolveRequests, in)
+	return &dbpb.ResolveApprovalResponse{Resolved: f.resolved}, nil
+}
+
+func (f *fakeWakeDB) PublishAssignment(ctx context.Context, in *dbpb.PublishAssignmentRequest, opts ...grpc.CallOption) (*dbpb.PublishEventResponse, error) {
+	f.assignments = append(f.assignments, in.GetJobId())
+	return &dbpb.PublishEventResponse{}, nil
+}
+
+func (f *fakeWakeDB) PublishJobStatus(ctx context.Context, in *dbpb.PublishJobStatusRequest, opts ...grpc.CallOption) (*dbpb.PublishEventResponse, error) {
+	return &dbpb.PublishEventResponse{}, nil
+}
+
+// TestResolveApprovalWakesParkedJob verifies the F-13.1 wake-up: an APPROVAL
+// of a PARKED job (the worker evaporated at the gate) nudges the agents
+// serving it (an assignment event — each claims its execution via the resume
+// flavor and spawns the resume worker). A REJECTION publishes no nudge (the
+// database finalized the parked execution itself).
+func TestResolveApprovalWakesParkedJob(t *testing.T) {
+	// Approved + still parked post-resolution → the nudge fires.
+	db := &fakeWakeDB{
+		resolved:   true,
+		postResolution: &dbpb.Job{Id: 42, Status: dbpb.JobStatus_JOB_STATUS_PARKED, TargetGroup: "linux"},
+	}
+	s := &Server{db: db, logger: testLogger()}
+	if _, err := s.ResolveApproval(context.Background(), &schedpb.ResolveApprovalRequest{
+		Id: 42, Decision: "approved", Actor: "alice",
+	}); err != nil {
+		t.Fatalf("ResolveApproval: %v", err)
+	}
+	if len(db.assignments) != 1 || db.assignments[0] != 42 {
+		t.Errorf("assignments = %v, want [42] (the parked job is nudged awake)", db.assignments)
+	}
+
+	// Rejected → no nudge (the rejection finalizes the parked execution).
+	db2 := &fakeWakeDB{
+		resolved:       true,
+		postResolution: &dbpb.Job{Id: 43, Status: dbpb.JobStatus_JOB_STATUS_FAILED, TargetGroup: "linux"},
+	}
+	s2 := &Server{db: db2, logger: testLogger()}
+	if _, err := s2.ResolveApproval(context.Background(), &schedpb.ResolveApprovalRequest{
+		Id: 43, Decision: "rejected", Actor: "bob",
+	}); err != nil {
+		t.Fatalf("ResolveApproval: %v", err)
+	}
+	if len(db2.assignments) != 0 {
+		t.Errorf("assignments = %v, want none (a rejection needs no wake-up)", db2.assignments)
 	}
 }
 

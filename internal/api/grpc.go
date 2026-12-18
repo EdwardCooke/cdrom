@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -799,7 +800,50 @@ func (s *GRPCServer) GetJob(ctx context.Context, req *apipb.GetJobRequest) (*api
 	}
 	apiJob := toAPIJob(job)
 	s.hydrateJobPayload(ctx, apiJob, job)
+	// ATTACH THE RESUME DIRECTIVE (F-13.1): when the job's execution is PARKED
+	// at an approval gate and the gate has been APPROVED, the checkpoint
+	// (gate step + recorded step results + banked elapsed time) rides the
+	// payload so the resume worker replays from the gate with the prior
+	// steps' outcomes interpolated. A REJECTED gate's parked execution is
+	// finalized (failed) by the decision itself, so it never carries a
+	// directive; an UNDECIDED parked execution carries none either (the
+	// worker would have nothing to resume INTO).
+	s.attachResumeDirective(ctx, apiJob, job)
 	return apiJob, nil
+}
+
+// attachResumeDirective sets apiJob.ResumeDirective when the job's CURRENT
+// attempt has an execution that PARKED at an approved gate (F-13.1): the
+// checkpoint is the resume worker's replay fuel. Eligibility is keyed on the
+// EXECUTION's checkpoint, NOT the job's transient status: the resume start
+// flips the execution back to RUNNING BEFORE the resume worker claims its
+// payload, so a status-keyed check would miss the directive exactly when it
+// matters (and the worker would re-run the whole spec). The decision must be
+// approved (a rejection/cancellation finalizes the execution — no directive);
+// the execution must be live (PARKED between the decision and the wake, or
+// RUNNING mid-resume). Best-effort: a listing failure leaves the directive
+// unset (the worker then runs the spec from the top — degraded, but the job's
+// decision state is authoritative elsewhere).
+func (s *GRPCServer) attachResumeDirective(ctx context.Context, apiJob *apipb.Job, job *dbpb.Job) {
+	if job.GetApprovalDecision() != "approved" {
+		return
+	}
+	execs, err := s.db.ListJobExecutions(ctx, &dbpb.ListJobExecutionsRequest{JobId: job.GetId()})
+	if err != nil {
+		s.logger.Warn("api: resume directive: list executions", "job", job.GetId(), "err", err)
+		return
+	}
+	for _, ex := range execs.GetExecutions() {
+		switch ex.GetStatus() {
+		case dbpb.JobStatus_JOB_STATUS_PARKED, dbpb.JobStatus_JOB_STATUS_RUNNING:
+		default:
+			continue // terminal (or never live): no replay owed
+		}
+		if cp := ex.GetParkCheckpoint(); cp != nil {
+			apiJob.ResumeDirective = cp
+			return
+		}
+	}
 }
 
 // hydrateJobPayload fills apiJob (built from the job-row dbpb.Job) with the
@@ -867,13 +911,15 @@ func (s *GRPCServer) StartJobExecution(ctx context.Context, req *apipb.StartJobE
 	resp, err := s.db.StartJobExecution(ctx, &dbpb.StartJobExecutionRequest{
 		JobId:     req.GetJobId(),
 		AgentName: req.GetAgentName(),
+		Resume:    req.GetResume(),
 	})
 	if err != nil {
 		return nil, err
 	}
 	if !resp.GetStarted() {
-		// The job was no longer pending (it reached a terminal state, or it is
-		// not targeted at an agent group); the caller skips it.
+		// The job was not started (no longer pending, not targeted at an agent
+		// group, the coordinate was already claimed, or — for a RESUME (F-13.1)
+		// — the execution was not parked anymore); the caller skips it.
 		return &apipb.StartJobExecutionResponse{Started: false}, nil
 	}
 	// SLIM HANDOFF (F-30.4): mint the job token for the NEW execution and
@@ -1989,6 +2035,82 @@ func (s *GRPCServer) ReportChildDeath(ctx context.Context, req *apipb.ReportChil
 		s.publishJobStatus(ctx, req.GetJobId(), dbpb.JobStatus_JOB_STATUS_FAILED, job.GetAttempt(), job.GetMaxAttempts())
 	}
 	return &apipb.ReportChildDeathResponse{Failed: resp.GetFailed()}, nil
+}
+
+// ParkJobExecution checkpoints the calling worker's execution at an approval
+// gate (F-13.1): the grace window elapsed without a decision and the worker
+// is about to VOLUNTARILY DETACH. The API validates the job token, derives
+// the owning agent from the token's agent_name claim (the worker holds no
+// agent credential — attribution is baked into the token at mint), and
+// forwards the checkpoint to the Database service's ParkExecution. A park
+// that loses the race (a decision or a terminal report landed first) is a
+// no-op server-side (F-05 immunity) — the worker exits with the reserved
+// detach code either way; the orchestration owns the job from there.
+func (s *GRPCServer) ParkJobExecution(ctx context.Context, req *apipb.ParkJobExecutionRequest) (*apipb.ParkJobExecutionResponse, error) {
+	if req.GetJobId() == 0 {
+		return nil, status.Error(codes.InvalidArgument, "job_id is required")
+	}
+	if req.GetGateStep() == "" {
+		return nil, status.Error(codes.InvalidArgument, "gate_step is required")
+	}
+	if err := s.checkJobToken(ctx, req.GetJobId(), false); err != nil {
+		return nil, err
+	}
+	if s.db == nil {
+		return nil, status.Error(codes.Unavailable, "database service is not configured")
+	}
+	// Derive the agent from the token's claim (unsigned decode suffices: the
+	// signature was JUST verified by checkJobToken; this echoes the claim the
+	// API itself stamped at mint).
+	agentName := jobTokenAgentName(ctx)
+	if agentName == "" {
+		return nil, status.Error(codes.FailedPrecondition, "job token carries no agent_name claim; cannot attribute the park")
+	}
+	resp, err := s.db.ParkExecution(ctx, &dbpb.ParkExecutionRequest{
+		JobId:       req.GetJobId(),
+		AgentName:   agentName,
+		GateStep:    req.GetGateStep(),
+		StepResults: req.GetStepResults(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	if resp.GetParked() {
+		s.logger.Info("api: job execution parked at approval gate", "job", req.GetJobId(), "agent", agentName, "gate_step", req.GetGateStep())
+		s.publish(Event{Type: EventJobStatus, JobID: req.GetJobId(), Status: "parked"})
+		job, err := s.db.GetJob(ctx, &dbpb.GetJobRequest{Id: req.GetJobId()})
+		if err == nil {
+			s.publishJobStatus(ctx, req.GetJobId(), job.GetStatus(), job.GetAttempt(), job.GetMaxAttempts())
+		}
+	}
+	return &apipb.ParkJobExecutionResponse{Parked: resp.GetParked()}, nil
+}
+
+// jobTokenAgentName extracts the agent_name claim from the incoming request's
+// job token (the bearer the worker presents). Unsigned decode: the claim is
+// attribution metadata the API itself stamped at mint, and the token's
+// signature was verified upstream (checkJobToken) before this is called. ""
+// when no bearer is present or the claim is absent.
+func jobTokenAgentName(ctx context.Context) string {
+	token := bearerToken(ctx)
+	if token == "" {
+		return ""
+	}
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return ""
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return ""
+	}
+	var claims struct {
+		AgentName string `json:"agent_name"`
+	}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return ""
+	}
+	return claims.AgentName
 }
 
 // VerifyJobToken (F-30.4 slice 3, item B3): the API's ATTESTATION of a job

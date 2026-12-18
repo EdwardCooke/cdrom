@@ -177,6 +177,11 @@ message Job {
   // environment's approval policy rather than an explicit step. Mirrors
   // cdrom.db.v1.Job.approval_step.
   string approval_step = 29;
+  // approval_requested_at is when the job ENTERED its current approval gate
+  // (F-13/F-13.1): the UI computes the gate's AGE from it (a reviewer sees
+  // staleness without the timeout clock punishing it — the clock freezes
+  // while a job is parked). Mirrors cdrom.db.v1.Job.approval_requested_at.
+  google.protobuf.Timestamp approval_requested_at = 30;
 }
 
 message SubmitJobRequest {

@@ -220,6 +220,10 @@ type Config struct {
 	// CDROM_AGENT_ROOT env var. Only the agent and worker binaries use it.
 	AgentRoot string
 
+	// Approval configures the approval-gate behaviour shared by the execution
+	// targets (F-13.1).
+	Approval ApprovalConfig
+
 	// TLS configures mutual TLS for gRPC communication between services.
 	// When CAFile is set, all gRPC connections use mTLS; otherwise they
 	// fall back to plaintext.
@@ -1105,6 +1109,35 @@ func (t TLSConfig) Enabled() bool {
 	return t.CAFile != ""
 }
 
+// ApprovalConfig holds the approval-gate behaviour shared by the execution
+// targets (F-13.1).
+type ApprovalConfig struct {
+	// ParkAfter is the GRACE WINDOW an approval gate tolerates before the
+	// waiting worker VOLUNTARILY DETACHES (F-13.1): the worker reports
+	// awaiting_approval, polls the decision for up to ParkAfter, and — with
+	// no decision — checkpoints the execution (ParkExecution) and exits with
+	// the reserved detach code. Fast decisions inside the window proceed
+	// seamlessly (no respawn); longer waits evaporate the worker. Zero or
+	// negative falls back to DefaultParkAfter (30 s). A step's own
+	// `park_after` PARAMETER overrides this per gate. Set via the config
+	// file's approval.park_after or the CDROM_APPROVAL_PARK_AFTER env var.
+	ParkAfter time.Duration
+}
+
+// DefaultParkAfter is the fallback grace window when no configuration (nor a
+// step parameter) sets one: thirty seconds absorbs scripted/fast approvals
+// without paying the respawn cost, while keeping residency bounded.
+const DefaultParkAfter = 30 * time.Second
+
+// EffectiveParkAfter returns the configured grace window, falling back to
+// DefaultParkAfter when unset or non-positive.
+func (a ApprovalConfig) EffectiveParkAfter() time.Duration {
+	if a.ParkAfter > 0 {
+		return a.ParkAfter
+	}
+	return DefaultParkAfter
+}
+
 // ParseFlags parses the command-line flags shared by all cdrom binaries.
 // It returns the path of the YAML config file given with --config-file
 // (empty when the flag was not provided).
@@ -1303,6 +1336,8 @@ type fileConfig struct {
 	// SupervisionBind (F-30.4 slice 2): the supervision channel's listen
 	// address; empty = the loopback default.
 	SupervisionBind *string `yaml:"supervision_bind"`
+	// Approval configures the approval-gate behaviour (F-13.1).
+	Approval *approvalFileSection `yaml:"approval"`
 	// AgentRoot is the base directory for a target's staged working area
 	// (F-21.6); empty means the OS temp dir. Env: CDROM_AGENT_ROOT.
 	AgentRoot *string `yaml:"agent_root"`
@@ -1513,6 +1548,11 @@ func applyFile(cfg *Config, path string) error {
 	}
 	if f.AgentRoot != nil {
 		cfg.AgentRoot = *f.AgentRoot
+	}
+	if f.Approval != nil && f.Approval.ParkAfter != nil {
+		if d, err := time.ParseDuration(*f.Approval.ParkAfter); err == nil {
+			cfg.Approval.ParkAfter = d
+		}
 	}
 	if f.DB != nil {
 		if f.DB.Backend != nil {
@@ -1866,6 +1906,11 @@ func applyEnv(cfg *Config) {
 	cfg.WorkerRoot = envOr("CDROM_WORKER_ROOT", cfg.WorkerRoot)
 	cfg.WorkerName = envOr("CDROM_WORKER_NAME", cfg.WorkerName)
 	cfg.AgentRoot = envOr("CDROM_AGENT_ROOT", cfg.AgentRoot)
+	if v := os.Getenv("CDROM_APPROVAL_PARK_AFTER"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			cfg.Approval.ParkAfter = d
+		}
+	}
 	cfg.DB.Backend = database.Backend(envOr("CDROM_DB_BACKEND", string(cfg.DB.Backend)))
 	cfg.DB.SQLitePath = envOr("CDROM_DB_SQLITE_PATH", cfg.DB.SQLitePath)
 	cfg.DB.PostgresDSN = envOr("CDROM_DB_POSTGRES_DSN", cfg.DB.PostgresDSN)
@@ -2090,6 +2135,14 @@ func parseRoleMappings(s string) map[string]string {
 		out[strings.TrimSpace(key)] = strings.TrimSpace(value)
 	}
 	return out
+}
+
+// approvalFileSection is the nullable approval section of the config file
+// (F-13.1).
+type approvalFileSection struct {
+	// ParkAfter is the approval gate's grace window before the waiting worker
+	// voluntarily detaches (F-13.1); a Go duration string (e.g. "30s").
+	ParkAfter *string `yaml:"park_after"`
 }
 
 // scimFileSection is the nullable idp.scim section of the config file

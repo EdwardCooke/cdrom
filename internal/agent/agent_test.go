@@ -437,6 +437,58 @@ func TestAgentReportsChildDeathOnAbruptExit(t *testing.T) {
 	<-done
 }
 
+// TestAgentDetachSkipReconciliation verifies the F-13.1 reserved detach code:
+// a worker that exits CLEANLY with code 5 (it checkpointed the execution at
+// an approval gate and detached voluntarily) is recognised as a PARK — the
+// agent skips the zombie reconciliation (no ReportChildDeath probe; a parked
+// execution has no live child BY DESIGN).
+func TestAgentDetachSkipReconciliation(t *testing.T) {
+	api := &fakeSupervisorAPI{seenCoords: map[coordKey]bool{}}
+	w := newSupervisedAgent([]string{"-c", "exit 5"}, api)
+	t.Cleanup(func() { close(api.watchCh) })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() { _ = w.Run(ctx); close(done) }()
+
+	api.watchCh <- &apipb.WatchMessage{Message: &apipb.WatchMessage_Assignment{
+		Assignment: &apipb.JobAssignment{Job: &apipb.Job{Id: 88}, AgentName: "w1"},
+	}}
+	// The child exits INSTANTLY (exit 5), so sampling childCount() races the
+	// spawn. Wait for the child to be BOOKED instead: the observation
+	// goroutine frees the ledger coordinate when it discharges its duty.
+	waitFor(t, func() bool {
+		w.childrenMu.Lock()
+		defer w.childrenMu.Unlock()
+		return len(w.liveChildren) == 0
+	}, "child reaped", 5*time.Second)
+	// Give the observation goroutine a beat to finish booking the exit.
+	time.Sleep(200 * time.Millisecond)
+
+	api.mu.Lock()
+	deaths := append([]int64(nil), api.reportDeaths...)
+	api.mu.Unlock()
+	for _, jd := range deaths {
+		if jd == 88 {
+			t.Errorf("ReportChildDeath probed for job 88 despite the reserved detach code (deaths=%+v)", deaths)
+		}
+	}
+	cancel()
+	<-done
+}
+
+// TestClassifyExitParked pins the metric classification of the reserved
+// detach code (F-13.1): exit 5 rolls up as "parked", not "failed".
+func TestClassifyExitParked(t *testing.T) {
+	if got := classifyExit(exitCodeParked); got != "parked" {
+		t.Errorf("classifyExit(%d) = %q, want parked", exitCodeParked, got)
+	}
+	if got := classifyExit(2); got != "failed" {
+		t.Errorf("classifyExit(2) = %q, want failed (panic collapses)", got)
+	}
+}
+
 // TestAgentAdoptsOrphanedExecutions verifies the ADOPTION SWEEP (item B2):
 // at boot, the agent discovers its lineage's still-running executions and
 // reserves their coordinates — a redelivery of the SAME job is then DROPPED

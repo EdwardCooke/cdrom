@@ -19,6 +19,11 @@
 // the payload (claimed from the API with the job token — never through env,
 // argv, or any side channel). The mandate rides the ENVIRONMENT ONLY: argv is
 // world-readable (process listings, /proc/*/cmdline); env is not.
+//
+// Reserved exit codes (F-30.4 / F-13.1): 0 succeeded, 1 failed, 3 cancelled,
+// 4 timed_out, 5 PARKED (the worker checkpointed the execution at an approval
+// gate and detached voluntarily — the supervising agent recognises the code
+// and skips the zombie reconciliation).
 package main
 
 import (
@@ -93,6 +98,7 @@ func main() {
 		JobToken:       jobToken,
 		AgentRoot:      cfg.AgentRoot,
 		ParentGrpcAddr: os.Getenv("CDROM_PARENT_GRPC_ADDR"),
+		ParkAfter:      cfg.Approval.EffectiveParkAfter(),
 	}, logger)
 
 	logger.Info("cdrom worker starting", "job", jobID, "name", cfg.WorkerName, "api", cfg.APIAddress)
@@ -105,17 +111,22 @@ func main() {
 	// EXIT CODE ENCODES THE OUTCOME (F-30.4): the supervising agent reads it
 	// to classify the job for its own cdrom_agent_jobs_total metric (the
 	// worker's own metrics export is retired — the agent rolls the outcome
-	// up). 0 succeeded, 1 failed, 3 cancelled, 4 timed_out. Codes 2/-1
-	// (Go panic / signal-killed) collapse to failed on the agent side.
+	// up). 0 succeeded, 1 failed, 3 cancelled, 4 timed_out, 5 PARKED (F-13.1:
+	// the worker checkpointed the execution at an approval gate and detached
+	// voluntarily — the agent recognises the code and skips the zombie
+	// reconciliation). Codes 2/-1 (Go panic / signal-killed) collapse to
+	// failed on the agent side.
 	switch status {
 	case dbpb.JobStatus_JOB_STATUS_SUCCEEDED:
 		os.Exit(0)
 	case dbpb.JobStatus_JOB_STATUS_FAILED:
 		os.Exit(1)
-	case dbpb.JobStatus_JOB_STATUS_TIMED_OUT:
-		os.Exit(4)
 	case dbpb.JobStatus_JOB_STATUS_CANCELLED:
 		os.Exit(3)
+	case dbpb.JobStatus_JOB_STATUS_TIMED_OUT:
+		os.Exit(4)
+	case dbpb.JobStatus_JOB_STATUS_PARKED:
+		os.Exit(5)
 	default:
 		os.Exit(1)
 	}

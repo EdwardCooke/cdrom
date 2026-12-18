@@ -56,6 +56,13 @@ func (f *fakeAdmissionDB) PublishAssignment(ctx context.Context, in *dbpb.Publis
 	return &dbpb.PublishEventResponse{}, nil
 }
 
+// SynthesizeLeadingEdgeGate is a no-op for the admission tests (F-13.1): the
+// loop's leading-edge check consults it, and these tests exercise the
+// admission gate, not the gate synthesis.
+func (f *fakeAdmissionDB) SynthesizeLeadingEdgeGate(ctx context.Context, in *dbpb.SynthesizeLeadingEdgeGateRequest, opts ...grpc.CallOption) (*dbpb.SynthesizeLeadingEdgeGateResponse, error) {
+	return &dbpb.SynthesizeLeadingEdgeGateResponse{}, nil
+}
+
 // TestRunAdmissionDispatchesAdmittedJobs verifies the admission loop (F-16):
 // it reconciles first, then admits every pending, dependency-free job that is
 // not yet admitted — dispatching the ones the database admits (an "assignment"

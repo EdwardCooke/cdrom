@@ -112,6 +112,10 @@ func (s *Server) reapTimedOutJobs(ctx context.Context, db jobReaper, publisher j
 	// that is never proceeded — would otherwise sit in-flight forever, so the
 	// watchdog reaps them too.
 	var jobs []*dbpb.Job
+	// NB: PARKED (F-13.1) is deliberately ABSENT: a parked job's timeout clock
+	// is FROZEN (the elapsed-active time is banked on the execution's
+	// checkpoint), so the watchdog must not reap it — the gate's age is
+	// surfaced to reviewers instead.
 	for _, status := range []dbpb.JobStatus{dbpb.JobStatus_JOB_STATUS_RUNNING, dbpb.JobStatus_JOB_STATUS_AWAITING_APPROVAL, dbpb.JobStatus_JOB_STATUS_AWAITING_PROCEED} {
 		response, err := db.ListJobs(ctx, &dbpb.ListJobsRequest{Status: status})
 		if err != nil {

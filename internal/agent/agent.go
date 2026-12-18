@@ -1268,6 +1268,16 @@ func (w *Agent) observeChild(coord spawnCoordinate, child Child) {
 		// F-05-immune server-side) and fail it via ReportChildDeath iff it
 		// is STILL running: a worker that DID report leaves the row
 		// terminal and the probe is a no-op; a zombie gets finalized now.
+		//
+		// EXCEPTION — the RESERVED DETACH CODE (F-13.1): exit code 5 means
+		// the worker CHECKPOINTED the execution at an approval gate and
+		// detached VOLUNTARILY (the execution is PARKED by design — no live
+		// child, exactly as designed). Probing would be pointless (the park
+		// already moved the row) and confusing; skip the reconciliation.
+		if exitCode == exitCodeParked {
+			w.logger.Info("agent: worker detached at approval gate (parked)", "job", coord.jobID, "attempt", coord.attempt, "child_id", child.ID())
+			return
+		}
 		w.reconcileExitedExecution(coord, exitCode)
 		return
 	}
@@ -1345,11 +1355,18 @@ func (w *Agent) takeChildAccount(coord spawnCoordinate) *childAccount {
 	return w.channel.takeAccount(coord)
 }
 
+// exitCodeParked is the worker's RESERVED DETACH CODE (F-13.1): the worker
+// checkpointed the execution at an approval gate (ParkJobExecution) and
+// exited voluntarily — the execution is PARKED, not failed. The agent
+// recognises the code and skips the zombie reconciliation (a parked
+// execution has no live child BY DESIGN).
+const exitCodeParked = 5
+
 // classifyExit maps a worker's exit code to the job's terminal status name
 // (F-30.4): the worker encodes its outcome in the exit code (0 succeeded,
-// 1 failed, 3 cancelled, 4 timed_out). Anything else (a signaled/killed
-// child, a Go panic — code 2, a crash) is classified failed — slice 3
-// sharpens the abnormal-death case via ReportChildDeath.
+// 1 failed, 3 cancelled, 4 timed_out, 5 parked — F-13.1). Anything else (a
+// signaled/killed child, a Go panic — code 2, a crash) is classified failed
+// — slice 3 sharpens the abnormal-death case via ReportChildDeath.
 func classifyExit(exitCode int) string {
 	switch exitCode {
 	case 0:
@@ -1360,6 +1377,8 @@ func classifyExit(exitCode int) string {
 		return "cancelled"
 	case 4:
 		return "timed_out"
+	case exitCodeParked:
+		return "parked"
 	default:
 		return "failed"
 	}

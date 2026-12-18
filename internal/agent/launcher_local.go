@@ -171,10 +171,24 @@ func (c *localChild) AwaitExited() <-chan struct{} { return c.exited }
 // Observe waits on the child (portable Cmd.Wait), records the outcome, and
 // CLOSES its exited channel. Exactly one caller (the agent's observeChild
 // goroutine).
+//
+// A child that terminates VIA AN EXIT STATUS (even a NONZERO one — a failed
+// job, a cancellation, a TIMED OUT step, or the reserved DETACH code of
+// F-13.1) is a CLEAN termination: the wait error is normalized to nil, so
+// the agent's observation treats it as "the child chose to stop" (the exit
+// CODE carries the outcome — ExitCode reads it from the recorded error).
+// Only a TRUE abnormal death — a signal, a kill, an unclassifiable failure —
+// surfaces as an error (the agent escalates those via ReportChildDeath).
 func (c *localChild) Observe() error {
 	err := c.cmd.Wait()
 	c.waitErr = err
 	close(c.exited)
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		// Controlled exit (any status): clean termination; the code lives in
+		// waitErr for ExitCode/classifyExit.
+		return nil
+	}
 	return err
 }
 

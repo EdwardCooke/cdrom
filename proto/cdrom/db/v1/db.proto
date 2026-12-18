@@ -199,6 +199,22 @@ service Database {
   // F-05 immunity honored: the update is conditioned on status = running, so
   // an execution that already reached a terminal status is left as-is.
   rpc FailOrphanExecution(FailOrphanExecutionRequest) returns (FailOrphanExecutionResponse);
+  // ParkExecution checkpoints an execution that is PARKING at an approval
+  // gate (F-13.1): the worker reported awaiting_approval, the grace window
+  // elapsed without a decision, and the worker is about to voluntarily
+  // detach. The call records the checkpoint (gate step + the step-results
+  // snapshot + the banked elapsed-active-time), flips the execution to
+  // PARKED, and flips the job to PARKED. Conditional on the execution still
+  // being RUNNING (F-05 immunity: a worker that beat the park with a
+  // terminal report is left as-is).
+  rpc ParkExecution(ParkExecutionRequest) returns (ParkExecutionResponse);
+  // ResumeExecution wakes a PARKED execution (F-13.1): the gate was approved
+  // and a resume worker is about to be spawned. It clears the park (the
+  // checkpoint stays on the execution as history), flips the execution back
+  // to RUNNING, and flips the job back to RUNNING. Conditional on the
+  // execution still being PARKED (a late resume for an already-resolved
+  // execution is a no-op).
+  rpc ResumeExecution(ResumeExecutionRequest) returns (ResumeExecutionResponse);
   // ReportStepCompletion records that an agent has completed a step of a job
   // (the cross-agent step barrier). An agent that runs a job with a step
   // barrier reports each step it finishes; the barrier for a step is satisfied
@@ -218,6 +234,16 @@ service Database {
   // is no longer awaiting approval (it was cancelled, or the gate was already
   // resolved) is left untouched, so a late decision is a no-op.
   rpc ResolveApproval(ResolveApprovalRequest) returns (ResolveApprovalResponse);
+  // SynthesizeLeadingEdgeGate synthesizes a LEADING-EDGE approval gate for a
+  // job (F-13.1): when the job's spec leads with an approval step (a
+  // pipeline-authored head gate) or its environment requires approval (F-17,
+  // the job's override deciding), the job is flipped from pending to
+  // awaiting_approval WITHOUT EVER SPawning a worker — the gate is reviewed
+  // against a job that has never executed. Approval flips the job back to
+  // pending (ordinary dispatch takes it from there); rejection fails it.
+  // Conditional on the job still being pending, so a concurrent start or
+  // resolution wins gracefully. Reports whether the gate was synthesized.
+  rpc SynthesizeLeadingEdgeGate(SynthesizeLeadingEdgeGateRequest) returns (SynthesizeLeadingEdgeGateResponse);
 
   // Event log (F-23, high availability). The event log is the shared,
   // append-only coordination bus: the scheduler's background loops and the
@@ -1792,6 +1818,18 @@ enum JobStatus {
   // action. The job leaves this state when it is proceeded (→ running) or
   // cancelled / timed out.
   JOB_STATUS_AWAITING_PROCEED = 9;
+  // JOB_STATUS_PARKED is a non-terminal, in-flight state (F-13.1): the job
+  // is paused at an approval gate MID-JOB and its worker has VOLUNTARILY
+  // DETACHED — the execution is checkpointed (gate step + recorded step
+  // outputs) and NO process is resident for the job. It is distinct from
+  // AWAITING_APPROVAL (a worker is still resident, polling the gate) so every
+  // status interpreter (job-status / run-status derivations, the watchdog,
+  // the zombie sweep, the UI) can tell "waiting with a worker" apart from
+  // "waiting with nothing". The job leaves this state when the gate is
+  // resolved (approved → a resume worker is spawned, running; rejected →
+  // failed) or the job is cancelled. The timeout clock is FROZEN while
+  // parked (elapsed-active-time is banked at park and subtracted on resume).
+  JOB_STATUS_PARKED = 10;
 }
 // Automation is how a job (or an environment, F-17) is governed once its
 // triggers and dependencies are satisfied: AUTOMATIC dispatches the job on
@@ -2595,6 +2633,37 @@ message JobExecution {
   // execution (StartJobExecution), so a fan-out job's each-agent execution
   // carries that agent's own labels. Empty means the execution has no labels.
   map<string, string> labels = 12;
+  // parked_at is when this execution PARKED at an approval gate (F-13.1):
+  // the worker reported awaiting_approval, the grace window elapsed without
+  // a decision, and the worker voluntarily detached. Unset while the
+  // execution is running (or when it never parked). Paired with
+  // park_checkpoint: together they are the resume directive's fuel.
+  google.protobuf.Timestamp parked_at = 13;
+  // park_checkpoint is the execution's checkpoint at park time (F-13.1):
+  // the gate step the worker was waiting at, and the SNAPSHOT of the step
+  // results recorded up to that point (the prior steps' outcomes and outputs,
+  // immutable). A resume worker replays from the gate step with this
+  // snapshot interpolated into its context, so the continuation sees exactly
+  // what the pre-park worker saw. Empty while the execution is running (or
+  // when it never parked).
+  ParkCheckpoint park_checkpoint = 14;
+}
+
+// ParkCheckpoint is the durable record of WHERE an execution parked at an
+// approval gate (F-13.1): the gate step it was waiting at, and the step
+// results recorded up to that point (the prior steps' outcomes and outputs —
+// the reviewer's evidence and the resume worker's interpolation fuel).
+message ParkCheckpoint {
+  // gate_step is the name of the approval step the execution parked at.
+  string gate_step = 1;
+  // step_results is the snapshot of the step results recorded up to the park
+  // (the prior steps' outcomes and outputs). Immutable once written.
+  repeated StepResult step_results = 2;
+  // elapsed_before_park is the job's accrued ACTIVE time when it parked (the
+  // timeout clock freezes while parked: the resume worker's deadlines are
+  // computed against this banked elapsed time, so a gate opened Friday and
+  // approved Monday does not insta-timeout on resume).
+  google.protobuf.Duration elapsed_before_park = 3;
 }
 
 // StartJobExecutionRequest asks the database to record that the calling
@@ -2608,6 +2677,13 @@ message StartJobExecutionRequest {
   // started_at is the timestamp to record when the execution starts; when
   // absent the server stamps the current time.
   google.protobuf.Timestamp started_at = 3;
+  // resume is ADVISORY (F-13.1): the Database service AUTO-DETECTS the
+  // resume pose (the job is PARKED, its gate APPROVED, and the calling
+  // agent holds a PARKED execution for the attempt) and revives the parked
+  // execution accordingly — the wake-up nudge carries only the job id, so
+  // the agent cannot reliably set this flag. The flag documents intent; the
+  // detection decides.
+  bool resume = 4;
 }
 
 // StartJobExecutionResponse is the result of a StartJobExecution call. When
@@ -2696,6 +2772,52 @@ message FailOrphanExecutionResponse {
   bool failed = 1;
 }
 
+// ParkExecutionRequest asks the Database service to checkpoint an execution
+// that is parking at an approval gate (F-13.1): the worker reported
+// awaiting_approval, the grace window elapsed without a decision, and the
+// worker is about to voluntarily detach.
+message ParkExecutionRequest {
+  // job_id is the job the execution belongs to.
+  int64 job_id = 1;
+  // agent_name is the agent whose execution is parking.
+  string agent_name = 2;
+  // gate_step is the name of the approval step the execution parked at.
+  string gate_step = 3;
+  // step_results is the snapshot of the step results recorded up to the park
+  // (the prior steps' outcomes and outputs — the reviewer's evidence and the
+  // resume worker's interpolation fuel).
+  repeated StepResult step_results = 4;
+  // elapsed_before_park is the job's accrued ACTIVE time when it parked (the
+  // timeout clock freezes while parked; the resume worker's deadlines are
+  // computed against this banked elapsed time).
+  google.protobuf.Duration elapsed_before_park = 5;
+}
+
+// ParkExecutionResponse conveys the disposition.
+message ParkExecutionResponse {
+  // parked is true when the execution was RUNNING and is now PARKED. False
+  // when it was already terminal or non-running (F-05 immunity — the worker
+  // beat the park with a terminal report) or no running execution matched.
+  bool parked = 1;
+}
+
+// ResumeExecutionRequest asks the Database service to wake a PARKED
+// execution (F-13.1): the gate was approved and a resume worker is about to
+// be spawned.
+message ResumeExecutionRequest {
+  // job_id is the job the execution belongs to.
+  int64 job_id = 1;
+  // agent_name is the agent whose execution is waking.
+  string agent_name = 2;
+}
+
+// ResumeExecutionResponse conveys the disposition.
+message ResumeExecutionResponse {
+  // resumed is true when the execution was PARKED and is now RUNNING. False
+  // when it was not parked (already resolved, or never parked).
+  bool resumed = 1;
+}
+
 // StepCompletion is one agent's completion of a step of a job (the
 // cross-agent step barrier). A job that runs on several agents with a step
 // barrier runs its steps in lockstep: no agent proceeds to step N+1 until
@@ -2777,6 +2899,25 @@ message ResolveApprovalResponse {
   // was resolved; false when it was no longer awaiting approval (it was
   // cancelled, or the gate was already resolved).
   bool resolved = 1;
+}
+
+// SynthesizeLeadingEdgeGateRequest asks the Database service to
+// synthesize a leading-edge approval gate for a job (F-13.1): when the job's
+// spec leads with an approval step or its environment requires approval, the
+// job is flipped from pending to awaiting_approval without spawning a worker.
+message SynthesizeLeadingEdgeGateRequest {
+  // job_id is the job whose leading edge is examined.
+  int64 job_id = 1;
+}
+
+// SynthesizeLeadingEdgeGateResponse is the result of a
+// SynthesizeLeadingEdgeGate call.
+message SynthesizeLeadingEdgeGateResponse {
+  // synthesized is true when the job led with an approval gate and was
+  // flipped from pending to awaiting_approval; false when the job's leading
+  // edge is not a gate (it dispatches ordinarily) or it was no longer pending
+  // (a concurrent start or resolution won).
+  bool synthesized = 1;
 }
 
 // ---------------------------------------------------------------------------

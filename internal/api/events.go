@@ -187,6 +187,10 @@ func jobStatusName(status dbpb.JobStatus) string {
 		return "skipped"
 	case dbpb.JobStatus_JOB_STATUS_AWAITING_APPROVAL:
 		return "awaiting_approval"
+	case dbpb.JobStatus_JOB_STATUS_AWAITING_PROCEED:
+		return "awaiting_proceed"
+	case dbpb.JobStatus_JOB_STATUS_PARKED:
+		return "parked"
 	default:
 		return "unknown"
 	}

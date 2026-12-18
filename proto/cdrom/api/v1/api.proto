@@ -193,6 +193,17 @@ service API {
   // agent credential (identity verb, like StartJobExecution).
   rpc ReportChildDeath(ReportChildDeathRequest) returns (ReportChildDeathResponse);
 
+  // ParkJobExecution (F-13.1): the worker at an approval gate CHECKPOINTS its
+  // execution and VOLUNTARILY DETACHES. The grace window elapsed without a
+  // decision, so the worker reports the checkpoint (the gate step + the
+  // recorded step results) to the API, which forwards it to the Database
+  // service's ParkExecution (the execution + job flip to PARKED; the
+  // checkpoint is the resume directive's fuel). The worker then exits with
+  // the reserved detach code; the supervising agent recognises it (no zombie
+  // reconciliation). When job-token auth is enabled the caller must present
+  // a job token scoped to the job.
+  rpc ParkJobExecution(ParkJobExecutionRequest) returns (ParkJobExecutionResponse);
+
   // VerifyJobToken (F-30.4 slice 3, item B3): the API's ATTESTATION of a job
   // token's authenticity for the CALLING AGENT. The agent's supervision
   // channel cannot verify RS256 signatures itself (it holds no JWKS); on the
@@ -478,6 +489,13 @@ message Job {
   // approval_quorum is the CURRENT gate's quorum depth K (F-27); zero or one
   // means a single approval resolves it.
   int32 approval_quorum = 39;
+  // resume_directive instructs the execution target to RESUME a parked
+  // execution (F-13.1): the worker replays from the gate step with the
+  // recorded step results interpolated into its context (the prior steps'
+  // outcomes and outputs — immutable), and the timeout clock excludes the
+  // banked park time. Set by the API (GetJob) when the job's execution is
+  // PARKED and the gate has been APPROVED; empty for every ordinary claim.
+  cdrom.db.v1.ParkCheckpoint resume_directive = 40;
 }
 
 message JobAssignment {
@@ -555,6 +573,15 @@ message StartJobExecutionRequest {
   // admitted only for the incarnation that holds the name's lease (a
   // displaced agent must not charge work to a contested name).
   string incarnation = 3;
+  // resume is ADVISORY (F-13.1): the Database service AUTO-DETECTS the
+  // resume pose (the job is PARKED, its gate APPROVED, and the calling
+  // agent holds a PARKED execution for the attempt) and revives the parked
+  // execution — banking the park duration, flipping it and the job back to
+  // running — then mints a fresh job token for the resume worker. The
+  // wake-up nudge carries only the job id, so the agent cannot reliably set
+  // this flag; the detection decides. A start that is not a resume of a
+  // parked execution declines exactly as before.
+  bool resume = 4;
 }
 
 // StartJobExecutionResponse is the result of a StartJobExecution call. When
@@ -604,6 +631,30 @@ message ReportChildDeathResponse {
   // immunity — the worker beat the death report) or the report was rejected
   // (the agent did not service the job).
   bool failed = 1;
+}
+
+// ParkJobExecutionRequest asks the API to checkpoint the calling worker's
+// execution at an approval gate (F-13.1): the grace window elapsed without a
+// decision and the worker is about to voluntarily detach. The agent_name is
+// DERIVED FROM THE JOB TOKEN's claim (the worker holds no agent credential);
+// the request carries only the job-scoped facts.
+message ParkJobExecutionRequest {
+  // job_id is the job the worker is parking.
+  int64 job_id = 1;
+  // gate_step is the name of the approval step the worker parked at.
+  string gate_step = 2;
+  // step_results is the snapshot of the step results recorded up to the park
+  // (the prior steps' outcomes and outputs — the reviewer's evidence and the
+  // resume worker's interpolation fuel).
+  repeated cdrom.db.v1.StepResult step_results = 3;
+}
+
+// ParkJobExecutionResponse communicates the disposition of the park.
+message ParkJobExecutionResponse {
+  // parked is true when the execution was RUNNING and is now PARKED. False
+  // when it was already terminal (F-05 immunity — a decision or a terminal
+  // report beat the park) or no running execution matched.
+  bool parked = 1;
 }
 
 // VerifyJobTokenRequest asks the API to attest a job token (F-30.4 slice 3).

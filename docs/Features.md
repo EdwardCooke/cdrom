@@ -79,6 +79,7 @@ Control who can do what, protect secrets, and keep an accountable record.
 |----|---------|--------|------|
 | F-12 | Secrets management | done | [F-12](features/f-12-secrets-management.md) |
 | F-13 | Approval gates | done | [F-13](features/f-13-approval-gates.md) |
+| F-13.1 | Parked gates (gates cost no residency: leading-edge gates synthesize at dispatch — no worker ever spawns until decided; mid-job gates EVAPORATE the worker after a grace window — the execution PARKS with its step outputs checkpointed, and approval spawns a resume worker that replays from the gate; the timeout clock freezes while parked) | done | [F-13.1](features/f-13.1-parked-gates.md) |
 | F-14 | Roles & permissions (RBAC) | done | [F-14](features/f-14-rbac.md) |
 | F-15 | Audit log | done | [F-15](features/f-15-audit-log.md) |
 | F-16 | Concurrency control & queueing (per-group/global/per-key limits as regex-based rules in the database, editable at runtime via the API, pending queue, cross-pipeline templatable concurrency keys) | done | [F-16](features/f-16-concurrency-queueing.md) |

@@ -227,10 +227,10 @@ func TestReapZombieExecutions(t *testing.T) {
 		},
 		executions: map[int64][]*dbpb.JobExecution{
 			1: {{JobId: 1, AgentName: "ghost-agent", Attempt: 1,
-				Status: dbpb.JobStatus_JOB_STATUS_RUNNING,
+				Status:    dbpb.JobStatus_JOB_STATUS_RUNNING,
 				StartedAt: timestamppb.New(old)}},
 			2: {{JobId: 2, AgentName: "ghost-agent", Attempt: 1,
-				Status: dbpb.JobStatus_JOB_STATUS_RUNNING,
+				Status:    dbpb.JobStatus_JOB_STATUS_RUNNING,
 				StartedAt: timestamppb.New(old)}},
 		},
 	}

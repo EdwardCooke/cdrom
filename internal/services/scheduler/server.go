@@ -345,6 +345,19 @@ func (s *Server) ResolveApproval(ctx context.Context, req *schedpb.ResolveApprov
 	if err != nil {
 		return nil, err
 	}
+	// WAKE-UP (F-13.1): an APPROVAL of a PARKED job (the worker evaporated at
+	// the gate) leaves the job PARKED — the database's ResolveApproval
+	// deliberately does not flip it (the orchestrator owns the wake). NUDGE
+	// the agents serving the job: each claims its execution via
+	// StartJobExecution (the resume flavor revives the parked execution and
+	// mints a fresh job token) and spawns the resume worker. The nudge is
+	// best-effort: a dropped push degrades to the agent's periodic poll (the
+	// parked job's execution is still PARKED, and the poll's start attempt
+	// revives it — the resume flavor is idempotent server-side).
+	if resp.GetResolved() && req.GetDecision() == "approved" && updated.GetStatus() == dbpb.JobStatus_JOB_STATUS_PARKED {
+		s.publishAssignment(ctx, updated.GetId(), updated.GetTargetGroup(), updated.GetEnvironment())
+		s.logger.Info("scheduler: parked job approved; nudged agents to resume", "job", req.GetId())
+	}
 	if resp.GetResolved() {
 		s.logger.Info("scheduler: approval gate resolved", "job", req.GetId(), "decision", req.GetDecision(), "actor", req.GetActor(), "quorum", current.GetApprovalQuorum())
 	} else {
@@ -563,6 +576,18 @@ func (s *Server) dispatchJob(ctx context.Context, job *dbpb.Job) {
 		}
 		return
 	}
+	// A pending job whose SPEC LEADS with an approval gate (F-13.1) is
+	// synthesized straight to awaiting_approval — NO worker is ever spawned
+	// for it until the gate is decided (approval flips it back to pending and
+	// the ordinary dispatch/pull machinery takes it from there). The
+	// detection is atomic with the flip (Database.SynthesizeLeadingEdgeGate),
+	// so a concurrent start or resolution wins gracefully.
+	if job.GetStatus() == dbpb.JobStatus_JOB_STATUS_PENDING && s.synthesizeLeadingEdgeGate(ctx, job) {
+		if s.metrics != nil {
+			s.metrics.RecordDispatch("held_gate")
+		}
+		return
+	}
 	// A job is dispatched only when it is admitted (F-16): it fits within every
 	// limit it is subject to. When a resource is at its limit the job is left
 	// pending and the background admission loop dispatches it once a slot frees.
@@ -582,6 +607,33 @@ func (s *Server) dispatchJob(ctx context.Context, job *dbpb.Job) {
 	} else {
 		s.logger.Info("scheduler: job queued for ephemeral worker", "job", job.GetId(), "run", job.GetRunId())
 	}
+}
+
+// synthesizeLeadingEdgeGate asks the Database service to synthesize a
+// leading-edge approval gate for a pending job (F-13.1): when the job's spec
+// leads with an approval step or its environment requires approval, the job is
+// flipped to awaiting_approval WITHOUT EVER SPAWNING A WORKER. True when the
+// gate was synthesized (the job must NOT be dispatched); false otherwise (the
+// job's leading edge is not a gate, or it was no longer pending — a concurrent
+// start or resolution won). Best-effort: a failure to consult the database is
+// not fatal — the job dispatches ordinarily (the gate, if any, is then caught
+// at runtime by the approval handler, the pre-F-13.1 behavior).
+func (s *Server) synthesizeLeadingEdgeGate(ctx context.Context, job *dbpb.Job) bool {
+	if s.db == nil {
+		return false
+	}
+	resp, err := s.db.SynthesizeLeadingEdgeGate(ctx, &dbpb.SynthesizeLeadingEdgeGateRequest{JobId: job.GetId()})
+	if err != nil {
+		s.logger.Warn("scheduler: synthesize leading-edge gate", "job", job.GetId(), "err", err)
+		return false
+	}
+	if resp.GetSynthesized() {
+		s.logger.Info("scheduler: job held at leading-edge approval gate (no worker spawned)", "job", job.GetId(), "run", job.GetRunId())
+		// Append a job_status event to the shared event log (F-23) so every
+		// API pod fans the gate out to its UI clients. Best-effort.
+		s.publishJobStatus(ctx, job.GetId())
+	}
+	return resp.GetSynthesized()
 }
 
 // shouldHoldForProceed reports whether a job should be held (awaiting_proceed)
@@ -732,7 +784,10 @@ func toProtoJob(job *dbpb.Job) *schedpb.Job {
 		ApprovalApprovers: job.GetApprovalApprovers(),
 		ApprovalQuorum:    job.GetApprovalQuorum(),
 		ApprovalStep:      job.GetApprovalStep(),
-		Environment:       job.GetEnvironment(),
+		// The gate's ENTRY TIME (F-13.1): the UI computes the gate's AGE from
+		// it (staleness visible without the timeout clock punishing it).
+		ApprovalRequestedAt: job.GetApprovalRequestedAt(),
+		Environment:         job.GetEnvironment(),
 		Labels:            job.GetLabels(),
 		// CarriedOver (F-22): marks a carry-over clone in a resumption run so
 		// the UI (and the API's job views) can render the assumed prefix

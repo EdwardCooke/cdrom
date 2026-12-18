@@ -121,9 +121,14 @@ type Job struct {
 	// entered at (F-27); empty when the gate was synthesized by the
 	// environment's approval policy rather than an explicit step. Mirrors
 	// cdrom.db.v1.Job.approval_step.
-	ApprovalStep  string `protobuf:"bytes,29,opt,name=approval_step,json=approvalStep,proto3" json:"approval_step,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ApprovalStep string `protobuf:"bytes,29,opt,name=approval_step,json=approvalStep,proto3" json:"approval_step,omitempty"`
+	// approval_requested_at is when the job ENTERED its current approval gate
+	// (F-13/F-13.1): the UI computes the gate's AGE from it (a reviewer sees
+	// staleness without the timeout clock punishing it — the clock freezes
+	// while a job is parked). Mirrors cdrom.db.v1.Job.approval_requested_at.
+	ApprovalRequestedAt *timestamppb.Timestamp `protobuf:"bytes,30,opt,name=approval_requested_at,json=approvalRequestedAt,proto3" json:"approval_requested_at,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *Job) Reset() {
@@ -357,6 +362,13 @@ func (x *Job) GetApprovalStep() string {
 		return x.ApprovalStep
 	}
 	return ""
+}
+
+func (x *Job) GetApprovalRequestedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ApprovalRequestedAt
+	}
+	return nil
 }
 
 type SubmitJobRequest struct {
@@ -1366,7 +1378,7 @@ var File_cdrom_scheduler_v1_scheduler_proto protoreflect.FileDescriptor
 
 const file_cdrom_scheduler_v1_scheduler_proto_rawDesc = "" +
 	"\n" +
-	"\"cdrom/scheduler/v1/scheduler.proto\x12\x12cdrom.scheduler.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14cdrom/db/v1/db.proto\"\x89\v\n" +
+	"\"cdrom/scheduler/v1/scheduler.proto\x12\x12cdrom.scheduler.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x14cdrom/db/v1/db.proto\"\xd9\v\n" +
 	"\x03Job\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1f\n" +
 	"\vpipeline_id\x18\x02 \x01(\x03R\n" +
@@ -1402,7 +1414,8 @@ const file_cdrom_scheduler_v1_scheduler_proto_rawDesc = "" +
 	"\x12approval_approvers\x18\x1a \x03(\tR\x11approvalApprovers\x12'\n" +
 	"\x0fapproval_quorum\x18\x1b \x01(\x05R\x0eapprovalQuorum\x12@\n" +
 	"\x0eapproval_votes\x18\x1c \x03(\v2\x19.cdrom.db.v1.ApprovalVoteR\rapprovalVotes\x12#\n" +
-	"\rapproval_step\x18\x1d \x01(\tR\fapprovalStep\x1a:\n" +
+	"\rapproval_step\x18\x1d \x01(\tR\fapprovalStep\x12N\n" +
+	"\x15approval_requested_at\x18\x1e \x01(\v2\x1a.google.protobuf.TimestampR\x13approvalRequestedAt\x1a:\n" +
 	"\fOutputsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a<\n" +
@@ -1571,48 +1584,49 @@ var file_cdrom_scheduler_v1_scheduler_proto_depIdxs = []int32{
 	16, // 7: cdrom.scheduler.v1.Job.run_params:type_name -> cdrom.scheduler.v1.Job.RunParamsEntry
 	17, // 8: cdrom.scheduler.v1.Job.labels:type_name -> cdrom.scheduler.v1.Job.LabelsEntry
 	26, // 9: cdrom.scheduler.v1.Job.approval_votes:type_name -> cdrom.db.v1.ApprovalVote
-	23, // 10: cdrom.scheduler.v1.SubmitJobRequest.spec:type_name -> cdrom.db.v1.JobSpec
-	21, // 11: cdrom.scheduler.v1.ListJobsRequest.status:type_name -> cdrom.db.v1.JobStatus
-	0,  // 12: cdrom.scheduler.v1.ListJobsResponse.jobs:type_name -> cdrom.scheduler.v1.Job
-	11, // 13: cdrom.scheduler.v1.ProceedRunResponse.run:type_name -> cdrom.scheduler.v1.Run
-	27, // 14: cdrom.scheduler.v1.Run.status:type_name -> cdrom.db.v1.RunStatus
-	18, // 15: cdrom.scheduler.v1.Run.params:type_name -> cdrom.scheduler.v1.Run.ParamsEntry
-	22, // 16: cdrom.scheduler.v1.Run.started_at:type_name -> google.protobuf.Timestamp
-	22, // 17: cdrom.scheduler.v1.Run.finished_at:type_name -> google.protobuf.Timestamp
-	22, // 18: cdrom.scheduler.v1.Run.created_at:type_name -> google.protobuf.Timestamp
-	22, // 19: cdrom.scheduler.v1.Run.updated_at:type_name -> google.protobuf.Timestamp
-	19, // 20: cdrom.scheduler.v1.CreateRunRequest.params:type_name -> cdrom.scheduler.v1.CreateRunRequest.ParamsEntry
-	28, // 21: cdrom.scheduler.v1.TriggerRunRequest.trigger_type:type_name -> cdrom.db.v1.TriggerType
-	20, // 22: cdrom.scheduler.v1.TriggerRunRequest.params:type_name -> cdrom.scheduler.v1.TriggerRunRequest.ParamsEntry
-	29, // 23: cdrom.scheduler.v1.TriggerRunRequest.dedup_window:type_name -> google.protobuf.Duration
-	30, // 24: cdrom.scheduler.v1.TriggerRunRequest.upstream_claims:type_name -> google.protobuf.Struct
-	1,  // 25: cdrom.scheduler.v1.Scheduler.SubmitJob:input_type -> cdrom.scheduler.v1.SubmitJobRequest
-	2,  // 26: cdrom.scheduler.v1.Scheduler.GetJob:input_type -> cdrom.scheduler.v1.GetJobRequest
-	3,  // 27: cdrom.scheduler.v1.Scheduler.ListJobs:input_type -> cdrom.scheduler.v1.ListJobsRequest
-	5,  // 28: cdrom.scheduler.v1.Scheduler.CancelJob:input_type -> cdrom.scheduler.v1.CancelJobRequest
-	6,  // 29: cdrom.scheduler.v1.Scheduler.RerunJob:input_type -> cdrom.scheduler.v1.RerunJobRequest
-	7,  // 30: cdrom.scheduler.v1.Scheduler.ResolveApproval:input_type -> cdrom.scheduler.v1.ResolveApprovalRequest
-	8,  // 31: cdrom.scheduler.v1.Scheduler.ProceedRun:input_type -> cdrom.scheduler.v1.ProceedRunRequest
-	10, // 32: cdrom.scheduler.v1.Scheduler.ProceedJob:input_type -> cdrom.scheduler.v1.ProceedJobRequest
-	12, // 33: cdrom.scheduler.v1.Scheduler.CreateRun:input_type -> cdrom.scheduler.v1.CreateRunRequest
-	13, // 34: cdrom.scheduler.v1.Scheduler.TriggerRun:input_type -> cdrom.scheduler.v1.TriggerRunRequest
-	14, // 35: cdrom.scheduler.v1.Scheduler.RestartRun:input_type -> cdrom.scheduler.v1.RestartRunRequest
-	0,  // 36: cdrom.scheduler.v1.Scheduler.SubmitJob:output_type -> cdrom.scheduler.v1.Job
-	0,  // 37: cdrom.scheduler.v1.Scheduler.GetJob:output_type -> cdrom.scheduler.v1.Job
-	4,  // 38: cdrom.scheduler.v1.Scheduler.ListJobs:output_type -> cdrom.scheduler.v1.ListJobsResponse
-	0,  // 39: cdrom.scheduler.v1.Scheduler.CancelJob:output_type -> cdrom.scheduler.v1.Job
-	0,  // 40: cdrom.scheduler.v1.Scheduler.RerunJob:output_type -> cdrom.scheduler.v1.Job
-	0,  // 41: cdrom.scheduler.v1.Scheduler.ResolveApproval:output_type -> cdrom.scheduler.v1.Job
-	9,  // 42: cdrom.scheduler.v1.Scheduler.ProceedRun:output_type -> cdrom.scheduler.v1.ProceedRunResponse
-	0,  // 43: cdrom.scheduler.v1.Scheduler.ProceedJob:output_type -> cdrom.scheduler.v1.Job
-	11, // 44: cdrom.scheduler.v1.Scheduler.CreateRun:output_type -> cdrom.scheduler.v1.Run
-	11, // 45: cdrom.scheduler.v1.Scheduler.TriggerRun:output_type -> cdrom.scheduler.v1.Run
-	11, // 46: cdrom.scheduler.v1.Scheduler.RestartRun:output_type -> cdrom.scheduler.v1.Run
-	36, // [36:47] is the sub-list for method output_type
-	25, // [25:36] is the sub-list for method input_type
-	25, // [25:25] is the sub-list for extension type_name
-	25, // [25:25] is the sub-list for extension extendee
-	0,  // [0:25] is the sub-list for field type_name
+	22, // 10: cdrom.scheduler.v1.Job.approval_requested_at:type_name -> google.protobuf.Timestamp
+	23, // 11: cdrom.scheduler.v1.SubmitJobRequest.spec:type_name -> cdrom.db.v1.JobSpec
+	21, // 12: cdrom.scheduler.v1.ListJobsRequest.status:type_name -> cdrom.db.v1.JobStatus
+	0,  // 13: cdrom.scheduler.v1.ListJobsResponse.jobs:type_name -> cdrom.scheduler.v1.Job
+	11, // 14: cdrom.scheduler.v1.ProceedRunResponse.run:type_name -> cdrom.scheduler.v1.Run
+	27, // 15: cdrom.scheduler.v1.Run.status:type_name -> cdrom.db.v1.RunStatus
+	18, // 16: cdrom.scheduler.v1.Run.params:type_name -> cdrom.scheduler.v1.Run.ParamsEntry
+	22, // 17: cdrom.scheduler.v1.Run.started_at:type_name -> google.protobuf.Timestamp
+	22, // 18: cdrom.scheduler.v1.Run.finished_at:type_name -> google.protobuf.Timestamp
+	22, // 19: cdrom.scheduler.v1.Run.created_at:type_name -> google.protobuf.Timestamp
+	22, // 20: cdrom.scheduler.v1.Run.updated_at:type_name -> google.protobuf.Timestamp
+	19, // 21: cdrom.scheduler.v1.CreateRunRequest.params:type_name -> cdrom.scheduler.v1.CreateRunRequest.ParamsEntry
+	28, // 22: cdrom.scheduler.v1.TriggerRunRequest.trigger_type:type_name -> cdrom.db.v1.TriggerType
+	20, // 23: cdrom.scheduler.v1.TriggerRunRequest.params:type_name -> cdrom.scheduler.v1.TriggerRunRequest.ParamsEntry
+	29, // 24: cdrom.scheduler.v1.TriggerRunRequest.dedup_window:type_name -> google.protobuf.Duration
+	30, // 25: cdrom.scheduler.v1.TriggerRunRequest.upstream_claims:type_name -> google.protobuf.Struct
+	1,  // 26: cdrom.scheduler.v1.Scheduler.SubmitJob:input_type -> cdrom.scheduler.v1.SubmitJobRequest
+	2,  // 27: cdrom.scheduler.v1.Scheduler.GetJob:input_type -> cdrom.scheduler.v1.GetJobRequest
+	3,  // 28: cdrom.scheduler.v1.Scheduler.ListJobs:input_type -> cdrom.scheduler.v1.ListJobsRequest
+	5,  // 29: cdrom.scheduler.v1.Scheduler.CancelJob:input_type -> cdrom.scheduler.v1.CancelJobRequest
+	6,  // 30: cdrom.scheduler.v1.Scheduler.RerunJob:input_type -> cdrom.scheduler.v1.RerunJobRequest
+	7,  // 31: cdrom.scheduler.v1.Scheduler.ResolveApproval:input_type -> cdrom.scheduler.v1.ResolveApprovalRequest
+	8,  // 32: cdrom.scheduler.v1.Scheduler.ProceedRun:input_type -> cdrom.scheduler.v1.ProceedRunRequest
+	10, // 33: cdrom.scheduler.v1.Scheduler.ProceedJob:input_type -> cdrom.scheduler.v1.ProceedJobRequest
+	12, // 34: cdrom.scheduler.v1.Scheduler.CreateRun:input_type -> cdrom.scheduler.v1.CreateRunRequest
+	13, // 35: cdrom.scheduler.v1.Scheduler.TriggerRun:input_type -> cdrom.scheduler.v1.TriggerRunRequest
+	14, // 36: cdrom.scheduler.v1.Scheduler.RestartRun:input_type -> cdrom.scheduler.v1.RestartRunRequest
+	0,  // 37: cdrom.scheduler.v1.Scheduler.SubmitJob:output_type -> cdrom.scheduler.v1.Job
+	0,  // 38: cdrom.scheduler.v1.Scheduler.GetJob:output_type -> cdrom.scheduler.v1.Job
+	4,  // 39: cdrom.scheduler.v1.Scheduler.ListJobs:output_type -> cdrom.scheduler.v1.ListJobsResponse
+	0,  // 40: cdrom.scheduler.v1.Scheduler.CancelJob:output_type -> cdrom.scheduler.v1.Job
+	0,  // 41: cdrom.scheduler.v1.Scheduler.RerunJob:output_type -> cdrom.scheduler.v1.Job
+	0,  // 42: cdrom.scheduler.v1.Scheduler.ResolveApproval:output_type -> cdrom.scheduler.v1.Job
+	9,  // 43: cdrom.scheduler.v1.Scheduler.ProceedRun:output_type -> cdrom.scheduler.v1.ProceedRunResponse
+	0,  // 44: cdrom.scheduler.v1.Scheduler.ProceedJob:output_type -> cdrom.scheduler.v1.Job
+	11, // 45: cdrom.scheduler.v1.Scheduler.CreateRun:output_type -> cdrom.scheduler.v1.Run
+	11, // 46: cdrom.scheduler.v1.Scheduler.TriggerRun:output_type -> cdrom.scheduler.v1.Run
+	11, // 47: cdrom.scheduler.v1.Scheduler.RestartRun:output_type -> cdrom.scheduler.v1.Run
+	37, // [37:48] is the sub-list for method output_type
+	26, // [26:37] is the sub-list for method input_type
+	26, // [26:26] is the sub-list for extension type_name
+	26, // [26:26] is the sub-list for extension extendee
+	0,  // [0:26] is the sub-list for field type_name
 }
 
 func init() { file_cdrom_scheduler_v1_scheduler_proto_init() }

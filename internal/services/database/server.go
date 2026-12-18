@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"text/template"
 	"time"
 
 	"github.com/robfig/cron/v3"
@@ -2134,9 +2135,11 @@ func (s *Server) UpdateJob(ctx context.Context, req *dbpb.UpdateJobRequest) (*db
 		// paused at an approval gate reports its final status (succeeded after
 		// approval, failed after rejection) once the gate is resolved, so
 		// awaiting_approval is an updatable state like pending and running.
+		// PARKED (F-13.1) is likewise updatable: the resume worker reports the
+		// continuation's outcome against the same job row.
 		result := s.db.WithContext(ctx).
 			Model(&models.Job{}).
-			Where("id = ? AND status IN ?", req.GetId(), []models.JobStatus{models.JobStatusPending, models.JobStatusRunning, models.JobStatusAwaitingApproval, models.JobStatusAwaitingProceed}).
+			Where("id = ? AND status IN ?", req.GetId(), []models.JobStatus{models.JobStatusPending, models.JobStatusRunning, models.JobStatusAwaitingApproval, models.JobStatusAwaitingProceed, models.JobStatusParked}).
 			Updates(updates)
 		if result.Error != nil {
 			return nil, grpcErr(result.Error)
@@ -2180,6 +2183,9 @@ func (s *Server) ReapJob(ctx context.Context, req *dbpb.ReapJobRequest) (*dbpb.R
 	if timestamp := req.GetFinishedAt(); timestamp != nil {
 		finishedAt = timestamp.AsTime()
 	}
+	// NB: a PARKED job (F-13.1) is deliberately NOT reaped: its timeout clock
+	// is frozen while parked, so the watchdog must not touch it (the list of
+	// reappable statuses below excludes parked).
 	result := s.db.WithContext(ctx).
 		Model(&models.Job{}).
 		Where("id = ? AND status IN ?", req.GetId(), []models.JobStatus{models.JobStatusPending, models.JobStatusRunning, models.JobStatusAwaitingApproval, models.JobStatusAwaitingProceed}).
@@ -2220,7 +2226,7 @@ func (s *Server) CancelJob(ctx context.Context, req *dbpb.CancelJobRequest) (*db
 	}
 	result := s.db.WithContext(ctx).
 		Model(&models.Job{}).
-		Where("id = ? AND status IN ?", req.GetId(), []models.JobStatus{models.JobStatusPending, models.JobStatusRunning, models.JobStatusAwaitingApproval, models.JobStatusAwaitingProceed}).
+		Where("id = ? AND status IN ?", req.GetId(), []models.JobStatus{models.JobStatusPending, models.JobStatusRunning, models.JobStatusAwaitingApproval, models.JobStatusAwaitingProceed, models.JobStatusParked}).
 		Updates(map[string]any{
 			"status":      models.JobStatusCancelled,
 			"finished_at": &finishedAt,
@@ -2233,6 +2239,19 @@ func (s *Server) CancelJob(ctx context.Context, req *dbpb.CancelJobRequest) (*db
 		// The job was cancelled (terminal): release its concurrency slots
 		// (F-16) so they free for the next job.
 		if err := s.releaseJobSlots(ctx, uint(req.GetId())); err != nil {
+			return nil, grpcErr(err)
+		}
+		// F-13.1: finalize any PARKED execution(s) — no worker exists to
+		// report the cancellation (the worker evaporated at the gate), so
+		// the database does it (mirroring the rejection path's finalization;
+		// conditional — immunities hold).
+		if err := s.db.WithContext(ctx).Model(&models.JobExecution{}).
+			Where("job_id = ? AND status = ?", req.GetId(), models.JobStatusParked).
+			Updates(map[string]any{
+				"status":      models.JobStatusCancelled,
+				"finished_at": &finishedAt,
+				"updated_at":  time.Now().UTC(),
+			}).Error; err != nil {
 			return nil, grpcErr(err)
 		}
 	}
@@ -2301,6 +2320,24 @@ func (s *Server) ResolveApproval(ctx context.Context, req *dbpb.ResolveApprovalR
 	// approval step fails and it reports failed). Recording the status here
 	// (rather than waiting for the target's final report) keeps the UI from
 	// showing "awaiting approval" for the whole post-approval run.
+	//
+	// F-13.1: a PARKED job (the worker evaporated at the gate) resolves the
+	// same way — BUT the status flip differs by pose:
+	//   - LEADING-EDGE gate (no execution ever ran: the job was dispatched
+	//     straight to awaiting_approval, F-13.1 slice 2): approval flips the
+	//     job to PENDING so the ordinary dispatch/pull machinery picks it up
+	//     (a worker spawns THEN); rejection fails it outright.
+	//   - PARKED gate (mid-job: the worker parked with a checkpoint): approval
+	//     leaves the job PARKED — the wake-up (ResumeExecution + the resume
+	//     worker) is orchestrated by the API/scheduler AFTER the decision is
+	//     durable; flipping here would race the orchestrator. Rejection fails
+	//     the job AND finalizes the parked execution (no worker to report).
+	// The two poses are distinguished by the presence of a PARKED execution
+	// for the job's current attempt.
+	var job models.Job
+	if err := s.db.WithContext(ctx).First(&job, req.GetJobId()).Error; err != nil {
+		return nil, grpcErr(err)
+	}
 	updates := map[string]any{
 		"approval_decision":   req.GetDecision(),
 		"approval_actor":      req.GetActor(),
@@ -2308,20 +2345,281 @@ func (s *Server) ResolveApproval(ctx context.Context, req *dbpb.ResolveApprovalR
 		"approval_reason":     req.GetReason(),
 		"updated_at":          time.Now().UTC(),
 	}
+	fromStates := []models.JobStatus{models.JobStatusAwaitingApproval}
 	if req.GetDecision() == "approved" {
 		updates["status"] = models.JobStatusRunning
 	} else { // rejected
 		updates["status"] = models.JobStatusFailed
 		updates["finished_at"] = &decidedAt
 	}
+	// Pose detection: does a PARKED execution exist for this job? (A parked
+	// execution exists ONLY for the job's current attempt — the park is
+	// attempt-scoped — so the attempt filter is unnecessary.)
+	var parkedExecs int64
+	if err := s.db.WithContext(ctx).Model(&models.JobExecution{}).
+		Where("job_id = ? AND status = ?", req.GetJobId(), models.JobStatusParked).
+		Count(&parkedExecs).Error; err != nil {
+		return nil, grpcErr(err)
+	}
+	parkedPose := parkedExecs > 0
+	// LEADING-EDGE pose (F-13.1): the job was dispatched STRAIGHT to
+	// awaiting_approval (SynthesizeLeadingEdgeGate) — NO execution ever
+	// existed for it. Approval flips it BACK TO PENDING so the ordinary
+	// dispatch/pull machinery picks it up (a worker spawns THEN); rejection
+	// fails it outright (the default flip below). The pose is recognized by
+	// the SYNTHEISZED GATE'S FINGERPRINT: the fixed environment-gate step
+	// name, or a gate step recorded on a job with NO execution for its
+	// current attempt (an authored head gate — a mid-job gate always HAS an
+	// execution, the worker that reported the gate). A job that entered
+	// awaiting_approval through any other path (a plain status report) keeps
+	// the classic approved→running flip.
+	var anyExecs int64
+	if err := s.db.WithContext(ctx).Model(&models.JobExecution{}).
+		Where("job_id = ? AND attempt = ?", req.GetJobId(), job.Attempt).
+		Count(&anyExecs).Error; err != nil {
+		return nil, grpcErr(err)
+	}
+	leadingEdgePose := job.ApprovalStep == "environment-approval" ||
+		(anyExecs == 0 && job.ApprovalStep != "")
+	if leadingEdgePose && req.GetDecision() == "approved" {
+		updates["status"] = models.JobStatusPending
+	}
+	if parkedPose {
+		// The job row is PARKED (the park flipped it); resolve from there.
+		fromStates = []models.JobStatus{models.JobStatusParked}
+		if req.GetDecision() == "approved" {
+			// Leave the job PARKED: the orchestrator wakes it (ResumeExecution
+			// flips job+execution to running and the resume worker spawns).
+			delete(updates, "status")
+		}
+	}
 	result := s.db.WithContext(ctx).
 		Model(&models.Job{}).
-		Where("id = ? AND status = ?", req.GetJobId(), models.JobStatusAwaitingApproval).
+		Where("id = ? AND status IN ?", req.GetJobId(), fromStates).
 		Updates(updates)
 	if result.Error != nil {
 		return nil, grpcErr(result.Error)
 	}
-	return &dbpb.ResolveApprovalResponse{Resolved: result.RowsAffected > 0}, nil
+	resolved := result.RowsAffected > 0
+	if resolved && parkedPose && req.GetDecision() == "rejected" {
+		// Finalize the parked execution(s): no worker exists to report the
+		// rejection, so the database does it (conditional — immunities hold).
+		if err := s.db.WithContext(ctx).Model(&models.JobExecution{}).
+			Where("job_id = ? AND status = ?", req.GetJobId(), models.JobStatusParked).
+			Updates(map[string]any{
+				"status":      models.JobStatusFailed,
+				"finished_at": &decidedAt,
+				"updated_at":  time.Now().UTC(),
+			}).Error; err != nil {
+			return nil, grpcErr(err)
+		}
+	}
+	return &dbpb.ResolveApprovalResponse{Resolved: resolved}, nil
+}
+
+// SynthesizeLeadingEdgeGate synthesizes a LEADING-EDGE approval gate for a
+// job (F-13.1): when the job's spec leads with an approval step (a
+// pipeline-authored head gate) or its environment requires approval (F-17 —
+// the job's own override deciding, exactly the precedence the API's hydration
+// applies), the job is flipped from pending to awaiting_approval WITHOUT EVER
+// SPAWNING A WORKER: the gate is reviewed against a job that has never
+// executed. Approval flips the job back to pending (the ordinary dispatch /
+// pull machinery takes it from there); rejection fails it.
+//
+// Detection is ATOMIC with the flip (a single conditional UPDATE guarded by
+// status = pending), so a concurrent start (StartJobExecution) or resolution
+// wins gracefully: the job is no longer pending and the synthesis is a no-op.
+// The gate's identity (step name, approvers, quorum) is recorded on the job
+// exactly as a worker's ReportAwaitingApproval would, so the UI and the
+// decision-time authorization resolve it identically.
+func (s *Server) SynthesizeLeadingEdgeGate(ctx context.Context, req *dbpb.SynthesizeLeadingEdgeGateRequest) (*dbpb.SynthesizeLeadingEdgeGateResponse, error) {
+	if req.GetJobId() == 0 {
+		return nil, status.Error(codes.InvalidArgument, "job_id is required")
+	}
+	db := s.db.WithContext(ctx)
+	var job models.Job
+	if err := db.First(&job, req.GetJobId()).Error; err != nil {
+		return nil, grpcErr(err)
+	}
+	// Only a PENDING job is synthesized: a job that already started (or
+	// reached a terminal state) has either run its gate or moved on.
+	if job.Status != models.JobStatusPending {
+		return &dbpb.SynthesizeLeadingEdgeGateResponse{Synthesized: false}, nil
+	}
+	// Detect the leading-edge gate. Two shapes qualify (F-13.1):
+	//   1. an AUTHORED head gate — the spec's FIRST step is an approval step;
+	//   2. an ENVIRONMENT gate — the environment requires approval (the job's
+	//      own override deciding), which the API synthesizes at hydration; the
+	//      dispatcher synthesizes it here so the job never dispatches.
+	// A mid-job gate (an approval step behind other steps) does NOT qualify:
+	// the job runs its prior steps and parks at the gate at runtime (slice 3).
+	gate, ok := s.leadingEdgeGate(ctx, &job)
+	if !ok {
+		return &dbpb.SynthesizeLeadingEdgeGateResponse{Synthesized: false}, nil
+	}
+	now := time.Now().UTC()
+	// The flip is CONDITIONAL on the job still being pending: a concurrent
+	// start (StartJobExecution) or resolution wins gracefully — the job is no
+	// longer pending and RowsAffected is 0. The gate fields ride the SAME
+	// update, written through the model's REFLECTED fields (a raw map would
+	// bypass GORM's field serializer for ApprovalApprovers, a JSON column —
+	// the same lesson as ParkExecution's checkpoint).
+	patch := &models.Job{
+		Status:              models.JobStatusAwaitingApproval,
+		ApprovalMessage:     gate.Message,
+		ApprovalApprovers:   gate.Approvers,
+		ApprovalQuorum:      gate.Quorum,
+		ApprovalStep:        gate.Step,
+		ApprovalRequestedAt: &now,
+		UpdatedAt:           now,
+	}
+	result := db.Model(&models.Job{}).
+		Where("id = ? AND status = ?", req.GetJobId(), models.JobStatusPending).
+		Select("Status", "ApprovalMessage", "ApprovalApprovers", "ApprovalQuorum", "ApprovalStep", "ApprovalRequestedAt", "UpdatedAt").
+		Updates(patch)
+	if result.Error != nil {
+		return nil, grpcErr(result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return &dbpb.SynthesizeLeadingEdgeGateResponse{Synthesized: false}, nil
+	}
+	return &dbpb.SynthesizeLeadingEdgeGateResponse{Synthesized: true}, nil
+}
+
+// leadingEdgeGate describes a synthesized leading-edge gate (F-13.1): the
+// gate step's identity and the message shown to the reviewer.
+type leadingEdgeGate struct {
+	// Step is the gate step's name (the authored head step's name, or the
+	// fixed synthesized name for an environment gate).
+	Step string
+	// Message is the gate message shown to the reviewer (rendered against the
+	// EMPTY context for an environment gate — nothing has run).
+	Message string
+	// Approvers are the gate's approver references (F-27), from the authored
+	// head step's params; empty for an environment gate.
+	Approvers []string
+	// Quorum is the gate's quorum depth (F-27), from the authored head step's
+	// params; zero for an environment gate.
+	Quorum int
+}
+
+// leadingEdgeGate examines a pending job and reports its leading-edge gate
+// (F-13.1): the spec's FIRST step when it is an approval step (an authored
+// head gate), or the environment's synthesized gate when the environment
+// requires approval (the job's override deciding — the same precedence the
+// API's hydration applies). ok is false when neither qualifies (the job
+// dispatches ordinarily) — including a MISSING environment (fail-open, the
+// hydration's posture) and a mid-job approval step (runtime parking owns
+// those).
+func (s *Server) leadingEdgeGate(ctx context.Context, job *models.Job) (leadingEdgeGate, bool) {
+	steps := job.Spec.Steps
+	if len(steps) > 0 && steps[0].Type == "approval" {
+		// An authored head gate. The step's identity is POSITIONAL (the
+		// compiled spec carries no step names — the executor addresses an
+		// unnamed step as "step<i>"), so the gate step is recorded as "step0".
+		gate := leadingEdgeGate{Step: "step0"}
+		head := steps[0]
+		if pv, ok := head.Params["message"]; ok && pv.String != "" {
+			// RENDER the message (F-13.1): no worker ever runs for a
+			// leading-edge gate, so NOTHING else would render it — the
+			// reviewer would stare at the raw template. Rendered against the
+			// EMPTY-context shape the executor uses for a head step (the
+			// step's env, the job's identity, the run's params/identity);
+			// secrets are NOT available here (the API alone decrypts — the
+			// topology rule), so a message referencing one falls back to the
+			// RAW template (the worker's re-report at dispatch renders it
+			// fully). A render ERROR falls back to the raw message too.
+			gate.Message = renderLeadingEdgeMessage(job, head, pv.String)
+		}
+		if pv, ok := head.Params["approvers"]; ok {
+			gate.Approvers = pv.Strings
+		}
+		if pv, ok := head.Params["quorum"]; ok {
+			if k, err := strconv.Atoi(strings.TrimSpace(pv.String)); err == nil && k > 0 {
+				gate.Quorum = k
+			}
+		}
+		return gate, true
+	}
+	if job.Environment == "" {
+		return leadingEdgeGate{}, false
+	}
+	var env models.Environment
+	if err := s.db.WithContext(ctx).Where("name = ?", job.Environment).First(&env).Error; err != nil {
+		// The environment is missing (deleted, or unreadable): fail OPEN —
+		// the job dispatches without a gate (the hydration's posture).
+		return leadingEdgeGate{}, false
+	}
+	requires := env.RequiresApproval
+	switch job.Approval {
+	case models.ApprovalPolicyNone:
+		requires = false
+	case models.ApprovalPolicyRequired:
+		requires = true
+	}
+	if !requires {
+		return leadingEdgeGate{}, false
+	}
+	// The synthesized environment gate carries the FIXED step name (F-27),
+	// matching the API's hydration-time synthesis, and a plain (non-template)
+	// message: nothing has run, so there is no context to interpolate against.
+	return leadingEdgeGate{
+		Step:    "environment-approval",
+		Message: fmt.Sprintf("Approve deployment of job %q to environment %q", job.Name, job.Environment),
+	}, true
+}
+
+// renderLeadingEdgeMessage renders an authored head gate's message template
+// (F-13.1) against the EMPTY-context shape the executor uses for a head step:
+// the step's own env, the job's identity ("job"), the run's parameter values
+// ("params"), and the run's identity ("run"). No worker ever runs for a
+// leading-edge gate, so nothing else would render the message — the reviewer
+// would stare at the raw template. SECRETS ARE NOT AVAILABLE HERE (the API
+// alone decrypts — the topology rule): a message referencing a secret fails
+// to render and falls back to the RAW template (the worker's re-report at
+// dispatch renders it fully, secrets included). Same fallback for any other
+// render error — the raw message is informative, a failed synthesis is not.
+func renderLeadingEdgeMessage(job *models.Job, head models.JobStep, raw string) string {
+	data := make(map[string]any, len(head.Env)+4)
+	for k, v := range head.Env {
+		data[k] = v
+	}
+	data["steps"] = map[string]any{}
+	data["jobs"] = map[string]any{}
+	data["job"] = struct {
+		ID     int64
+		Name   string
+		Status string
+	}{ID: int64(job.ID), Name: job.Name, Status: string(models.JobStatusPending)}
+	data["params"] = job.RunParams
+	data["run"] = struct {
+		ID          int64
+		PipelineID  int64
+		Trigger     string
+		TriggerName string
+	}{
+		ID:          derefUint(job.RunID),
+		PipelineID:  derefUint(job.PipelineID),
+		Trigger:     job.TriggerType,
+		TriggerName: job.TriggerName,
+	}
+	tmpl, err := template.New("leading-edge-message").Option("missingkey=error").Parse(raw)
+	if err != nil {
+		return raw
+	}
+	var buf strings.Builder
+	if err := tmpl.Execute(&buf, data); err != nil {
+		return raw
+	}
+	return buf.String()
+}
+
+// derefUint safely dereferences a nullable uint pointer (0 when nil).
+func derefUint(u *uint) int64 {
+	if u == nil {
+		return 0
+	}
+	return int64(*u)
 }
 
 // ClaimJob atomically claims a pending job for execution (F-23): it sets the
@@ -2441,6 +2739,32 @@ func (s *Server) StartJobExecution(ctx context.Context, req *dbpb.StartJobExecut
 	// the first agent has marked the job running.
 	if isTerminalJobStatus(job.Status) {
 		return &dbpb.StartJobExecutionResponse{Started: false}, nil
+	}
+	// THE RESUME FLAVOR (F-13.1): the job's execution is PARKED at an approval
+	// gate and the gate has been APPROVED — revive the parked execution
+	// instead of starting a fresh one. The pose is AUTO-DETECTED (the wake-up
+	// nudge carries only the job id — the agent cannot know the pose — so the
+	// request's flag is ADVISORY: the parked execution's existence + the
+	// durable approval decide). Placement BEFORE the routing gates is
+	// deliberate: HOLDING a parked execution for (job, agent, attempt) is
+	// itself the authorization — only the agent that parked can revive it —
+	// so the resume lane does not depend on the group/environment routing
+	// (an ephemeral-parked job has no target group, yet its owner must still
+	// be able to resume). Revival is transactional with the job's flip back
+	// to running and the park duration's banking (the same arithmetic
+	// ResumeExecution performs); the fresh job token is minted by the API
+	// after the start.
+	if job.Status == models.JobStatusParked && job.ApprovalDecision == "approved" {
+		var parkedCount int64
+		if err := db.Model(&models.JobExecution{}).
+			Where("job_id = ? AND agent_name = ? AND attempt = ? AND status = ?",
+				req.GetJobId(), req.GetAgentName(), job.Attempt, models.JobStatusParked).
+			Count(&parkedCount).Error; err != nil {
+			return nil, grpcErr(err)
+		}
+		if parkedCount > 0 {
+			return s.resumeJobExecution(ctx, req, &job)
+		}
 	}
 	// The DUPLICATE-EPISODE guard (an execution exists for this
 	// (job, agent, attempt) while the job is not pending ⇒ a duplicate
@@ -2619,6 +2943,89 @@ func (s *Server) StartJobExecution(ctx context.Context, req *dbpb.StartJobExecut
 			s.log().Info("database: start declined (concurrency held)",
 				"job", req.GetJobId(), "agent", req.GetAgentName(), "blocked_by", blockedList)
 		}
+		return &dbpb.StartJobExecutionResponse{Started: false}, nil
+	}
+	return &dbpb.StartJobExecutionResponse{Started: true, Execution: toProtoJobExecution(execution)}, nil
+}
+
+// resumeJobExecution is the RESUME FLAVOR of StartJobExecution (F-13.1): the
+// job's execution is PARKED at an approval gate and the gate has been
+// APPROVED — revive the parked execution instead of starting a fresh one.
+// The revival is transactional: the execution flips back to RUNNING (the
+// park duration joining ParkedTotal — the clock-freeze bookkeeping), the job
+// flips back to RUNNING (conditional on parked — a simultaneous terminal
+// report loses gracefully), and the checkpoint STAYS on the execution (the
+// resume worker's replay fuel, read back through GetJob). The duplicate-
+// episode guard does NOT apply (the parked execution IS the episode); a
+// resume that finds no parked execution (already revived, or never parked)
+// declines plainly.
+func (s *Server) resumeJobExecution(ctx context.Context, req *dbpb.StartJobExecutionRequest, job *models.Job) (*dbpb.StartJobExecutionResponse, error) {
+	if isTerminalJobStatus(job.Status) {
+		return &dbpb.StartJobExecutionResponse{Started: false}, nil
+	}
+	now := time.Now().UTC()
+	var (
+		execution *models.JobExecution
+		resumed   bool
+	)
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var parked models.JobExecution
+		if err := tx.Where("job_id = ? AND agent_name = ? AND attempt = ? AND status = ?",
+			req.GetJobId(), req.GetAgentName(), job.Attempt, models.JobStatusParked).
+			Order("id DESC").First(&parked).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil // not parked: decline below
+			}
+			return grpcErr(err)
+		}
+		// Bank the park duration (the same arithmetic ResumeExecution performs:
+		// the parked time joins ParkedTotal so the NEXT park's elapsed
+		// computation subtracts it).
+		parkedTotal := parked.ParkedTotal
+		if parked.ParkedAt != nil {
+			if d := now.Sub(*parked.ParkedAt); d > 0 {
+				parkedTotal += d
+			}
+		}
+		res := tx.Model(&models.JobExecution{}).
+			Where("id = ? AND status = ?", parked.ID, models.JobStatusParked).
+			Updates(map[string]any{
+				"status":       models.JobStatusRunning,
+				"parked_total": parkedTotal,
+				"updated_at":   now,
+			})
+		if res.Error != nil {
+			return grpcErr(res.Error)
+		}
+		if res.RowsAffected == 0 {
+			return nil // a concurrent revival won: decline below
+		}
+		// Reload the revived execution (labels et al. intact; the checkpoint
+		// stays as the resume directive's fuel).
+		var revived models.JobExecution
+		if err := tx.First(&revived, parked.ID).Error; err != nil {
+			return grpcErr(err)
+		}
+		execution = &revived
+		resumed = true
+		// Flip the job back to running (conditional on parked — a simultaneous
+		// terminal report loses gracefully).
+		if err := tx.Model(&models.Job{}).
+			Where("id = ? AND status = ?", req.GetJobId(), models.JobStatusParked).
+			Updates(map[string]any{
+				"status":     models.JobStatusRunning,
+				"updated_at": now,
+			}).Error; err != nil {
+			return grpcErr(err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !resumed {
+		// Not parked (already revived by a racing twin, or never parked): the
+		// caller re-polls; nothing to do.
 		return &dbpb.StartJobExecutionResponse{Started: false}, nil
 	}
 	return &dbpb.StartJobExecutionResponse{Started: true, Execution: toProtoJobExecution(execution)}, nil
@@ -2872,6 +3279,218 @@ func (s *Server) FailOrphanExecution(ctx context.Context, req *dbpb.FailOrphanEx
 		}
 	}
 	return &dbpb.FailOrphanExecutionResponse{Failed: true}, nil
+}
+
+// ParkExecution checkpoints an execution that is PARKING at an approval gate
+// (F-13.1): the worker reported awaiting_approval, the grace window elapsed
+// without a decision, and the worker is about to voluntarily detach. The call
+// records the checkpoint (gate step + the step-results snapshot + the banked
+// elapsed-active-time), flips the execution to PARKED, and flips the job to
+// PARKED. Conditional on the execution still being RUNNING (F-05 immunity: a
+// worker that beat the park with a terminal report is left as-is), so a late
+// park is a no-op.
+func (s *Server) ParkExecution(ctx context.Context, req *dbpb.ParkExecutionRequest) (*dbpb.ParkExecutionResponse, error) {
+	if req.GetJobId() == 0 {
+		return nil, status.Error(codes.InvalidArgument, "job_id is required")
+	}
+	if req.GetAgentName() == "" {
+		return nil, status.Error(codes.InvalidArgument, "agent_name is required")
+	}
+	if req.GetGateStep() == "" {
+		return nil, status.Error(codes.InvalidArgument, "gate_step is required")
+	}
+	db := s.db.WithContext(ctx)
+	var job models.Job
+	if err := db.First(&job, req.GetJobId()).Error; err != nil {
+		return nil, grpcErr(err)
+	}
+	// The CLOCK REFERENCE is the CALLING execution's own start (fan-out: each
+	// agent's execution accrues its own active time; the job row's started_at
+	// reflects whoever started first, which is not necessarily this agent).
+	// NO execution at all is the "no running execution matched" case the proto
+	// documents (parked=false), not an error.
+	var execution models.JobExecution
+	err := db.Where("job_id = ? AND agent_name = ? AND attempt = ?",
+		req.GetJobId(), req.GetAgentName(), job.Attempt).
+		Order("id DESC").First(&execution).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return &dbpb.ParkExecutionResponse{Parked: false}, nil
+		}
+		return nil, grpcErr(err)
+	}
+	// DECISION RECHECK (race-proofing): the worker polled the gate moments ago
+	// and saw no decision, but a decision may have landed SINCE (the approve
+	// endpoint resolved the gate while the worker was winding down). Recheck
+	// the job's decision INSIDE the park transaction: a decided gate is NOT
+	// parked — the resume machinery (or the rejection's finalization) owns the
+	// job from here, and parking would fight it.
+	if job.ApprovalDecision != "" {
+		return &dbpb.ParkExecutionResponse{Parked: false}, nil
+	}
+	// ELAPSED COMPUTATION (clock freeze, F-13.1): the accrued ACTIVE time is
+	// banked HERE (server-authoritative — the worker's own clock is not
+	// trusted): the wall time since THIS execution started, MINUS the time
+	// already banked in earlier park cycles of this attempt (ParkedTotal).
+	// The resume worker's deadline computations subtract the banked figures
+	// from the elapsed-active time, so a gate opened Friday and approved
+	// Monday does not insta-timeout on resume.
+	elapsed := time.Duration(0)
+	if execution.StartedAt != nil {
+		elapsed = time.Since(*execution.StartedAt)
+	}
+	if elapsed -= execution.ParkedTotal; elapsed < 0 {
+		elapsed = 0
+	}
+	checkpoint := &models.ParkCheckpoint{
+		GateStep:          req.GetGateStep(),
+		StepResults:       stepResultsFromProto(req.GetStepResults()),
+		ElapsedBeforePark: elapsed,
+	}
+	// Serialize the checkpoint HERE: a map-based Updates bypasses GORM's
+	// field serializer (the serializer only fires for typed-model updates),
+	// so passing the struct raw would hit the driver as an unsupported type.
+	checkpointJSON, err := json.Marshal(checkpoint)
+	if err != nil {
+		return nil, grpcErr(fmt.Errorf("serialize park checkpoint: %w", err))
+	}
+	now := time.Now().UTC()
+	// The park is TRANSACTIONAL with the decision recheck: the execution's
+	// flip and the job's flip commit together, and the decision is re-read
+	// under the transaction's snapshot so a decision landing between the read
+	// above and the write cannot sneak past (the recheck inside the txn is
+	// authoritative).
+	var parked bool
+	err = db.Transaction(func(tx *gorm.DB) error {
+		var fresh models.Job
+		if err := tx.First(&fresh, req.GetJobId()).Error; err != nil {
+			return grpcErr(err)
+		}
+		if fresh.ApprovalDecision != "" {
+			// A decision landed after the pre-check: do NOT park.
+			return nil
+		}
+		res := tx.Model(&models.JobExecution{}).
+			Where("job_id = ? AND agent_name = ? AND attempt = ? AND status = ?",
+				req.GetJobId(), req.GetAgentName(), job.Attempt, models.JobStatusRunning).
+			Updates(map[string]any{
+				"status":          models.JobStatusParked,
+				"parked_at":       &now,
+				"park_checkpoint": string(checkpointJSON),
+				"updated_at":      now,
+			})
+		if res.Error != nil {
+			return grpcErr(res.Error)
+		}
+		if res.RowsAffected == 0 {
+			// Already terminal (immunity) or no such execution: a late park is
+			// a no-op (the API's oracle validation catches impostors FIRST;
+			// this is the belt).
+			return nil
+		}
+		parked = true
+		// Flip the job row (conditional on running/awaiting_approval — the
+		// worker reported the gate before parking, so the job is in one of the
+		// two; a simultaneous terminal report loses gracefully).
+		if err := tx.Model(&models.Job{}).
+			Where("id = ? AND status IN ?", req.GetJobId(),
+				[]models.JobStatus{models.JobStatusRunning, models.JobStatusAwaitingApproval}).
+			Updates(map[string]any{
+				"status":     models.JobStatusParked,
+				"updated_at": now,
+			}).Error; err != nil {
+			return grpcErr(err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !parked {
+		return &dbpb.ParkExecutionResponse{Parked: false}, nil
+	}
+	return &dbpb.ParkExecutionResponse{Parked: true}, nil
+}
+
+// ResumeExecution wakes a PARKED execution (F-13.1): the gate was approved
+// and a resume worker is about to be spawned. It clears the park (the
+// checkpoint stays on the execution as history), flips the execution back to
+// RUNNING, and flips the job back to RUNNING. Conditional on the execution
+// still being PARKED (a late resume for an already-resolved execution is a
+// no-op).
+func (s *Server) ResumeExecution(ctx context.Context, req *dbpb.ResumeExecutionRequest) (*dbpb.ResumeExecutionResponse, error) {
+	if req.GetJobId() == 0 {
+		return nil, status.Error(codes.InvalidArgument, "job_id is required")
+	}
+	if req.GetAgentName() == "" {
+		return nil, status.Error(codes.InvalidArgument, "agent_name is required")
+	}
+	db := s.db.WithContext(ctx)
+	var job models.Job
+	if err := db.First(&job, req.GetJobId()).Error; err != nil {
+		return nil, grpcErr(err)
+	}
+	// BANK THE PARK DURATION (clock freeze, F-13.1) TRANSACTIONALLY: the time
+	// this execution spent parked (now − parked_at) joins its ParkedTotal —
+	// the figure the NEXT park's elapsed computation subtracts, so successive
+	// park/resume cycles each freeze their own wait. The read-modify-write
+	// runs under the transaction's snapshot with the PARKED predicate on the
+	// UPDATE itself, so a concurrent resume cannot double-count the gap.
+	// Scalar arithmetic: a map-based update carries it fine (no serializer).
+	now := time.Now().UTC()
+	var parkedTotal time.Duration
+	var resumed bool
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var parked models.JobExecution
+		if err := tx.Where("job_id = ? AND agent_name = ? AND attempt = ?",
+			req.GetJobId(), req.GetAgentName(), job.Attempt).
+			Order("id DESC").First(&parked).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				// No execution at all: the "not parked" case the proto documents
+				// (resumed=false), not an error.
+				return nil
+			}
+			return grpcErr(err)
+		}
+		parkedTotal = parked.ParkedTotal
+		if parked.ParkedAt != nil {
+			if d := now.Sub(*parked.ParkedAt); d > 0 {
+				parkedTotal += d
+			}
+		}
+		res := tx.Model(&models.JobExecution{}).
+			Where("job_id = ? AND agent_name = ? AND attempt = ? AND status = ?",
+				req.GetJobId(), req.GetAgentName(), job.Attempt, models.JobStatusParked).
+			Updates(map[string]any{
+				"status":       models.JobStatusRunning,
+				"parked_total": parkedTotal,
+				"updated_at":   now,
+			})
+		if res.Error != nil {
+			return grpcErr(res.Error)
+		}
+		resumed = res.RowsAffected > 0
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !resumed {
+		// Not parked (already resolved, or never parked): a late resume is a
+		// no-op.
+		return &dbpb.ResumeExecutionResponse{Resumed: false}, nil
+	}
+	// Flip the job row back (conditional on parked — a simultaneous terminal
+	// report loses gracefully).
+	if err := db.Model(&models.Job{}).
+		Where("id = ? AND status = ?", req.GetJobId(), models.JobStatusParked).
+		Updates(map[string]any{
+			"status":     models.JobStatusRunning,
+			"updated_at": now,
+		}).Error; err != nil {
+		return nil, grpcErr(err)
+	}
+	return &dbpb.ResumeExecutionResponse{Resumed: true}, nil
 }
 
 // ReportStepCompletion records that an agent completed a step of a job (the
@@ -7100,6 +7719,17 @@ func toProtoJobExecution(execution *models.JobExecution) *dbpb.JobExecution {
 	if execution.FinishedAt != nil {
 		proto.FinishedAt = timestamppb.New(*execution.FinishedAt)
 	}
+	// F-13.1: the park record (when the execution parked at an approval gate).
+	if execution.ParkedAt != nil {
+		proto.ParkedAt = timestamppb.New(*execution.ParkedAt)
+	}
+	if execution.ParkCheckpoint != nil {
+		proto.ParkCheckpoint = &dbpb.ParkCheckpoint{
+			GateStep:          execution.ParkCheckpoint.GateStep,
+			StepResults:       stepResultsToProto(execution.ParkCheckpoint.StepResults),
+			ElapsedBeforePark: durationpb.New(execution.ParkCheckpoint.ElapsedBeforePark),
+		}
+	}
 	return proto
 }
 
@@ -7314,6 +7944,8 @@ func jobStatusToProto(status models.JobStatus) dbpb.JobStatus {
 		return dbpb.JobStatus_JOB_STATUS_AWAITING_APPROVAL
 	case models.JobStatusAwaitingProceed:
 		return dbpb.JobStatus_JOB_STATUS_AWAITING_PROCEED
+	case models.JobStatusParked:
+		return dbpb.JobStatus_JOB_STATUS_PARKED
 	default:
 		return dbpb.JobStatus_JOB_STATUS_UNSPECIFIED
 	}
@@ -7339,6 +7971,8 @@ func jobStatusFromProto(status dbpb.JobStatus) (models.JobStatus, error) {
 		return models.JobStatusAwaitingApproval, nil
 	case dbpb.JobStatus_JOB_STATUS_AWAITING_PROCEED:
 		return models.JobStatusAwaitingProceed, nil
+	case dbpb.JobStatus_JOB_STATUS_PARKED:
+		return models.JobStatusParked, nil
 	default:
 		return "", fmt.Errorf("unknown job status %v", status)
 	}
@@ -7368,6 +8002,8 @@ func jobStatusName(status dbpb.JobStatus) string {
 		return "awaiting_approval"
 	case dbpb.JobStatus_JOB_STATUS_AWAITING_PROCEED:
 		return "awaiting_proceed"
+	case dbpb.JobStatus_JOB_STATUS_PARKED:
+		return "parked"
 	default:
 		return "unknown"
 	}

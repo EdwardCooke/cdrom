@@ -82,6 +82,17 @@ db:
 # Environment: CDROM_AGENT_ROOT.
 #agent_root: /var/lib/cdrom/work
 
+# Approval-gate behaviour (F-13.1; used by the agent and the worker).
+# park_after is the grace window an approval gate tolerates before the
+# waiting worker checkpoints the execution (ParkJobExecution) and VOLUNTARILY
+# DETACHES — fast decisions inside the window proceed seamlessly; longer
+# waits evaporate the worker (the execution PARKS; approval spawns a resume
+# worker). Defaults to 30s; a step's `park_after` parameter overrides it per
+# gate; a negative value disables parking (the worker waits indefinitely).
+# Environment: CDROM_APPROVAL_PARK_AFTER.
+#approval:
+#  park_after: 30s
+
 # Mutual TLS for gRPC communication between services. When ca_file is set,
 # all gRPC traffic uses mTLS; otherwise it is plaintext. Generate a local
 # dev certificate set with `make certs`, then point all three paths at it.

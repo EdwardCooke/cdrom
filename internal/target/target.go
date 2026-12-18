@@ -122,7 +122,34 @@ func RunJob(ctx context.Context, tc *Context, job *apipb.Job, collector *executo
 	// at an approval gate: it reports the job as awaiting approval (with a
 	// message shown to the user) and polls the API for the gate's decision
 	// (approved or rejected), presenting the job's own token.
-	ctx = executor.ContextWithApproval(ctx, approval.New(tc.API, job.GetId(), tc.Token))
+	gate := approval.New(tc.API, job.GetId(), tc.Token)
+	ctx = executor.ContextWithApproval(ctx, gate)
+	// The SAME gate doubles as the park support (F-13.1): when the grace
+	// window elapses undecided, the handler checkpoints the execution through
+	// it (the API's ParkJobExecution → the Database service's ParkExecution)
+	// and the worker voluntarily detaches.
+	ctx = executor.ContextWithParkSupport(ctx, gate)
+	// RESUME (F-13.1): when the job carries a resume directive (the API
+	// attached it because the execution is PARKED and the gate APPROVED), the
+	// executor replays from the gate step — the prior steps' recorded outcomes
+	// seed the condition context and the step reporter, and the job-level
+	// timeout excludes the banked park time.
+	if rd := job.GetResumeDirective(); rd != nil {
+		var priors []executor.StepResult
+		for _, sr := range rd.GetStepResults() {
+			priors = append(priors, executor.StepResult{
+				Name:    sr.GetName(),
+				Status:  executor.StepStatusFromProto(sr.GetStatus()),
+				Error:   sr.GetError(),
+				Outputs: sr.GetOutputs(),
+			})
+		}
+		ctx = executor.ContextWithReplay(ctx, &executor.ReplayDirective{
+			GateStep:      rd.GetGateStep(),
+			PriorResults:  priors,
+			BankedElapsed: rd.GetElapsedBeforePark().AsDuration(),
+		})
+	}
 	// A step handler (the built-in "email" and "webhook" handlers, F-18) sends
 	// its notification from the API server: the target renders the step's
 	// fields against the step's condition context and asks the API to send,

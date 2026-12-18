@@ -284,6 +284,13 @@ func (f *fakeCreateRunDB) AcquireJobSlots(ctx context.Context, in *dbpb.AcquireJ
 	return &dbpb.AcquireJobSlotsResponse{Acquired: true}, nil
 }
 
+// SynthesizeLeadingEdgeGate is a no-op for the create-run tests (F-13.1): the
+// dispatch path consults it, and these tests exercise run creation, not gate
+// synthesis.
+func (f *fakeCreateRunDB) SynthesizeLeadingEdgeGate(ctx context.Context, in *dbpb.SynthesizeLeadingEdgeGateRequest, opts ...grpc.CallOption) (*dbpb.SynthesizeLeadingEdgeGateResponse, error) {
+	return &dbpb.SynthesizeLeadingEdgeGateResponse{}, nil
+}
+
 // TestCreateRunDrivesInstances verifies that the scheduler's CreateRun RPC
 // (F-07) creates the run via the Database service and then drives the
 // instances: dependency-free instances with a target group are dispatched to

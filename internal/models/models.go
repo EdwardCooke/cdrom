@@ -761,6 +761,17 @@ const (
 	// proceed action. The job leaves this state when it is proceeded
 	// (→ running) or cancelled / timed out.
 	JobStatusAwaitingProceed JobStatus = "awaiting_proceed"
+	// JobStatusParked is a non-terminal, in-flight state (F-13.1): the job is
+	// paused at an approval gate MID-JOB and its worker has VOLUNTARILY
+	// DETACHED — the execution is checkpointed (gate step + recorded step
+	// outputs) and NO process is resident for the job. It is distinct from
+	// awaiting_approval (a worker is still resident, polling the gate) so
+	// every status interpreter can tell "waiting with a worker" apart from
+	// "waiting with nothing". The job leaves this state when the gate is
+	// resolved (approved → a resume worker is spawned, running; rejected →
+	// failed) or the job is cancelled. The timeout clock is FROZEN while
+	// parked.
+	JobStatusParked JobStatus = "parked"
 )
 
 // Automation is how a job (or an environment, F-17) is governed once its
@@ -1631,6 +1642,47 @@ type JobExecution struct {
 	// execution's id), not as a column on this row. The field is in-memory
 	// only (gorm:"-"). Empty means the execution has no labels.
 	Labels map[string]string `gorm:"-" json:"labels,omitempty"`
+	// ParkedAt is when this execution PARKED at an approval gate (F-13.1):
+	// the worker reported awaiting_approval, the grace window elapsed without
+	// a decision, and the worker voluntarily detached. Unset while the
+	// execution is running (or when it never parked). Paired with
+	// ParkCheckpoint: together they are the resume directive's fuel.
+	ParkedAt *time.Time `json:"parked_at,omitempty"`
+	// ParkCheckpoint is the execution's checkpoint at park time (F-13.1): the
+	// gate step the worker was waiting at, and the SNAPSHOT of the step
+	// results recorded up to that point (the prior steps' outcomes and
+	// outputs, immutable). A resume worker replays from the gate step with
+	// this snapshot interpolated into its context, so the continuation sees
+	// exactly what the pre-park worker saw. Empty while the execution is
+	// running (or when it never parked).
+	ParkCheckpoint *ParkCheckpoint `gorm:"type:text;serializer:json" json:"park_checkpoint,omitempty"`
+	// ParkedTotal is the TOTAL time this execution spent PARKED at approval
+	// gates (F-13.1), summed across every park/resume cycle of the attempt.
+	// The timeout clock is FROZEN while parked: the resume worker's deadline
+	// computations subtract this banked figure (along with the current park's
+	// ElapsedBeforePark) from the elapsed-active time, so a gate opened
+	// Friday and approved Monday does not insta-timeout on resume. Updated at
+	// RESUME (the park's duration is banked then); zero while the execution
+	// is running (or when it never parked).
+	ParkedTotal time.Duration `json:"parked_total,omitempty"`
+}
+
+// ParkCheckpoint is the durable record of WHERE an execution parked at an
+// approval gate (F-13.1): the gate step it was waiting at, the step results
+// recorded up to that point (the prior steps' outcomes and outputs — the
+// reviewer's evidence and the resume worker's interpolation fuel), and the
+// job's accrued ACTIVE time at park (the timeout clock freezes while parked:
+// the resume worker's deadlines are computed against this banked elapsed
+// time, so a gate opened Friday and approved Monday does not insta-timeout
+// on resume). Stored serialized on the execution's row.
+type ParkCheckpoint struct {
+	// GateStep is the name of the approval step the execution parked at.
+	GateStep string `json:"gate_step"`
+	// StepResults is the snapshot of the step results recorded up to the
+	// park (the prior steps' outcomes and outputs). Immutable once written.
+	StepResults []StepResult `json:"step_results,omitempty"`
+	// ElapsedBeforePark is the job's accrued ACTIVE time when it parked.
+	ElapsedBeforePark time.Duration `json:"elapsed_before_park"`
 }
 
 // Agent is a long-lived agent process registered on a deployment target.

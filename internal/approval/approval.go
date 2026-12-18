@@ -67,3 +67,47 @@ func (g *Gate) CheckApproval(ctx context.Context) (executor.CheckApprovalResult,
 		Cancelled: resp.GetCancelled(),
 	}, nil
 }
+
+// Park implements executor.ParkSupport (F-13.1): it checkpoints the execution
+// at the approval gate through the API (which forwards it to the Database
+// service's ParkExecution — the execution + job flip to PARKED, the
+// checkpoint becoming the resume directive's fuel), presenting the job's own
+// token. It returns whether the park won the race (false when a decision or a
+// terminal report landed first — the caller then obeys the decision instead of
+// detaching).
+func (g *Gate) Park(ctx context.Context, gateStep string, stepResults []executor.StepResult) (bool, error) {
+	results := make([]*dbpb.StepResult, 0, len(stepResults))
+	for _, sr := range stepResults {
+		results = append(results, &dbpb.StepResult{
+			Name:    sr.Name,
+			Status:  stepStatusToProto(sr.Status),
+			Error:   sr.Error,
+			Outputs: sr.Outputs,
+		})
+	}
+	resp, err := g.api.ParkJobExecution(grpcutil.WithBearerToken(ctx, g.token), &apipb.ParkJobExecutionRequest{
+		JobId:       g.jobID,
+		GateStep:    gateStep,
+		StepResults: results,
+	})
+	if err != nil {
+		return false, err
+	}
+	return resp.GetParked(), nil
+}
+
+// stepStatusToProto maps the executor's step status onto the wire enum.
+func stepStatusToProto(status executor.StepStatus) dbpb.StepStatus {
+	switch status {
+	case executor.StepStatusSucceeded:
+		return dbpb.StepStatus_STEP_STATUS_SUCCEEDED
+	case executor.StepStatusFailed:
+		return dbpb.StepStatus_STEP_STATUS_FAILED
+	case executor.StepStatusSkipped:
+		return dbpb.StepStatus_STEP_STATUS_SKIPPED
+	case executor.StepStatusTimedOut:
+		return dbpb.StepStatus_STEP_STATUS_TIMED_OUT
+	default:
+		return dbpb.StepStatus_STEP_STATUS_UNSPECIFIED
+	}
+}

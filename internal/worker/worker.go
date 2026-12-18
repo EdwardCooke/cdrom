@@ -23,6 +23,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -33,6 +34,7 @@ import (
 	dbpb "cdrom/internal/gen/cdrom/db/v1"
 	"cdrom/internal/grpcutil"
 	"cdrom/internal/metrics"
+	"cdrom/internal/stephandlers"
 	"cdrom/internal/target"
 
 	// Register the built-in step handlers (e.g. the shell handler) with the
@@ -64,6 +66,11 @@ type Dependencies struct {
 	// has no channel (degraded) — the worker runs channel-less and the agent
 	// infers its outcome from the exit code.
 	ParentGrpcAddr string
+	// ParkAfter is the approval gate's GRACE WINDOW (F-13.1): the worker
+	// waits at a gate for up to this long before checkpointing the execution
+	// and voluntarily detaching. Zero/negative falls back to the handler's
+	// default (30 s); a step's park_after param overrides it per gate.
+	ParkAfter time.Duration
 }
 
 // Work is an ephemeral job executor.
@@ -228,7 +235,21 @@ func (a *Work) Run(ctx context.Context) (dbpb.JobStatus, error) {
 
 	collector := &executor.StepResultCollector{}
 	start := time.Now().UTC() // house style: measured/stored times in UTC
-	err = target.RunJob(jobCtx, tc, job, collector)
+	// The approval gate's grace window (F-13.1): the worker's configured
+	// window rides the run context so the approval handler can evicit itself
+	// after it elapses undecided (checkpoint + voluntary detach).
+	runCtx := stephandlers.ContextWithParkWindow(jobCtx, a.deps.ParkAfter)
+	err = target.RunJob(runCtx, tc, job, collector)
+	// A VOLUNTARY DETACH at an approval gate (F-13.1) is NOT a terminal
+	// outcome: the execution was checkpointed as PARKED (the handler banked
+	// it through the API before returning the sentinel) and the job awaits a
+	// human decision. Report nothing (the park already moved the job to
+	// parked) and exit with the reserved detach code so the supervising agent
+	// recognises the eviction (no zombie reconciliation).
+	if errors.Is(err, executor.ErrParked) {
+		a.logger.Info("worker: parked at approval gate; detaching", "job", a.jobID)
+		return dbpb.JobStatus_JOB_STATUS_PARKED, nil
+	}
 	// A cancellation observed by the worker's status poller (F-05) — or the
 	// worker's own shutdown — cancelled the job's context; FinishJob reports
 	// the job as cancelled, distinct from a failure.

@@ -172,6 +172,18 @@ func (s *Server) runAdmission(ctx context.Context, db concurrencyAdmitter) {
 		if job.GetConcurrencyAdmitted() {
 			continue // already dispatched
 		}
+		// A pending job whose spec LEADS with an approval gate (F-13.1) is
+		// synthesized straight to awaiting_approval — no worker is spawned
+		// for it until the gate is decided. The admission loop publishes
+		// assignments DIRECTLY (bypassing dispatchJob), so the synthesis is
+		// checked here too; the flip is atomic with the detection, so a
+		// concurrent start or resolution wins gracefully.
+		if s.synthesizeLeadingEdgeGate(ctx, job) {
+			if s.metrics != nil {
+				s.metrics.RecordDispatch("held_gate")
+			}
+			continue
+		}
 		admitted, blockedBy := s.tryAdmit(ctx, job)
 		if !admitted {
 			if s.metrics != nil {

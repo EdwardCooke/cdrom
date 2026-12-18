@@ -853,6 +853,640 @@ func TestResolveApproval(t *testing.T) {
 	}
 }
 
+// TestParkAndResumeExecution exercises the F-13.1 park/resume primitive: a
+// running execution parks at a gate (checkpoint recorded, execution + job
+// flip to PARKED), a late park is a no-op (F-05 immunity), and a resume
+// wakes it back to RUNNING (late resume = no-op).
+func TestParkAndResumeExecution(t *testing.T) {
+	client, gdb := startServerDB(t)
+	ctx := context.Background()
+
+	job, err := client.CreateJob(ctx, &dbpb.CreateJobRequest{Name: "tf-plan-apply"})
+	if err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+	// Simulate the mid-job pose: the job is running with an execution owned
+	// by an agent (StartJobExecution's shape, asserted lightly here).
+	if _, err := client.UpdateJob(ctx, &dbpb.UpdateJobRequest{
+		Id:        job.GetId(),
+		Status:    dbpb.JobStatus_JOB_STATUS_RUNNING,
+		StartedAt: timestamppb.Now(),
+	}); err != nil {
+		t.Fatalf("UpdateJob: %v", err)
+	}
+	// Seed the execution directly (the park RPC is conditional on a RUNNING
+	// execution existing).
+	exec := &models.JobExecution{
+		JobID:     uint(job.GetId()),
+		AgentName: "dev-agent",
+		Attempt:   1,
+		Status:    models.JobStatusRunning,
+		StartedAt: ptrTime(time.Now().UTC().Add(-time.Minute)),
+	}
+	if err := gdb.Create(exec).Error; err != nil {
+		t.Fatalf("seed execution: %v", err)
+	}
+
+	// PARK: the checkpoint lands, execution + job flip to PARKED. The elapsed
+	// figure is SERVER-AUTHITATIVE (computed from the execution's own start,
+	// less any earlier banked park time) — the request's hint is advisory.
+	parkResp, err := client.ParkExecution(ctx, &dbpb.ParkExecutionRequest{
+		JobId:     job.GetId(),
+		AgentName: "dev-agent",
+		GateStep:  "approve",
+		StepResults: []*dbpb.StepResult{{
+			Name: "plan", Status: dbpb.StepStatus_STEP_STATUS_SUCCEEDED,
+			Outputs: map[string]string{"changes": "1 to destroy, 0 to change"},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("ParkExecution: %v", err)
+	}
+	if !parkResp.GetParked() {
+		t.Fatal("ParkExecution did not park, want parked=true")
+	}
+	var parked models.JobExecution
+	if err := gdb.First(&parked, exec.ID).Error; err != nil {
+		t.Fatalf("reload execution: %v", err)
+	}
+	if parked.Status != models.JobStatusParked {
+		t.Errorf("execution status = %q, want parked", parked.Status)
+	}
+	if parked.ParkedAt == nil || parked.ParkCheckpoint == nil {
+		t.Fatal("parked_at / park_checkpoint not recorded")
+	}
+	if parked.ParkCheckpoint.GateStep != "approve" {
+		t.Errorf("checkpoint gate step = %q, want approve", parked.ParkCheckpoint.GateStep)
+	}
+	if len(parked.ParkCheckpoint.StepResults) != 1 {
+		t.Errorf("checkpoint step results = %+v, want the plan step", parked.ParkCheckpoint.StepResults)
+	}
+	// The banked elapsed is the execution's own active time: it started a
+	// minute ago (the seed above), so ~1 minute is banked — NOT the request's
+	// hint, and NOT inflated by any earlier park (none yet).
+	if got := parked.ParkCheckpoint.ElapsedBeforePark; got < 55*time.Second || got > 2*time.Minute {
+		t.Errorf("banked elapsed = %v, want ~1m (the execution's active time)", got)
+	}
+	fetchedJob, err := client.GetJob(ctx, &dbpb.GetJobRequest{Id: job.GetId()})
+	if err != nil {
+		t.Fatalf("GetJob: %v", err)
+	}
+	if fetchedJob.GetStatus() != dbpb.JobStatus_JOB_STATUS_PARKED {
+		t.Errorf("job status = %v, want PARKED", fetchedJob.GetStatus())
+	}
+
+	// A LATE park is a no-op (the execution is no longer RUNNING).
+	again, err := client.ParkExecution(ctx, &dbpb.ParkExecutionRequest{
+		JobId: job.GetId(), AgentName: "dev-agent", GateStep: "approve",
+	})
+	if err != nil {
+		t.Fatalf("late ParkExecution: %v", err)
+	}
+	if again.GetParked() {
+		t.Error("late park reported parked=true, want false (immunity)")
+	}
+
+	// SIMULATE A LONG GATE WAIT: rewind parked_at 90s so the upcoming resume
+	// banks a realistic park duration (the clock-freeze scenario: a gate
+	// opened Friday, approved Monday).
+	if err := gdb.Model(&models.JobExecution{}).Where("id = ?", exec.ID).
+		UpdateColumn("parked_at", time.Now().UTC().Add(-90*time.Second)).Error; err != nil {
+		t.Fatalf("rewind parked_at: %v", err)
+	}
+
+	// RESUME: execution + job flip back to RUNNING; a late resume is a no-op.
+	resumeResp, err := client.ResumeExecution(ctx, &dbpb.ResumeExecutionRequest{
+		JobId: job.GetId(), AgentName: "dev-agent",
+	})
+	if err != nil {
+		t.Fatalf("ResumeExecution: %v", err)
+	}
+	if !resumeResp.GetResumed() {
+		t.Fatal("ResumeExecution did not resume, want resumed=true")
+	}
+	if err := gdb.First(&parked, exec.ID).Error; err != nil {
+		t.Fatalf("reload execution: %v", err)
+	}
+	if parked.Status != models.JobStatusRunning {
+		t.Errorf("execution status = %q, want running", parked.Status)
+	}
+	if parked.ParkCheckpoint == nil {
+		t.Error("resume wiped the checkpoint; it stays as history")
+	}
+	// The 90s park duration joined ParkedTotal at resume.
+	if parked.ParkedTotal < 85*time.Second || parked.ParkedTotal > 2*time.Minute {
+		t.Errorf("parked_total = %v, want ~90s (the banked park duration)", parked.ParkedTotal)
+	}
+	// A SECOND park subtracts the PRIOR bank: the newly computed elapsed is
+	// the execution's active time (~1m) LESS the banked 90s, clamped at zero.
+	if _, err := client.ParkExecution(ctx, &dbpb.ParkExecutionRequest{
+		JobId: job.GetId(), AgentName: "dev-agent", GateStep: "approve",
+	}); err != nil {
+		t.Fatalf("second ParkExecution: %v", err)
+	}
+	if err := gdb.First(&parked, exec.ID).Error; err != nil {
+		t.Fatalf("reload execution: %v", err)
+	}
+	if parked.ParkCheckpoint == nil || parked.ParkCheckpoint.ElapsedBeforePark > 30*time.Second {
+		t.Errorf("second park elapsed = %+v, want the prior bank subtracted (<30s)", parked.ParkCheckpoint)
+	}
+	if _, err := client.ResumeExecution(ctx, &dbpb.ResumeExecutionRequest{
+		JobId: job.GetId(), AgentName: "dev-agent",
+	}); err != nil {
+		t.Fatalf("third ResumeExecution: %v", err)
+	}
+	if err := gdb.First(&parked, exec.ID).Error; err != nil {
+		t.Fatalf("reload execution: %v", err)
+	}
+	if parked.ParkedTotal < 85*time.Second {
+		t.Errorf("parked_total = %v, want the SUMMED park durations (>=85s)", parked.ParkedTotal)
+	}
+	againResume, err := client.ResumeExecution(ctx, &dbpb.ResumeExecutionRequest{
+		JobId: job.GetId(), AgentName: "dev-agent",
+	})
+	if err != nil {
+		t.Fatalf("late ResumeExecution: %v", err)
+	}
+	if againResume.GetResumed() {
+		t.Error("late resume reported resumed=true, want false")
+	}
+}
+
+// TestResolveApprovalParkedPoses verifies the F-13.1 decision semantics for
+// a PARKED job: approval LEAVES the job parked (the orchestrator wakes it —
+// ResumeExecution + the resume worker), while rejection fails the job AND
+// finalizes the parked execution (no worker exists to report).
+func TestResolveApprovalParkedPoses(t *testing.T) {
+	client, gdb := startServerDB(t)
+	ctx := context.Background()
+
+	setup := func(name string) (int64, *models.JobExecution) {
+		job, err := client.CreateJob(ctx, &dbpb.CreateJobRequest{Name: name})
+		if err != nil {
+			t.Fatalf("CreateJob: %v", err)
+		}
+		if _, err := client.UpdateJob(ctx, &dbpb.UpdateJobRequest{
+			Id: job.GetId(), Status: dbpb.JobStatus_JOB_STATUS_RUNNING, StartedAt: timestamppb.Now(),
+		}); err != nil {
+			t.Fatalf("UpdateJob: %v", err)
+		}
+		exec := &models.JobExecution{
+			JobID: uint(job.GetId()), AgentName: "dev-agent", Attempt: 1,
+			Status: models.JobStatusRunning, StartedAt: ptrTime(time.Now().UTC()),
+		}
+		if err := gdb.Create(exec).Error; err != nil {
+			t.Fatalf("seed execution: %v", err)
+		}
+		if _, err := client.ParkExecution(ctx, &dbpb.ParkExecutionRequest{
+			JobId: job.GetId(), AgentName: "dev-agent", GateStep: "approve",
+		}); err != nil {
+			t.Fatalf("ParkExecution: %v", err)
+		}
+		return job.GetId(), exec
+	}
+
+	// APPROVE on a parked job: the decision is recorded, the job STAYS parked
+	// (the wake-up is orchestrated), the execution stays parked.
+	jobID, exec := setup("parked-approved")
+	resp, err := client.ResolveApproval(ctx, &dbpb.ResolveApprovalRequest{
+		JobId: jobID, Decision: "approved", Actor: "alice", DecidedAt: timestamppb.Now(),
+	})
+	if err != nil {
+		t.Fatalf("ResolveApproval: %v", err)
+	}
+	if !resp.GetResolved() {
+		t.Fatal("parked job was not resolved, want resolved=true")
+	}
+	fetched, err := client.GetJob(ctx, &dbpb.GetJobRequest{Id: jobID})
+	if err != nil {
+		t.Fatalf("GetJob: %v", err)
+	}
+	if fetched.GetApprovalDecision() != "approved" {
+		t.Errorf("decision = %q, want approved", fetched.GetApprovalDecision())
+	}
+	if fetched.GetStatus() != dbpb.JobStatus_JOB_STATUS_PARKED {
+		t.Errorf("status = %v, want PARKED (orchestrator wakes it)", fetched.GetStatus())
+	}
+	var reloaded models.JobExecution
+	if err := gdb.First(&reloaded, exec.ID).Error; err != nil {
+		t.Fatalf("reload execution: %v", err)
+	}
+	if reloaded.Status != models.JobStatusParked {
+		t.Errorf("execution status = %q, want parked (until resumed)", reloaded.Status)
+	}
+
+	// REJECT on a parked job: the job fails AND the parked execution is
+	// finalized (no worker to report).
+	jobID2, exec2 := setup("parked-rejected")
+	resp, err = client.ResolveApproval(ctx, &dbpb.ResolveApprovalRequest{
+		JobId: jobID2, Decision: "rejected", Actor: "bob", DecidedAt: timestamppb.Now(),
+	})
+	if err != nil {
+		t.Fatalf("ResolveApproval: %v", err)
+	}
+	if !resp.GetResolved() {
+		t.Fatal("parked job was not resolved, want resolved=true")
+	}
+	fetched2, err := client.GetJob(ctx, &dbpb.GetJobRequest{Id: jobID2})
+	if err != nil {
+		t.Fatalf("GetJob: %v", err)
+	}
+	if fetched2.GetStatus() != dbpb.JobStatus_JOB_STATUS_FAILED {
+		t.Errorf("status = %v, want FAILED (rejected)", fetched2.GetStatus())
+	}
+	var reloaded2 models.JobExecution
+	if err := gdb.First(&reloaded2, exec2.ID).Error; err != nil {
+		t.Fatalf("reload execution: %v", err)
+	}
+	if reloaded2.Status != models.JobStatusFailed {
+		t.Errorf("execution status = %q, want failed (finalized by the rejection)", reloaded2.Status)
+	}
+
+	// CANCEL on a parked job (F-13.1): the job is cancelled AND the parked
+	// execution is finalized (no worker to report — the worker evaporated at
+	// the gate).
+	jobID3, exec3 := setup("parked-cancelled")
+	cancelResp, err := client.CancelJob(ctx, &dbpb.CancelJobRequest{
+		Id: jobID3, FinishedAt: timestamppb.Now(),
+	})
+	if err != nil {
+		t.Fatalf("CancelJob: %v", err)
+	}
+	if !cancelResp.GetCancelled() {
+		t.Fatal("parked job was not cancelled, want cancelled=true")
+	}
+	fetched3, err := client.GetJob(ctx, &dbpb.GetJobRequest{Id: jobID3})
+	if err != nil {
+		t.Fatalf("GetJob: %v", err)
+	}
+	if fetched3.GetStatus() != dbpb.JobStatus_JOB_STATUS_CANCELLED {
+		t.Errorf("status = %v, want CANCELLED", fetched3.GetStatus())
+	}
+	var reloaded3 models.JobExecution
+	if err := gdb.First(&reloaded3, exec3.ID).Error; err != nil {
+		t.Fatalf("reload execution: %v", err)
+	}
+	if reloaded3.Status != models.JobStatusCancelled {
+		t.Errorf("execution status = %q, want cancelled (finalized by the cancellation)", reloaded3.Status)
+	}
+}
+
+// TestStartJobExecutionResumeFlavor exercises the F-13.1 resume flavor of
+// StartJobExecution: a PARKED execution whose gate was APPROVED is REVIVED
+// by a resume-flagged start (execution + job flip back to running, the park
+// duration banks into ParkedTotal, the checkpoint stays as the resume
+// directive's fuel). A resume that finds no parked execution declines.
+func TestStartJobExecutionResumeFlavor(t *testing.T) {
+	client, gdb := startServerDB(t)
+	ctx := context.Background()
+
+	job, err := client.CreateJob(ctx, &dbpb.CreateJobRequest{Name: "tf-resume"})
+	if err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+	if _, err := client.UpdateJob(ctx, &dbpb.UpdateJobRequest{
+		Id: job.GetId(), Status: dbpb.JobStatus_JOB_STATUS_RUNNING, StartedAt: timestamppb.Now(),
+	}); err != nil {
+		t.Fatalf("UpdateJob: %v", err)
+	}
+	exec := &models.JobExecution{
+		JobID: uint(job.GetId()), AgentName: "dev-agent", Attempt: 1,
+		Status: models.JobStatusRunning, StartedAt: ptrTime(time.Now().UTC().Add(-time.Minute)),
+	}
+	if err := gdb.Create(exec).Error; err != nil {
+		t.Fatalf("seed execution: %v", err)
+	}
+	// Park it (the checkpoint lands), then APPROVE the gate (the job stays
+	// parked — the orchestrator owns the wake).
+	if _, err := client.ParkExecution(ctx, &dbpb.ParkExecutionRequest{
+		JobId: job.GetId(), AgentName: "dev-agent", GateStep: "approve",
+		StepResults: []*dbpb.StepResult{{Name: "plan", Status: dbpb.StepStatus_STEP_STATUS_SUCCEEDED}},
+	}); err != nil {
+		t.Fatalf("ParkExecution: %v", err)
+	}
+	if _, err := client.ResolveApproval(ctx, &dbpb.ResolveApprovalRequest{
+		JobId: job.GetId(), Decision: "approved", Actor: "alice", DecidedAt: timestamppb.Now(),
+	}); err != nil {
+		t.Fatalf("ResolveApproval: %v", err)
+	}
+	// Simulate a long gate wait so the banking is observable.
+	if err := gdb.Model(&models.JobExecution{}).Where("id = ?", exec.ID).
+		UpdateColumn("parked_at", time.Now().UTC().Add(-90*time.Second)).Error; err != nil {
+		t.Fatalf("rewind parked_at: %v", err)
+	}
+
+	// The RESUME-FLAGGED start revives the parked execution.
+	resp, err := client.StartJobExecution(ctx, &dbpb.StartJobExecutionRequest{
+		JobId: job.GetId(), AgentName: "dev-agent", Resume: true,
+	})
+	if err != nil {
+		t.Fatalf("StartJobExecution(resume): %v", err)
+	}
+	if !resp.GetStarted() {
+		t.Fatal("resume start did not revive the execution, want started=true")
+	}
+	var reloaded models.JobExecution
+	if err := gdb.First(&reloaded, exec.ID).Error; err != nil {
+		t.Fatalf("reload execution: %v", err)
+	}
+	if reloaded.Status != models.JobStatusRunning {
+		t.Errorf("execution status = %q, want running (revived)", reloaded.Status)
+	}
+	if reloaded.ParkedTotal < 85*time.Second {
+		t.Errorf("parked_total = %v, want ~90s (the banked park duration)", reloaded.ParkedTotal)
+	}
+	if reloaded.ParkCheckpoint == nil || reloaded.ParkCheckpoint.GateStep != "approve" {
+		t.Errorf("checkpoint = %+v, want it PRESERVED (the resume directive's fuel)", reloaded.ParkCheckpoint)
+	}
+	fetched, err := client.GetJob(ctx, &dbpb.GetJobRequest{Id: job.GetId()})
+	if err != nil {
+		t.Fatalf("GetJob: %v", err)
+	}
+	if fetched.GetStatus() != dbpb.JobStatus_JOB_STATUS_RUNNING {
+		t.Errorf("job status = %v, want RUNNING (revived)", fetched.GetStatus())
+	}
+
+	// A SECOND resume-flagged start declines (the execution is running
+	// again — no parked execution to revive).
+	again, err := client.StartJobExecution(ctx, &dbpb.StartJobExecutionRequest{
+		JobId: job.GetId(), AgentName: "dev-agent", Resume: true,
+	})
+	if err != nil {
+		t.Fatalf("second StartJobExecution(resume): %v", err)
+	}
+	if again.GetStarted() {
+		t.Error("second resume start reported started=true, want false (nothing parked)")
+	}
+}
+
+// ptrTime is a convenience for seeding nullable timestamps in tests.
+func ptrTime(t time.Time) *time.Time { return &t }
+
+// TestSynthesizeLeadingEdgeGate covers the F-13.1 leading-edge synthesis
+// matrix: an authored head approval step synthesizes (with its gate identity),
+// an environment-required gate synthesizes (fixed step name + message), the
+// job's override beats the environment's flag, a mid-job gate does NOT
+// synthesize (runtime parking owns those), a non-gated job does not
+// synthesize, and a job that is no longer pending is left untouched.
+func TestSynthesizeLeadingEdgeGate(t *testing.T) {
+	client, gdb := startServerDB(t)
+	ctx := context.Background()
+
+	createJob := func(name string, spec *dbpb.JobSpec) int64 {
+		job, err := client.CreateJob(ctx, &dbpb.CreateJobRequest{Name: name, Spec: spec})
+		if err != nil {
+			t.Fatalf("CreateJob(%s): %v", name, err)
+		}
+		return job.GetId()
+	}
+	authoredHead := &dbpb.JobSpec{Steps: []*dbpb.JobStep{
+		{
+			Type: "approval",
+			Params: map[string]*dbpb.ParamValue{
+				"message":   {String_: "Ship it?"},
+				"approvers": {Strings: []string{"team-platform"}},
+				"quorum":    {String_: "2"},
+			},
+		},
+		{Type: "", Params: map[string]*dbpb.ParamValue{"command": {String_: "echo hi"}}},
+	}}
+	midJob := &dbpb.JobSpec{Steps: []*dbpb.JobStep{
+		{Params: map[string]*dbpb.ParamValue{"command": {String_: "echo plan"}}},
+		{Type: "approval", Params: map[string]*dbpb.ParamValue{"message": {String_: "Apply?"}}},
+	}}
+
+	// An authored head gate synthesizes: the job flips to awaiting_approval
+	// with the gate's identity recorded.
+	headID := createJob("head-gate", authoredHead)
+	resp, err := client.SynthesizeLeadingEdgeGate(ctx, &dbpb.SynthesizeLeadingEdgeGateRequest{JobId: headID})
+	if err != nil {
+		t.Fatalf("SynthesizeLeadingEdgeGate(authored head): %v", err)
+	}
+	if !resp.GetSynthesized() {
+		t.Fatal("authored head gate was not synthesized")
+	}
+	fetched, err := client.GetJob(ctx, &dbpb.GetJobRequest{Id: headID})
+	if err != nil {
+		t.Fatalf("GetJob: %v", err)
+	}
+	if fetched.GetStatus() != dbpb.JobStatus_JOB_STATUS_AWAITING_APPROVAL {
+		t.Errorf("status = %v, want AWAITING_APPROVAL", fetched.GetStatus())
+	}
+	if fetched.GetApprovalMessage() != "Ship it?" {
+		t.Errorf("message = %q, want %q", fetched.GetApprovalMessage(), "Ship it?")
+	}
+	if fetched.GetApprovalStep() != "step0" {
+		t.Errorf("step = %q, want step0 (positional identity)", fetched.GetApprovalStep())
+	}
+	if len(fetched.GetApprovalApprovers()) != 1 || fetched.GetApprovalApprovers()[0] != "team-platform" {
+		t.Errorf("approvers = %v, want [team-platform]", fetched.GetApprovalApprovers())
+	}
+	if fetched.GetApprovalQuorum() != 2 {
+		t.Errorf("quorum = %d, want 2", fetched.GetApprovalQuorum())
+	}
+	if fetched.GetApprovalRequestedAt() == nil {
+		t.Error("approval_requested_at not stamped")
+	}
+	// A TEMPLATE message is RENDERED at synthesis (F-13.1): no worker ever
+	// runs for a leading-edge gate, so nothing else would render it — the
+	// reviewer would stare at the raw template. Rendered against the empty-
+	// context shape (the job's identity, the run's params/identity).
+	tmplHead := &dbpb.JobSpec{Steps: []*dbpb.JobStep{
+		{
+			Type: "approval",
+			Params: map[string]*dbpb.ParamValue{
+				"message": {String_: "release {{ .job.Name }} (env={{ .run.Trigger }})"},
+			},
+		},
+	}}
+	tmplID := createJob("tmpl-head-gate", tmplHead)
+	// Seed the run's trigger identity directly (neither CreateJob nor
+	// UpdateJob carries trigger fields — they are denormalized from the run
+	// at instantiation; the renderer reads them off the job row).
+	if err := gdb.Model(&models.Job{}).Where("id = ?", uint(tmplID)).
+		Updates(map[string]any{"trigger_type": "cron", "trigger_name": "nightly"}).Error; err != nil {
+		t.Fatalf("seed trigger: %v", err)
+	}
+	if _, err := client.SynthesizeLeadingEdgeGate(ctx, &dbpb.SynthesizeLeadingEdgeGateRequest{JobId: tmplID}); err != nil {
+		t.Fatalf("SynthesizeLeadingEdgeGate(template head): %v", err)
+	}
+	tmplFetched, err := client.GetJob(ctx, &dbpb.GetJobRequest{Id: tmplID})
+	if err != nil {
+		t.Fatalf("GetJob: %v", err)
+	}
+	if want := "release tmpl-head-gate (env=cron)"; tmplFetched.GetApprovalMessage() != want {
+		t.Errorf("template message = %q, want %q (rendered at synthesis)", tmplFetched.GetApprovalMessage(), want)
+	}
+
+	// A SECOND synthesis is a no-op (the job is no longer pending).
+	again, err := client.SynthesizeLeadingEdgeGate(ctx, &dbpb.SynthesizeLeadingEdgeGateRequest{JobId: headID})
+	if err != nil {
+		t.Fatalf("second SynthesizeLeadingEdgeGate: %v", err)
+	}
+	if again.GetSynthesized() {
+		t.Error("second synthesis reported synthesized=true, want false (no longer pending)")
+	}
+
+	// An environment-required gate synthesizes with the FIXED step name and
+	// the plain message.
+	if _, err := client.CreateEnvironment(ctx, &dbpb.CreateEnvironmentRequest{
+		Name: "prod", RequiresApproval: true,
+	}); err != nil {
+		t.Fatalf("CreateEnvironment: %v", err)
+	}
+	envJob, err := client.CreateJob(ctx, &dbpb.CreateJobRequest{
+		Name: "deploy", TargetGroup: "linux",
+		Spec: &dbpb.JobSpec{Steps: []*dbpb.JobStep{{Params: map[string]*dbpb.ParamValue{"command": {String_: "echo deploy"}}}}},
+	})
+	if err != nil {
+		t.Fatalf("CreateJob(deploy): %v", err)
+	}
+	// Stamp the environment onto the job (CreateJob does not carry it; the
+	// run instantiation denormalizes it — emulate that here).
+	if err := gdb.Model(&models.Job{}).Where("id = ?", envJob.GetId()).
+		Update("environment", "prod").Error; err != nil {
+		t.Fatalf("stamp environment: %v", err)
+	}
+	resp, err = client.SynthesizeLeadingEdgeGate(ctx, &dbpb.SynthesizeLeadingEdgeGateRequest{JobId: envJob.GetId()})
+	if err != nil {
+		t.Fatalf("SynthesizeLeadingEdgeGate(environment): %v", err)
+	}
+	if !resp.GetSynthesized() {
+		t.Fatal("environment gate was not synthesized")
+	}
+	fetched, err = client.GetJob(ctx, &dbpb.GetJobRequest{Id: envJob.GetId()})
+	if err != nil {
+		t.Fatalf("GetJob(deploy): %v", err)
+	}
+	if fetched.GetApprovalStep() != "environment-approval" {
+		t.Errorf("step = %q, want environment-approval", fetched.GetApprovalStep())
+	}
+	if fetched.GetApprovalMessage() == "" {
+		t.Error("environment gate message is empty")
+	}
+
+	// A MID-JOB gate does not synthesize (runtime parking owns those).
+	midID := createJob("mid-gate", midJob)
+	resp, err = client.SynthesizeLeadingEdgeGate(ctx, &dbpb.SynthesizeLeadingEdgeGateRequest{JobId: midID})
+	if err != nil {
+		t.Fatalf("SynthesizeLeadingEdgeGate(mid-job): %v", err)
+	}
+	if resp.GetSynthesized() {
+		t.Error("mid-job gate synthesized, want false (runtime parking owns it)")
+	}
+	fetched, err = client.GetJob(ctx, &dbpb.GetJobRequest{Id: midID})
+	if err != nil {
+		t.Fatalf("GetJob(mid-gate): %v", err)
+	}
+	if fetched.GetStatus() != dbpb.JobStatus_JOB_STATUS_PENDING {
+		t.Errorf("status = %v, want PENDING (mid-job gate does not synthesize)", fetched.GetStatus())
+	}
+
+	// A non-gated job does not synthesize.
+	plainID := createJob("plain", &dbpb.JobSpec{Steps: []*dbpb.JobStep{
+		{Params: map[string]*dbpb.ParamValue{"command": {String_: "echo hi"}}},
+	}})
+	resp, err = client.SynthesizeLeadingEdgeGate(ctx, &dbpb.SynthesizeLeadingEdgeGateRequest{JobId: plainID})
+	if err != nil {
+		t.Fatalf("SynthesizeLeadingEdgeGate(plain): %v", err)
+	}
+	if resp.GetSynthesized() {
+		t.Error("plain job synthesized, want false")
+	}
+
+	// A job that is no longer pending is left untouched (a concurrent start
+	// won): drive the head-gate job to running and re-request.
+	if _, err := client.UpdateJob(ctx, &dbpb.UpdateJobRequest{
+		Id: headID, Status: dbpb.JobStatus_JOB_STATUS_RUNNING, StartedAt: timestamppb.Now(),
+	}); err != nil {
+		t.Fatalf("UpdateJob(running): %v", err)
+	}
+	thirdID := createJob("third", authoredHead)
+	if _, err := client.UpdateJob(ctx, &dbpb.UpdateJobRequest{
+		Id: thirdID, Status: dbpb.JobStatus_JOB_STATUS_RUNNING, StartedAt: timestamppb.Now(),
+	}); err != nil {
+		t.Fatalf("UpdateJob(running): %v", err)
+	}
+	resp, err = client.SynthesizeLeadingEdgeGate(ctx, &dbpb.SynthesizeLeadingEdgeGateRequest{JobId: thirdID})
+	if err != nil {
+		t.Fatalf("SynthesizeLeadingEdgeGate(non-pending): %v", err)
+	}
+	if resp.GetSynthesized() {
+		t.Error("non-pending job synthesized, want false")
+	}
+}
+
+// TestResolveApprovalLeadingEdgePose verifies the F-13.1 decision semantics
+// for a LEADING-EDGE gated job (synthesized, no execution ever existed):
+// approval flips it BACK TO PENDING (the ordinary dispatch machinery takes it
+// from there); rejection fails it outright.
+func TestResolveApprovalLeadingEdgePose(t *testing.T) {
+	client := startServer(t)
+	ctx := context.Background()
+
+	setup := func(name string) int64 {
+		job, err := client.CreateJob(ctx, &dbpb.CreateJobRequest{
+			Name: name,
+			Spec: &dbpb.JobSpec{Steps: []*dbpb.JobStep{
+				{Type: "approval", Params: map[string]*dbpb.ParamValue{"message": {String_: "Ship it?"}}},
+			}},
+		})
+		if err != nil {
+			t.Fatalf("CreateJob(%s): %v", name, err)
+		}
+		resp, err := client.SynthesizeLeadingEdgeGate(ctx, &dbpb.SynthesizeLeadingEdgeGateRequest{JobId: job.GetId()})
+		if err != nil {
+			t.Fatalf("SynthesizeLeadingEdgeGate(%s): %v", name, err)
+		}
+		if !resp.GetSynthesized() {
+			t.Fatalf("%s: gate was not synthesized", name)
+		}
+		return job.GetId()
+	}
+
+	// APPROVE on a leading-edge job: the decision is recorded and the job
+	// flips back to PENDING (ready for ordinary dispatch).
+	approvedID := setup("lead-approved")
+	resp, err := client.ResolveApproval(ctx, &dbpb.ResolveApprovalRequest{
+		JobId: approvedID, Decision: "approved", Actor: "alice", DecidedAt: timestamppb.Now(),
+	})
+	if err != nil {
+		t.Fatalf("ResolveApproval(approved): %v", err)
+	}
+	if !resp.GetResolved() {
+		t.Fatal("leading-edge job was not resolved")
+	}
+	fetched, err := client.GetJob(ctx, &dbpb.GetJobRequest{Id: approvedID})
+	if err != nil {
+		t.Fatalf("GetJob: %v", err)
+	}
+	if fetched.GetApprovalDecision() != "approved" {
+		t.Errorf("decision = %q, want approved", fetched.GetApprovalDecision())
+	}
+	if fetched.GetStatus() != dbpb.JobStatus_JOB_STATUS_PENDING {
+		t.Errorf("status = %v, want PENDING (dispatch takes it from there)", fetched.GetStatus())
+	}
+
+	// REJECT on a leading-edge job: the job fails outright.
+	rejectedID := setup("lead-rejected")
+	resp, err = client.ResolveApproval(ctx, &dbpb.ResolveApprovalRequest{
+		JobId: rejectedID, Decision: "rejected", Actor: "bob", DecidedAt: timestamppb.Now(),
+	})
+	if err != nil {
+		t.Fatalf("ResolveApproval(rejected): %v", err)
+	}
+	if !resp.GetResolved() {
+		t.Fatal("leading-edge job was not resolved")
+	}
+	fetched, err = client.GetJob(ctx, &dbpb.GetJobRequest{Id: rejectedID})
+	if err != nil {
+		t.Fatalf("GetJob(rejected): %v", err)
+	}
+	if fetched.GetStatus() != dbpb.JobStatus_JOB_STATUS_FAILED {
+		t.Errorf("status = %v, want FAILED (rejected)", fetched.GetStatus())
+	}
+}
+
 // TestUpdateJobIgnoresLateReportOnTerminalJob verifies that a status report
 // from a target on a job that already reached a terminal state is a no-op
 // (F-05): a late report (e.g. a target that finished just as it was

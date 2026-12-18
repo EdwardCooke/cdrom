@@ -172,6 +172,20 @@ declared value.
   (`awaiting_approval`), renders its `message` against the condition context,
   and polls `CheckApproval`; decided via `POST /api/jobs/{id}/approve|reject`.
   Gate is job-level: one approval unblocks every agent of a fan-out job.
+  **F-13.1 removes the residency**: leading-edge gates synthesize at dispatch
+  (`SynthesizeLeadingEdgeGate` — the job flips to `awaiting_approval` with NO
+  worker ever spawned; approval flips it back to `pending`); mid-job gates
+  evaporate the worker after a grace window (`park_after` step param >
+  `approval.park_after` config / `CDROM_APPROVAL_PARK_AFTER` > 30 s default;
+  negative disables): the handler checkpoints the execution via the API's
+  `ParkJobExecution` (gate step + recorded step results + server-banked
+  elapsed time) and exits with the RESERVED DETACH CODE 5 (the agent
+  recognizes it — no zombie reconciliation). The execution PARKS
+  (`JOB_STATUS_PARKED`); approval nudges the agents (assignment event), whose
+  `StartJobExecution` RESUME flavor revives the parked execution and mints a
+  fresh token; the worker's `GetJob` carries the resume directive and the
+  executor replays from the gate (prior steps seeded, timeout clock excluding
+  the banked park time). See `docs/features/f-13.1-parked-gates.md`.
 - **Concurrency admission (F-16).** The job's slots — one per concurrency key
   (keys are OR'd — blocked while any is held), the target group's cap, and the
   global cap — are charged DURABLY AND ATOMICALLY WHEN THE JOB STARTS:
@@ -243,6 +257,7 @@ One spec per feature under `docs/features/`. Done unless marked *(planned)*:
 | F-11 | Pipeline versioning (immutable snapshots; run binds to active-at-start) | [f-11](docs/features/f-11-pipeline-versioning.md) |
 | F-12 | Secrets management (AES-256-GCM; API decrypts at dispatch; log redaction) | [f-12](docs/features/f-12-secrets-management.md) |
 | F-13 | Approval gates (`approval` step; `awaiting_approval`; decide endpoints) | [f-13](docs/features/f-13-approval-gates.md) |
+| F-13.1 | Parked gates — gates cost no residency: leading-edge gates synthesize at dispatch (no worker until decided); mid-job gates EVAPORATE the worker after a grace window (execution PARKS with step outputs checkpointed; approval spawns a resume worker replaying from the gate; the timeout clock freezes while parked) | [f-13.1](docs/features/f-13.1-parked-gates.md) |
 | F-14 | Roles & permissions (deny-by-default RBAC; `internal/authz`) | [f-14](docs/features/f-14-rbac.md) |
 | F-15 | Audit log (local rotating file + durable DB copy; `GET /api/audit`) | [f-15](docs/features/f-15-audit-log.md) |
 | F-16 | Concurrency control & queueing (regex-rule limits; concurrency keys) | [f-16](docs/features/f-16-concurrency-queueing.md) |
@@ -519,3 +534,6 @@ snapshot on reconnect.
 - **Event-log retention (F-23, remaining).** The `events` table is an
   unpruned append-only log; partitioning by `created_at` + a retention
   schedule is a deployment concern to add when growth warrants it.
+
+## AI Instructions
+* An empty search result is definitive after one attempt — never re-query the same absence with varied spellings.

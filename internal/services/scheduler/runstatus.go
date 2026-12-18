@@ -123,6 +123,7 @@ func (s *Server) runsWithLiveJobs(ctx context.Context, db runStatusDB) ([]*dbpb.
 		dbpb.JobStatus_JOB_STATUS_RUNNING,
 		dbpb.JobStatus_JOB_STATUS_AWAITING_APPROVAL,
 		dbpb.JobStatus_JOB_STATUS_AWAITING_PROCEED,
+		dbpb.JobStatus_JOB_STATUS_PARKED,
 	} {
 		response, err := db.ListJobs(ctx, &dbpb.ListJobsRequest{Status: status})
 		if err != nil {
@@ -309,8 +310,9 @@ func deriveRunStatus(jobs []*dbpb.Job) models.RunStatus {
 			return models.RunStatusFailed
 		case dbpb.JobStatus_JOB_STATUS_CANCELLED:
 			anyCancelled = true
-		case dbpb.JobStatus_JOB_STATUS_PENDING, dbpb.JobStatus_JOB_STATUS_RUNNING, dbpb.JobStatus_JOB_STATUS_AWAITING_APPROVAL, dbpb.JobStatus_JOB_STATUS_AWAITING_PROCEED:
-			// Awaiting approval (F-13) and awaiting proceed (F-17) are
+		case dbpb.JobStatus_JOB_STATUS_PENDING, dbpb.JobStatus_JOB_STATUS_RUNNING, dbpb.JobStatus_JOB_STATUS_AWAITING_APPROVAL, dbpb.JobStatus_JOB_STATUS_AWAITING_PROCEED, dbpb.JobStatus_JOB_STATUS_PARKED:
+			// Awaiting approval (F-13), awaiting proceed (F-17), and PARKED
+			// (F-13.1 — the worker evaporated, the job awaits a human) are
 			// in-flight: a job paused at an approval gate or held by a manual
 			// environment keeps the run running until it is resolved.
 			anyInFlight = true

@@ -655,6 +655,13 @@ stateDiagram-v2
     AWAITING_APPROVAL --> FAILED: rejected
     AWAITING_APPROVAL --> CANCELLED: cancel requested
     AWAITING_APPROVAL --> TIMED_OUT: job timeout / watchdog reap
+    PENDING --> AWAITING_APPROVAL: leading-edge gate synthesized (F-13.1, no worker ever spawned)
+    AWAITING_APPROVAL --> PENDING: leading-edge gate approved (ordinary dispatch takes it from there)
+    RUNNING --> PARKED: mid-job gate grace window elapsed (F-13.1, worker detached)
+    AWAITING_APPROVAL --> PARKED: mid-job gate grace window elapsed (F-13.1, worker detached)
+    PARKED --> RUNNING: gate approved (resume worker replays from the gate)
+    PARKED --> FAILED: rejected (parked execution finalized)
+    PARKED --> CANCELLED: cancel requested (parked execution finalized)
     PENDING --> AWAITING_PROCEED: manual environment hold (F-17)
     AWAITING_PROCEED --> RUNNING: proceed (F-17)
     AWAITING_PROCEED --> CANCELLED: cancel requested
@@ -991,7 +998,9 @@ internal/
   logstream/  executor.LogSink that streams a job's step output to the API's
               StreamJobLogs RPC (bounded queue, drop-on-full; used by agent + agent)
   tokenexchange/ executor.TokenExchange via the API's ExchangeJobToken (agent + agent)
-  approval/   approval gate (F-13): report awaiting_approval + poll CheckApproval
+  approval/   approval gate (F-13): report awaiting_approval + poll CheckApproval;
+              also the park support (F-13.1): checkpoint the execution via the
+              API's ParkJobExecution before the worker voluntarily detaches
   target/     shared execution layer for agent + agent (run context, status
               reporting, post-run decision; agent supplies the StepBarrier)
   executor/   shared job-step executor: the generic dispatch engine (selects a
@@ -1297,3 +1306,7 @@ node-network agent whose workers are Pods sets a routable bind, e.g.
 mid-life reconnector reunite with a successor incarnation) and
 `CDROM_SHUTDOWN_GRACE` / `CDROM_SHUTDOWN_KILL_GRACE` (the graceful-stop
 ordering's horizons: drain → interrupt → kill; defaults 30 s / 5 s).
+F-13.1 adds `CDROM_APPROVAL_PARK_AFTER` (the approval gate's grace window
+before the waiting worker checkpoints the execution and voluntarily detaches;
+default 30 s; a step's `park_after` parameter overrides it per gate, and a
+negative value disables parking — the worker waits indefinitely).

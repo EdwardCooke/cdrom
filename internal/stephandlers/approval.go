@@ -47,12 +47,48 @@ const (
 	ParamMessage   = "message"
 	ParamApprovers = "approvers"
 	ParamQuorum    = "quorum"
+	// ParamParkAfter overrides the DEFAULT grace window (config
+	// approval.park_after / CDROM_APPROVAL_PARK_AFTER) for THIS gate (F-13.1):
+	// a Go duration string (e.g. "45s"). Positive values extend or shorten the
+	// wait before the worker voluntarily detaches; zero/absent falls back to
+	// the configured default. Negative values DISABLE parking for the gate
+	// (the worker waits indefinitely — the F-13 behaviour).
+	ParamParkAfter = "park_after"
 )
 
 // approvalPollInterval is how often the approval handler polls the API for the
 // gate's decision while the job waits. It is a variable (not a constant) so
 // tests can shorten it.
 var approvalPollInterval = 1 * time.Second
+
+// defaultParkAfter is the fallback grace window when NEITHER the step's
+// park_after param NOR the target's configuration sets one (F-13.1): thirty
+// seconds absorbs scripted/fast approvals without paying the respawn cost,
+// while keeping residency bounded. The target's config (approval.park_after /
+// CDROM_APPROVAL_PARK_AFTER) overrides this default; the handler receives the
+// EFFECTIVE value through the context (see ContextWithParkWindow).
+const defaultParkAfter = 30 * time.Second
+
+type parkWindowKey struct{}
+
+// ContextWithParkWindow returns a context that carries d, the EFFECTIVE grace
+// window for approval gates on this target (F-13.1): the execution target
+// resolves it from its configuration (approval.park_after /
+// CDROM_APPROVAL_PARK_AFTER, falling back to defaultParkAfter) and sets it
+// before running the job's spec. A non-positive d disables parking (the
+// handler waits indefinitely — the F-13 behaviour).
+func ContextWithParkWindow(ctx context.Context, d time.Duration) context.Context {
+	return context.WithValue(ctx, parkWindowKey{}, d)
+}
+
+// parkWindowFromContext returns the effective grace window carried by ctx, or
+// the default when none is set.
+func parkWindowFromContext(ctx context.Context) time.Duration {
+	if d, ok := ctx.Value(parkWindowKey{}).(time.Duration); ok {
+		return d
+	}
+	return defaultParkAfter
+}
 
 func init() {
 	executor.RegisterStepType(TypeApproval, runApprovalStep)
@@ -125,9 +161,27 @@ func runApprovalStep(ctx context.Context, step *dbpb.JobStep, logger *slog.Logge
 		}
 	}
 
-	// Poll the gate until it is resolved (approved or rejected) or the job has
-	// been cancelled, or the step's context is done (a timeout, a cancellation
-	// that cancelled the context, or a target shutdown).
+	// Resolve the gate's GRACE WINDOW (F-13.1): the step's `park_after` param
+	// overrides the target's configured window; a NEGATIVE value disables
+	// parking (the worker waits indefinitely — the F-13 behaviour).
+	grace := parkWindowFromContext(ctx)
+	if raw := paramString(step, ParamParkAfter); raw != "" {
+		d, err := time.ParseDuration(strings.TrimSpace(raw))
+		if err != nil {
+			return fmt.Errorf("approval park_after: %q is not a valid duration: %w", raw, err)
+		}
+		grace = d
+	}
+
+	// POLL THE GATE until it is resolved (approved or rejected), the job is
+	// cancelled, the step's context is done (a timeout, a cancellation that
+	// cancelled the context, or a target shutdown), or the GRACE WINDOW
+	// elapses undecided (F-13.1: the worker then checkpoints the execution and
+	// VOLUNTARILY DETACHES — the eviction that makes the wait cost nothing).
+	deadline := time.Time{}
+	if grace > 0 {
+		deadline = time.Now().Add(grace)
+	}
 	for {
 		result, err := gate.CheckApproval(ctx)
 		if err != nil {
@@ -156,13 +210,74 @@ func runApprovalStep(ctx context.Context, step *dbpb.JobStep, logger *slog.Logge
 			}
 			return fmt.Errorf("approval rejected")
 		}
-		// The gate is not resolved yet; wait before polling again.
+		// Undecided: wait before polling again — but honour the grace
+		// window's expiry (F-13.1). At expiry the worker CHECKPOINTS the
+		// execution (the gate step + the recorded step results) and detaches;
+		// a park that LOSES the race (a decision landed meanwhile) falls
+		// through to obeying the decision instead.
+		if !deadline.IsZero() && !time.Now().Before(deadline) {
+			if parked := detachAtGate(ctx, gate, sink); parked {
+				return fmt.Errorf("%w: gate undecided after %s; execution parked", executor.ErrParked, grace)
+			}
+			// The park lost the race: re-check the gate and obey whatever
+			// landed (approved / rejected / cancelled).
+			continue
+		}
 		select {
 		case <-ctx.Done():
 			return approvalContextDone(ctx)
 		case <-time.After(approvalPollInterval):
 		}
 	}
+}
+
+// detachAtGate checkpoints the execution at the gate (F-13.1) and reports the
+// eviction: it snapshots the COLLECTOR's recorded step results (the prior
+// steps' outcomes and outputs — the reviewer's evidence and the resume
+// worker's interpolation fuel) and hands them, with the gate step's name, to
+// the target's park support (the API's ParkJobExecution → the Database
+// service's ParkExecution). It returns whether the park WON the race (the
+// caller then detaches); false means a decision or a terminal report landed
+// first and the caller must obey it instead.
+func detachAtGate(ctx context.Context, gate executor.Approval, sink executor.LogSink) bool {
+	stepName := executor.StepNameFromContext(ctx)
+	var results []executor.StepResult
+	if collector := executor.StepResultCollectorFromContext(ctx); collector != nil {
+		results = collector.All()
+	}
+	parked, err := parkSupportFromContext(ctx).Park(ctx, stepName, results)
+	if err != nil {
+		// A failed checkpoint is fatal to the detach: the execution would be
+		// left RUNNING with no worker (a zombie). Fail the job instead — the
+		// operator can re-run; a silent stall cannot.
+		if sink != nil {
+			sink.WriteStepOutput(stepName, "stderr", []byte("park checkpoint failed: "+err.Error()+"; failing the job"))
+		}
+		return false
+	}
+	if parked && sink != nil {
+		sink.WriteStepOutput(stepName, "stdout", []byte("gate undecided after grace window; execution parked (worker detaching)"))
+	}
+	return parked
+}
+
+// parkSupportFromContext returns the target's ParkSupport (F-13.1), or nil
+// when the target does not support parking. Kept separate from the executor's
+// accessor so the handler degrades gracefully (nil → the park loses → the
+// handler keeps waiting, the F-13 behaviour).
+func parkSupportFromContext(ctx context.Context) executor.ParkSupport {
+	if ps := executor.ParkSupportFromContext(ctx); ps != nil {
+		return ps
+	}
+	return noopParkSupport{}
+}
+
+// noopParkSupport is the degrade-safe ParkSupport for targets without park
+// support: the park always "loses" (the handler keeps waiting, F-13).
+type noopParkSupport struct{}
+
+func (noopParkSupport) Park(context.Context, string, []executor.StepResult) (bool, error) {
+	return false, nil
 }
 
 // approvalContextDone maps a done step context (while waiting at an approval

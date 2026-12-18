@@ -49,6 +49,7 @@ const (
 	API_InitiateRestore_FullMethodName         = "/cdrom.api.v1.API/InitiateRestore"
 	API_GetRun_FullMethodName                  = "/cdrom.api.v1.API/GetRun"
 	API_ReportChildDeath_FullMethodName        = "/cdrom.api.v1.API/ReportChildDeath"
+	API_ParkJobExecution_FullMethodName        = "/cdrom.api.v1.API/ParkJobExecution"
 	API_VerifyJobToken_FullMethodName          = "/cdrom.api.v1.API/VerifyJobToken"
 	API_DiscoverAgentExecutions_FullMethodName = "/cdrom.api.v1.API/DiscoverAgentExecutions"
 )
@@ -229,6 +230,16 @@ type APIClient interface {
 	// instead of riding out the F-03 watchdog. The agent presents its own
 	// agent credential (identity verb, like StartJobExecution).
 	ReportChildDeath(ctx context.Context, in *ReportChildDeathRequest, opts ...grpc.CallOption) (*ReportChildDeathResponse, error)
+	// ParkJobExecution (F-13.1): the worker at an approval gate CHECKPOINTS its
+	// execution and VOLUNTARILY DETACHES. The grace window elapsed without a
+	// decision, so the worker reports the checkpoint (the gate step + the
+	// recorded step results) to the API, which forwards it to the Database
+	// service's ParkExecution (the execution + job flip to PARKED; the
+	// checkpoint is the resume directive's fuel). The worker then exits with
+	// the reserved detach code; the supervising agent recognises it (no zombie
+	// reconciliation). When job-token auth is enabled the caller must present
+	// a job token scoped to the job.
+	ParkJobExecution(ctx context.Context, in *ParkJobExecutionRequest, opts ...grpc.CallOption) (*ParkJobExecutionResponse, error)
 	// VerifyJobToken (F-30.4 slice 3, item B3): the API's ATTESTATION of a job
 	// token's authenticity for the CALLING AGENT. The agent's supervision
 	// channel cannot verify RS256 signatures itself (it holds no JWKS); on the
@@ -561,6 +572,16 @@ func (c *aPIClient) ReportChildDeath(ctx context.Context, in *ReportChildDeathRe
 	return out, nil
 }
 
+func (c *aPIClient) ParkJobExecution(ctx context.Context, in *ParkJobExecutionRequest, opts ...grpc.CallOption) (*ParkJobExecutionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ParkJobExecutionResponse)
+	err := c.cc.Invoke(ctx, API_ParkJobExecution_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *aPIClient) VerifyJobToken(ctx context.Context, in *VerifyJobTokenRequest, opts ...grpc.CallOption) (*VerifyJobTokenResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(VerifyJobTokenResponse)
@@ -757,6 +778,16 @@ type APIServer interface {
 	// instead of riding out the F-03 watchdog. The agent presents its own
 	// agent credential (identity verb, like StartJobExecution).
 	ReportChildDeath(context.Context, *ReportChildDeathRequest) (*ReportChildDeathResponse, error)
+	// ParkJobExecution (F-13.1): the worker at an approval gate CHECKPOINTS its
+	// execution and VOLUNTARILY DETACHES. The grace window elapsed without a
+	// decision, so the worker reports the checkpoint (the gate step + the
+	// recorded step results) to the API, which forwards it to the Database
+	// service's ParkExecution (the execution + job flip to PARKED; the
+	// checkpoint is the resume directive's fuel). The worker then exits with
+	// the reserved detach code; the supervising agent recognises it (no zombie
+	// reconciliation). When job-token auth is enabled the caller must present
+	// a job token scoped to the job.
+	ParkJobExecution(context.Context, *ParkJobExecutionRequest) (*ParkJobExecutionResponse, error)
 	// VerifyJobToken (F-30.4 slice 3, item B3): the API's ATTESTATION of a job
 	// token's authenticity for the CALLING AGENT. The agent's supervision
 	// channel cannot verify RS256 signatures itself (it holds no JWKS); on the
@@ -868,6 +899,9 @@ func (UnimplementedAPIServer) GetRun(context.Context, *GetRunRequest) (*v1.Pipel
 }
 func (UnimplementedAPIServer) ReportChildDeath(context.Context, *ReportChildDeathRequest) (*ReportChildDeathResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReportChildDeath not implemented")
+}
+func (UnimplementedAPIServer) ParkJobExecution(context.Context, *ParkJobExecutionRequest) (*ParkJobExecutionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ParkJobExecution not implemented")
 }
 func (UnimplementedAPIServer) VerifyJobToken(context.Context, *VerifyJobTokenRequest) (*VerifyJobTokenResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method VerifyJobToken not implemented")
@@ -1364,6 +1398,24 @@ func _API_ReportChildDeath_Handler(srv interface{}, ctx context.Context, dec fun
 	return interceptor(ctx, in, info, handler)
 }
 
+func _API_ParkJobExecution_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ParkJobExecutionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(APIServer).ParkJobExecution(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: API_ParkJobExecution_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(APIServer).ParkJobExecution(ctx, req.(*ParkJobExecutionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _API_VerifyJobToken_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(VerifyJobTokenRequest)
 	if err := dec(in); err != nil {
@@ -1502,6 +1554,10 @@ var API_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReportChildDeath",
 			Handler:    _API_ReportChildDeath_Handler,
+		},
+		{
+			MethodName: "ParkJobExecution",
+			Handler:    _API_ParkJobExecution_Handler,
 		},
 		{
 			MethodName: "VerifyJobToken",

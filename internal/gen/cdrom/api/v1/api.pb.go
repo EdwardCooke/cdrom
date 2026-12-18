@@ -863,8 +863,15 @@ type Job struct {
 	// approval_quorum is the CURRENT gate's quorum depth K (F-27); zero or one
 	// means a single approval resolves it.
 	ApprovalQuorum int32 `protobuf:"varint,39,opt,name=approval_quorum,json=approvalQuorum,proto3" json:"approval_quorum,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// resume_directive instructs the execution target to RESUME a parked
+	// execution (F-13.1): the worker replays from the gate step with the
+	// recorded step results interpolated into its context (the prior steps'
+	// outcomes and outputs — immutable), and the timeout clock excludes the
+	// banked park time. Set by the API (GetJob) when the job's execution is
+	// PARKED and the gate has been APPROVED; empty for every ordinary claim.
+	ResumeDirective *v1.ParkCheckpoint `protobuf:"bytes,40,opt,name=resume_directive,json=resumeDirective,proto3" json:"resume_directive,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Job) Reset() {
@@ -1161,6 +1168,13 @@ func (x *Job) GetApprovalQuorum() int32 {
 		return x.ApprovalQuorum
 	}
 	return 0
+}
+
+func (x *Job) GetResumeDirective() *v1.ParkCheckpoint {
+	if x != nil {
+		return x.ResumeDirective
+	}
+	return nil
 }
 
 type JobAssignment struct {
@@ -1593,7 +1607,16 @@ type StartJobExecutionRequest struct {
 	// incarnation is the starter's identity token (F-31 §4); a start is
 	// admitted only for the incarnation that holds the name's lease (a
 	// displaced agent must not charge work to a contested name).
-	Incarnation   string `protobuf:"bytes,3,opt,name=incarnation,proto3" json:"incarnation,omitempty"`
+	Incarnation string `protobuf:"bytes,3,opt,name=incarnation,proto3" json:"incarnation,omitempty"`
+	// resume is ADVISORY (F-13.1): the Database service AUTO-DETECTS the
+	// resume pose (the job is PARKED, its gate APPROVED, and the calling
+	// agent holds a PARKED execution for the attempt) and revives the parked
+	// execution — banking the park duration, flipping it and the job back to
+	// running — then mints a fresh job token for the resume worker. The
+	// wake-up nudge carries only the job id, so the agent cannot reliably set
+	// this flag; the detection decides. A start that is not a resume of a
+	// parked execution declines exactly as before.
+	Resume        bool `protobuf:"varint,4,opt,name=resume,proto3" json:"resume,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1647,6 +1670,13 @@ func (x *StartJobExecutionRequest) GetIncarnation() string {
 		return x.Incarnation
 	}
 	return ""
+}
+
+func (x *StartJobExecutionRequest) GetResume() bool {
+	if x != nil {
+		return x.Resume
+	}
+	return false
 }
 
 // StartJobExecutionResponse is the result of a StartJobExecution call. When
@@ -1843,6 +1873,124 @@ func (x *ReportChildDeathResponse) GetFailed() bool {
 	return false
 }
 
+// ParkJobExecutionRequest asks the API to checkpoint the calling worker's
+// execution at an approval gate (F-13.1): the grace window elapsed without a
+// decision and the worker is about to voluntarily detach. The agent_name is
+// DERIVED FROM THE JOB TOKEN's claim (the worker holds no agent credential);
+// the request carries only the job-scoped facts.
+type ParkJobExecutionRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// job_id is the job the worker is parking.
+	JobId int64 `protobuf:"varint,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	// gate_step is the name of the approval step the worker parked at.
+	GateStep string `protobuf:"bytes,2,opt,name=gate_step,json=gateStep,proto3" json:"gate_step,omitempty"`
+	// step_results is the snapshot of the step results recorded up to the park
+	// (the prior steps' outcomes and outputs — the reviewer's evidence and the
+	// resume worker's interpolation fuel).
+	StepResults   []*v1.StepResult `protobuf:"bytes,3,rep,name=step_results,json=stepResults,proto3" json:"step_results,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ParkJobExecutionRequest) Reset() {
+	*x = ParkJobExecutionRequest{}
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ParkJobExecutionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ParkJobExecutionRequest) ProtoMessage() {}
+
+func (x *ParkJobExecutionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ParkJobExecutionRequest.ProtoReflect.Descriptor instead.
+func (*ParkJobExecutionRequest) Descriptor() ([]byte, []int) {
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *ParkJobExecutionRequest) GetJobId() int64 {
+	if x != nil {
+		return x.JobId
+	}
+	return 0
+}
+
+func (x *ParkJobExecutionRequest) GetGateStep() string {
+	if x != nil {
+		return x.GateStep
+	}
+	return ""
+}
+
+func (x *ParkJobExecutionRequest) GetStepResults() []*v1.StepResult {
+	if x != nil {
+		return x.StepResults
+	}
+	return nil
+}
+
+// ParkJobExecutionResponse communicates the disposition of the park.
+type ParkJobExecutionResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// parked is true when the execution was RUNNING and is now PARKED. False
+	// when it was already terminal (F-05 immunity — a decision or a terminal
+	// report beat the park) or no running execution matched.
+	Parked        bool `protobuf:"varint,1,opt,name=parked,proto3" json:"parked,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ParkJobExecutionResponse) Reset() {
+	*x = ParkJobExecutionResponse{}
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ParkJobExecutionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ParkJobExecutionResponse) ProtoMessage() {}
+
+func (x *ParkJobExecutionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ParkJobExecutionResponse.ProtoReflect.Descriptor instead.
+func (*ParkJobExecutionResponse) Descriptor() ([]byte, []int) {
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *ParkJobExecutionResponse) GetParked() bool {
+	if x != nil {
+		return x.Parked
+	}
+	return false
+}
+
 // VerifyJobTokenRequest asks the API to attest a job token (F-30.4 slice 3).
 type VerifyJobTokenRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1857,7 +2005,7 @@ type VerifyJobTokenRequest struct {
 
 func (x *VerifyJobTokenRequest) Reset() {
 	*x = VerifyJobTokenRequest{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[22]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1869,7 +2017,7 @@ func (x *VerifyJobTokenRequest) String() string {
 func (*VerifyJobTokenRequest) ProtoMessage() {}
 
 func (x *VerifyJobTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[22]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1882,7 +2030,7 @@ func (x *VerifyJobTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifyJobTokenRequest.ProtoReflect.Descriptor instead.
 func (*VerifyJobTokenRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{22}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *VerifyJobTokenRequest) GetJobId() int64 {
@@ -1920,7 +2068,7 @@ type VerifyJobTokenResponse struct {
 
 func (x *VerifyJobTokenResponse) Reset() {
 	*x = VerifyJobTokenResponse{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[23]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1932,7 +2080,7 @@ func (x *VerifyJobTokenResponse) String() string {
 func (*VerifyJobTokenResponse) ProtoMessage() {}
 
 func (x *VerifyJobTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[23]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1945,7 +2093,7 @@ func (x *VerifyJobTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifyJobTokenResponse.ProtoReflect.Descriptor instead.
 func (*VerifyJobTokenResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{23}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *VerifyJobTokenResponse) GetValid() bool {
@@ -1990,7 +2138,7 @@ type ListPendingJobsRequest struct {
 
 func (x *ListPendingJobsRequest) Reset() {
 	*x = ListPendingJobsRequest{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[24]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2002,7 +2150,7 @@ func (x *ListPendingJobsRequest) String() string {
 func (*ListPendingJobsRequest) ProtoMessage() {}
 
 func (x *ListPendingJobsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[24]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2015,7 +2163,7 @@ func (x *ListPendingJobsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPendingJobsRequest.ProtoReflect.Descriptor instead.
 func (*ListPendingJobsRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{24}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ListPendingJobsRequest) GetGroup() string {
@@ -2048,7 +2196,7 @@ type ListPendingJobsResponse struct {
 
 func (x *ListPendingJobsResponse) Reset() {
 	*x = ListPendingJobsResponse{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[25]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2060,7 +2208,7 @@ func (x *ListPendingJobsResponse) String() string {
 func (*ListPendingJobsResponse) ProtoMessage() {}
 
 func (x *ListPendingJobsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[25]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2073,7 +2221,7 @@ func (x *ListPendingJobsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPendingJobsResponse.ProtoReflect.Descriptor instead.
 func (*ListPendingJobsResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{25}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ListPendingJobsResponse) GetJobs() []*Job {
@@ -2130,7 +2278,7 @@ type ReportJobStatusRequest struct {
 
 func (x *ReportJobStatusRequest) Reset() {
 	*x = ReportJobStatusRequest{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[26]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2142,7 +2290,7 @@ func (x *ReportJobStatusRequest) String() string {
 func (*ReportJobStatusRequest) ProtoMessage() {}
 
 func (x *ReportJobStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[26]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2155,7 +2303,7 @@ func (x *ReportJobStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportJobStatusRequest.ProtoReflect.Descriptor instead.
 func (*ReportJobStatusRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{26}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ReportJobStatusRequest) GetJobId() int64 {
@@ -2251,7 +2399,7 @@ type ReportStepCompletionRequest struct {
 
 func (x *ReportStepCompletionRequest) Reset() {
 	*x = ReportStepCompletionRequest{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[27]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2263,7 +2411,7 @@ func (x *ReportStepCompletionRequest) String() string {
 func (*ReportStepCompletionRequest) ProtoMessage() {}
 
 func (x *ReportStepCompletionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[27]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2276,7 +2424,7 @@ func (x *ReportStepCompletionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportStepCompletionRequest.ProtoReflect.Descriptor instead.
 func (*ReportStepCompletionRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{27}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ReportStepCompletionRequest) GetJobId() int64 {
@@ -2314,7 +2462,7 @@ type CheckStepBarrierRequest struct {
 
 func (x *CheckStepBarrierRequest) Reset() {
 	*x = CheckStepBarrierRequest{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[28]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2326,7 +2474,7 @@ func (x *CheckStepBarrierRequest) String() string {
 func (*CheckStepBarrierRequest) ProtoMessage() {}
 
 func (x *CheckStepBarrierRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[28]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2339,7 +2487,7 @@ func (x *CheckStepBarrierRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckStepBarrierRequest.ProtoReflect.Descriptor instead.
 func (*CheckStepBarrierRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{28}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *CheckStepBarrierRequest) GetJobId() int64 {
@@ -2371,7 +2519,7 @@ type CheckStepBarrierResponse struct {
 
 func (x *CheckStepBarrierResponse) Reset() {
 	*x = CheckStepBarrierResponse{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[29]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2383,7 +2531,7 @@ func (x *CheckStepBarrierResponse) String() string {
 func (*CheckStepBarrierResponse) ProtoMessage() {}
 
 func (x *CheckStepBarrierResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[29]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2396,7 +2544,7 @@ func (x *CheckStepBarrierResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckStepBarrierResponse.ProtoReflect.Descriptor instead.
 func (*CheckStepBarrierResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{29}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *CheckStepBarrierResponse) GetSatisfied() bool {
@@ -2425,7 +2573,7 @@ type CheckApprovalRequest struct {
 
 func (x *CheckApprovalRequest) Reset() {
 	*x = CheckApprovalRequest{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[30]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2437,7 +2585,7 @@ func (x *CheckApprovalRequest) String() string {
 func (*CheckApprovalRequest) ProtoMessage() {}
 
 func (x *CheckApprovalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[30]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2450,7 +2598,7 @@ func (x *CheckApprovalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckApprovalRequest.ProtoReflect.Descriptor instead.
 func (*CheckApprovalRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{30}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *CheckApprovalRequest) GetJobId() int64 {
@@ -2487,7 +2635,7 @@ type CheckApprovalResponse struct {
 
 func (x *CheckApprovalResponse) Reset() {
 	*x = CheckApprovalResponse{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[31]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2499,7 +2647,7 @@ func (x *CheckApprovalResponse) String() string {
 func (*CheckApprovalResponse) ProtoMessage() {}
 
 func (x *CheckApprovalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[31]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2512,7 +2660,7 @@ func (x *CheckApprovalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckApprovalResponse.ProtoReflect.Descriptor instead.
 func (*CheckApprovalResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{31}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *CheckApprovalResponse) GetResolved() bool {
@@ -2567,7 +2715,7 @@ type JobLogMetadata struct {
 
 func (x *JobLogMetadata) Reset() {
 	*x = JobLogMetadata{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[32]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2579,7 +2727,7 @@ func (x *JobLogMetadata) String() string {
 func (*JobLogMetadata) ProtoMessage() {}
 
 func (x *JobLogMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[32]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2592,7 +2740,7 @@ func (x *JobLogMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobLogMetadata.ProtoReflect.Descriptor instead.
 func (*JobLogMetadata) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{32}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *JobLogMetadata) GetJobId() int64 {
@@ -2628,7 +2776,7 @@ type JobLogChunk struct {
 
 func (x *JobLogChunk) Reset() {
 	*x = JobLogChunk{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[33]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2640,7 +2788,7 @@ func (x *JobLogChunk) String() string {
 func (*JobLogChunk) ProtoMessage() {}
 
 func (x *JobLogChunk) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[33]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2653,7 +2801,7 @@ func (x *JobLogChunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobLogChunk.ProtoReflect.Descriptor instead.
 func (*JobLogChunk) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{33}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *JobLogChunk) GetMetadata() *JobLogMetadata {
@@ -2681,7 +2829,7 @@ type StreamJobLogsResponse struct {
 
 func (x *StreamJobLogsResponse) Reset() {
 	*x = StreamJobLogsResponse{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[34]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2693,7 +2841,7 @@ func (x *StreamJobLogsResponse) String() string {
 func (*StreamJobLogsResponse) ProtoMessage() {}
 
 func (x *StreamJobLogsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[34]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2706,7 +2854,7 @@ func (x *StreamJobLogsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamJobLogsResponse.ProtoReflect.Descriptor instead.
 func (*StreamJobLogsResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{34}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *StreamJobLogsResponse) GetReceived() int64 {
@@ -2725,7 +2873,7 @@ type DispatchJobRequest struct {
 
 func (x *DispatchJobRequest) Reset() {
 	*x = DispatchJobRequest{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[35]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2737,7 +2885,7 @@ func (x *DispatchJobRequest) String() string {
 func (*DispatchJobRequest) ProtoMessage() {}
 
 func (x *DispatchJobRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[35]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2750,7 +2898,7 @@ func (x *DispatchJobRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DispatchJobRequest.ProtoReflect.Descriptor instead.
 func (*DispatchJobRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{35}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *DispatchJobRequest) GetJob() *Job {
@@ -2770,7 +2918,7 @@ type DispatchJobResponse struct {
 
 func (x *DispatchJobResponse) Reset() {
 	*x = DispatchJobResponse{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[36]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2782,7 +2930,7 @@ func (x *DispatchJobResponse) String() string {
 func (*DispatchJobResponse) ProtoMessage() {}
 
 func (x *DispatchJobResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[36]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2795,7 +2943,7 @@ func (x *DispatchJobResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DispatchJobResponse.ProtoReflect.Descriptor instead.
 func (*DispatchJobResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{36}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *DispatchJobResponse) GetDispatched() int32 {
@@ -2822,7 +2970,7 @@ type NotifyJobStatusRequest struct {
 
 func (x *NotifyJobStatusRequest) Reset() {
 	*x = NotifyJobStatusRequest{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[37]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2834,7 +2982,7 @@ func (x *NotifyJobStatusRequest) String() string {
 func (*NotifyJobStatusRequest) ProtoMessage() {}
 
 func (x *NotifyJobStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[37]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2847,7 +2995,7 @@ func (x *NotifyJobStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotifyJobStatusRequest.ProtoReflect.Descriptor instead.
 func (*NotifyJobStatusRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{37}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *NotifyJobStatusRequest) GetJobId() int64 {
@@ -2893,7 +3041,7 @@ type NotifyRunStatusRequest struct {
 
 func (x *NotifyRunStatusRequest) Reset() {
 	*x = NotifyRunStatusRequest{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[38]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2905,7 +3053,7 @@ func (x *NotifyRunStatusRequest) String() string {
 func (*NotifyRunStatusRequest) ProtoMessage() {}
 
 func (x *NotifyRunStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[38]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2918,7 +3066,7 @@ func (x *NotifyRunStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotifyRunStatusRequest.ProtoReflect.Descriptor instead.
 func (*NotifyRunStatusRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{38}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *NotifyRunStatusRequest) GetRunId() int64 {
@@ -2954,7 +3102,7 @@ type ExchangeJobTokenRequest struct {
 
 func (x *ExchangeJobTokenRequest) Reset() {
 	*x = ExchangeJobTokenRequest{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[39]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2966,7 +3114,7 @@ func (x *ExchangeJobTokenRequest) String() string {
 func (*ExchangeJobTokenRequest) ProtoMessage() {}
 
 func (x *ExchangeJobTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[39]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2979,7 +3127,7 @@ func (x *ExchangeJobTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExchangeJobTokenRequest.ProtoReflect.Descriptor instead.
 func (*ExchangeJobTokenRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{39}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *ExchangeJobTokenRequest) GetJobId() int64 {
@@ -3014,7 +3162,7 @@ type ExchangeJobTokenResponse struct {
 
 func (x *ExchangeJobTokenResponse) Reset() {
 	*x = ExchangeJobTokenResponse{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[40]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3026,7 +3174,7 @@ func (x *ExchangeJobTokenResponse) String() string {
 func (*ExchangeJobTokenResponse) ProtoMessage() {}
 
 func (x *ExchangeJobTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[40]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3039,7 +3187,7 @@ func (x *ExchangeJobTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExchangeJobTokenResponse.ProtoReflect.Descriptor instead.
 func (*ExchangeJobTokenResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{40}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *ExchangeJobTokenResponse) GetToken() string {
@@ -3084,7 +3232,7 @@ type SendEmailRequest struct {
 
 func (x *SendEmailRequest) Reset() {
 	*x = SendEmailRequest{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[41]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3096,7 +3244,7 @@ func (x *SendEmailRequest) String() string {
 func (*SendEmailRequest) ProtoMessage() {}
 
 func (x *SendEmailRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[41]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3109,7 +3257,7 @@ func (x *SendEmailRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendEmailRequest.ProtoReflect.Descriptor instead.
 func (*SendEmailRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{41}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *SendEmailRequest) GetJobId() int64 {
@@ -3185,7 +3333,7 @@ type SendEmailResponse struct {
 
 func (x *SendEmailResponse) Reset() {
 	*x = SendEmailResponse{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[42]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3197,7 +3345,7 @@ func (x *SendEmailResponse) String() string {
 func (*SendEmailResponse) ProtoMessage() {}
 
 func (x *SendEmailResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[42]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3210,7 +3358,7 @@ func (x *SendEmailResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendEmailResponse.ProtoReflect.Descriptor instead.
 func (*SendEmailResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{42}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{44}
 }
 
 // SendWebhookRequest asks the API to perform an HTTP request to the step's
@@ -3248,7 +3396,7 @@ type SendWebhookRequest struct {
 
 func (x *SendWebhookRequest) Reset() {
 	*x = SendWebhookRequest{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[43]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3260,7 +3408,7 @@ func (x *SendWebhookRequest) String() string {
 func (*SendWebhookRequest) ProtoMessage() {}
 
 func (x *SendWebhookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[43]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3273,7 +3421,7 @@ func (x *SendWebhookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendWebhookRequest.ProtoReflect.Descriptor instead.
 func (*SendWebhookRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{43}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *SendWebhookRequest) GetJobId() int64 {
@@ -3337,7 +3485,7 @@ type SendWebhookResponse struct {
 
 func (x *SendWebhookResponse) Reset() {
 	*x = SendWebhookResponse{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[44]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3349,7 +3497,7 @@ func (x *SendWebhookResponse) String() string {
 func (*SendWebhookResponse) ProtoMessage() {}
 
 func (x *SendWebhookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[44]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3362,7 +3510,7 @@ func (x *SendWebhookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendWebhookResponse.ProtoReflect.Descriptor instead.
 func (*SendWebhookResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{44}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *SendWebhookResponse) GetStatusCode() int32 {
@@ -3390,7 +3538,7 @@ type ClaimStepOnceRequest struct {
 
 func (x *ClaimStepOnceRequest) Reset() {
 	*x = ClaimStepOnceRequest{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[45]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3402,7 +3550,7 @@ func (x *ClaimStepOnceRequest) String() string {
 func (*ClaimStepOnceRequest) ProtoMessage() {}
 
 func (x *ClaimStepOnceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[45]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3415,7 +3563,7 @@ func (x *ClaimStepOnceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimStepOnceRequest.ProtoReflect.Descriptor instead.
 func (*ClaimStepOnceRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{45}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *ClaimStepOnceRequest) GetJobId() int64 {
@@ -3453,7 +3601,7 @@ type ClaimStepOnceResponse struct {
 
 func (x *ClaimStepOnceResponse) Reset() {
 	*x = ClaimStepOnceResponse{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[46]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3465,7 +3613,7 @@ func (x *ClaimStepOnceResponse) String() string {
 func (*ClaimStepOnceResponse) ProtoMessage() {}
 
 func (x *ClaimStepOnceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[46]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3478,7 +3626,7 @@ func (x *ClaimStepOnceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimStepOnceResponse.ProtoReflect.Descriptor instead.
 func (*ClaimStepOnceResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{46}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *ClaimStepOnceResponse) GetClaimed() bool {
@@ -3509,7 +3657,7 @@ type InitiateRestoreRequest struct {
 
 func (x *InitiateRestoreRequest) Reset() {
 	*x = InitiateRestoreRequest{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[47]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3521,7 +3669,7 @@ func (x *InitiateRestoreRequest) String() string {
 func (*InitiateRestoreRequest) ProtoMessage() {}
 
 func (x *InitiateRestoreRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[47]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3534,7 +3682,7 @@ func (x *InitiateRestoreRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InitiateRestoreRequest.ProtoReflect.Descriptor instead.
 func (*InitiateRestoreRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{47}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *InitiateRestoreRequest) GetJobId() int64 {
@@ -3565,7 +3713,7 @@ type InitiateRestoreResponse struct {
 
 func (x *InitiateRestoreResponse) Reset() {
 	*x = InitiateRestoreResponse{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[48]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3577,7 +3725,7 @@ func (x *InitiateRestoreResponse) String() string {
 func (*InitiateRestoreResponse) ProtoMessage() {}
 
 func (x *InitiateRestoreResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[48]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3590,7 +3738,7 @@ func (x *InitiateRestoreResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InitiateRestoreResponse.ProtoReflect.Descriptor instead.
 func (*InitiateRestoreResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{48}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *InitiateRestoreResponse) GetRunId() int64 {
@@ -3622,7 +3770,7 @@ type GetRunRequest struct {
 
 func (x *GetRunRequest) Reset() {
 	*x = GetRunRequest{}
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[49]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3634,7 +3782,7 @@ func (x *GetRunRequest) String() string {
 func (*GetRunRequest) ProtoMessage() {}
 
 func (x *GetRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_api_v1_api_proto_msgTypes[49]
+	mi := &file_cdrom_api_v1_api_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3647,7 +3795,7 @@ func (x *GetRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRunRequest.ProtoReflect.Descriptor instead.
 func (*GetRunRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{49}
+	return file_cdrom_api_v1_api_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *GetRunRequest) GetRunId() int64 {
@@ -3715,7 +3863,7 @@ const file_cdrom_api_v1_api_proto_rawDesc = "" +
 	"\vincarnation\x18\x02 \x01(\tR\vincarnation\"p\n" +
 	"\x11HeartbeatResponse\x122\n" +
 	"\x15poll_interval_seconds\x18\x01 \x01(\x05R\x13pollIntervalSeconds\x12'\n" +
-	"\x0flease_displaced\x18\x02 \x01(\bR\x0eleaseDisplaced\"\xca\x0f\n" +
+	"\x0flease_displaced\x18\x02 \x01(\bR\x0eleaseDisplaced\"\x92\x10\n" +
 	"\x03Job\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1f\n" +
 	"\vpipeline_id\x18\x02 \x01(\x03R\n" +
@@ -3760,7 +3908,8 @@ const file_cdrom_api_v1_api_proto_rawDesc = "" +
 	"\x06branch\x18$ \x01(\bR\x06branch\x12!\n" +
 	"\fcarried_over\x18% \x01(\bR\vcarriedOver\x12-\n" +
 	"\x12approval_approvers\x18& \x03(\tR\x11approvalApprovers\x12'\n" +
-	"\x0fapproval_quorum\x18' \x01(\x05R\x0eapprovalQuorum\x1a:\n" +
+	"\x0fapproval_quorum\x18' \x01(\x05R\x0eapprovalQuorum\x12F\n" +
+	"\x10resume_directive\x18( \x01(\v2\x1b.cdrom.db.v1.ParkCheckpointR\x0fresumeDirective\x1a:\n" +
 	"\fOutputsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a<\n" +
@@ -3797,12 +3946,13 @@ const file_cdrom_api_v1_api_proto_rawDesc = "" +
 	"\x10CancelJobRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\x03R\x05jobId\"\x1f\n" +
 	"\rGetJobRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\x03R\x02id\"r\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\"\x8a\x01\n" +
 	"\x18StartJobExecutionRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\x03R\x05jobId\x12\x1d\n" +
 	"\n" +
 	"agent_name\x18\x02 \x01(\tR\tagentName\x12 \n" +
-	"\vincarnation\x18\x03 \x01(\tR\vincarnation\"l\n" +
+	"\vincarnation\x18\x03 \x01(\tR\vincarnation\x12\x16\n" +
+	"\x06resume\x18\x04 \x01(\bR\x06resume\"l\n" +
 	"\x19StartJobExecutionResponse\x12\x18\n" +
 	"\astarted\x18\x01 \x01(\bR\astarted\x12\x1b\n" +
 	"\tjob_token\x18\x03 \x01(\tR\bjobToken\x12\x18\n" +
@@ -3813,7 +3963,13 @@ const file_cdrom_api_v1_api_proto_rawDesc = "" +
 	"agent_name\x18\x02 \x01(\tR\tagentName\x12\x16\n" +
 	"\x06reason\x18\x03 \x01(\tR\x06reason\"2\n" +
 	"\x18ReportChildDeathResponse\x12\x16\n" +
-	"\x06failed\x18\x01 \x01(\bR\x06failed\"D\n" +
+	"\x06failed\x18\x01 \x01(\bR\x06failed\"\x89\x01\n" +
+	"\x17ParkJobExecutionRequest\x12\x15\n" +
+	"\x06job_id\x18\x01 \x01(\x03R\x05jobId\x12\x1b\n" +
+	"\tgate_step\x18\x02 \x01(\tR\bgateStep\x12:\n" +
+	"\fstep_results\x18\x03 \x03(\v2\x17.cdrom.db.v1.StepResultR\vstepResults\"2\n" +
+	"\x18ParkJobExecutionResponse\x12\x16\n" +
+	"\x06parked\x18\x01 \x01(\bR\x06parked\"D\n" +
 	"\x15VerifyJobTokenRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\x03R\x05jobId\x12\x14\n" +
 	"\x05token\x18\x02 \x01(\tR\x05token\"g\n" +
@@ -3936,7 +4092,7 @@ const file_cdrom_api_v1_api_proto_rawDesc = "" +
 	"\fJobLogStream\x12\x1e\n" +
 	"\x1aJOB_LOG_STREAM_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15JOB_LOG_STREAM_STDOUT\x10\x01\x12\x19\n" +
-	"\x15JOB_LOG_STREAM_STDERR\x10\x022\xd0\x13\n" +
+	"\x15JOB_LOG_STREAM_STDERR\x10\x022\xb3\x14\n" +
 	"\x03API\x12H\n" +
 	"\rRegisterAgent\x12\".cdrom.api.v1.RegisterAgentRequest\x1a\x13.cdrom.api.v1.Agent\x12O\n" +
 	"\x0fDeregisterAgent\x12$.cdrom.api.v1.DeregisterAgentRequest\x1a\x16.google.protobuf.Empty\x12L\n" +
@@ -3965,7 +4121,8 @@ const file_cdrom_api_v1_api_proto_rawDesc = "" +
 	"\rClaimStepOnce\x12\".cdrom.api.v1.ClaimStepOnceRequest\x1a#.cdrom.api.v1.ClaimStepOnceResponse\x12^\n" +
 	"\x0fInitiateRestore\x12$.cdrom.api.v1.InitiateRestoreRequest\x1a%.cdrom.api.v1.InitiateRestoreResponse\x12?\n" +
 	"\x06GetRun\x12\x1b.cdrom.api.v1.GetRunRequest\x1a\x18.cdrom.db.v1.PipelineRun\x12a\n" +
-	"\x10ReportChildDeath\x12%.cdrom.api.v1.ReportChildDeathRequest\x1a&.cdrom.api.v1.ReportChildDeathResponse\x12[\n" +
+	"\x10ReportChildDeath\x12%.cdrom.api.v1.ReportChildDeathRequest\x1a&.cdrom.api.v1.ReportChildDeathResponse\x12a\n" +
+	"\x10ParkJobExecution\x12%.cdrom.api.v1.ParkJobExecutionRequest\x1a&.cdrom.api.v1.ParkJobExecutionResponse\x12[\n" +
 	"\x0eVerifyJobToken\x12#.cdrom.api.v1.VerifyJobTokenRequest\x1a$.cdrom.api.v1.VerifyJobTokenResponse\x12t\n" +
 	"\x17DiscoverAgentExecutions\x12+.cdrom.db.v1.DiscoverAgentExecutionsRequest\x1a,.cdrom.db.v1.DiscoverAgentExecutionsResponseB'Z%cdrom/internal/gen/cdrom/api/v1;apiv1b\x06proto3"
 
@@ -3982,7 +4139,7 @@ func file_cdrom_api_v1_api_proto_rawDescGZIP() []byte {
 }
 
 var file_cdrom_api_v1_api_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_cdrom_api_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 57)
+var file_cdrom_api_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 59)
 var file_cdrom_api_v1_api_proto_goTypes = []any{
 	(JobLogStream)(0),                          // 0: cdrom.api.v1.JobLogStream
 	(*LogFile)(nil),                            // 1: cdrom.api.v1.LogFile
@@ -4007,162 +4164,169 @@ var file_cdrom_api_v1_api_proto_goTypes = []any{
 	(*StartJobExecutionResponse)(nil),          // 20: cdrom.api.v1.StartJobExecutionResponse
 	(*ReportChildDeathRequest)(nil),            // 21: cdrom.api.v1.ReportChildDeathRequest
 	(*ReportChildDeathResponse)(nil),           // 22: cdrom.api.v1.ReportChildDeathResponse
-	(*VerifyJobTokenRequest)(nil),              // 23: cdrom.api.v1.VerifyJobTokenRequest
-	(*VerifyJobTokenResponse)(nil),             // 24: cdrom.api.v1.VerifyJobTokenResponse
-	(*ListPendingJobsRequest)(nil),             // 25: cdrom.api.v1.ListPendingJobsRequest
-	(*ListPendingJobsResponse)(nil),            // 26: cdrom.api.v1.ListPendingJobsResponse
-	(*ReportJobStatusRequest)(nil),             // 27: cdrom.api.v1.ReportJobStatusRequest
-	(*ReportStepCompletionRequest)(nil),        // 28: cdrom.api.v1.ReportStepCompletionRequest
-	(*CheckStepBarrierRequest)(nil),            // 29: cdrom.api.v1.CheckStepBarrierRequest
-	(*CheckStepBarrierResponse)(nil),           // 30: cdrom.api.v1.CheckStepBarrierResponse
-	(*CheckApprovalRequest)(nil),               // 31: cdrom.api.v1.CheckApprovalRequest
-	(*CheckApprovalResponse)(nil),              // 32: cdrom.api.v1.CheckApprovalResponse
-	(*JobLogMetadata)(nil),                     // 33: cdrom.api.v1.JobLogMetadata
-	(*JobLogChunk)(nil),                        // 34: cdrom.api.v1.JobLogChunk
-	(*StreamJobLogsResponse)(nil),              // 35: cdrom.api.v1.StreamJobLogsResponse
-	(*DispatchJobRequest)(nil),                 // 36: cdrom.api.v1.DispatchJobRequest
-	(*DispatchJobResponse)(nil),                // 37: cdrom.api.v1.DispatchJobResponse
-	(*NotifyJobStatusRequest)(nil),             // 38: cdrom.api.v1.NotifyJobStatusRequest
-	(*NotifyRunStatusRequest)(nil),             // 39: cdrom.api.v1.NotifyRunStatusRequest
-	(*ExchangeJobTokenRequest)(nil),            // 40: cdrom.api.v1.ExchangeJobTokenRequest
-	(*ExchangeJobTokenResponse)(nil),           // 41: cdrom.api.v1.ExchangeJobTokenResponse
-	(*SendEmailRequest)(nil),                   // 42: cdrom.api.v1.SendEmailRequest
-	(*SendEmailResponse)(nil),                  // 43: cdrom.api.v1.SendEmailResponse
-	(*SendWebhookRequest)(nil),                 // 44: cdrom.api.v1.SendWebhookRequest
-	(*SendWebhookResponse)(nil),                // 45: cdrom.api.v1.SendWebhookResponse
-	(*ClaimStepOnceRequest)(nil),               // 46: cdrom.api.v1.ClaimStepOnceRequest
-	(*ClaimStepOnceResponse)(nil),              // 47: cdrom.api.v1.ClaimStepOnceResponse
-	(*InitiateRestoreRequest)(nil),             // 48: cdrom.api.v1.InitiateRestoreRequest
-	(*InitiateRestoreResponse)(nil),            // 49: cdrom.api.v1.InitiateRestoreResponse
-	(*GetRunRequest)(nil),                      // 50: cdrom.api.v1.GetRunRequest
-	nil,                                        // 51: cdrom.api.v1.Agent.LabelsEntry
-	nil,                                        // 52: cdrom.api.v1.RegisterAgentRequest.LabelsEntry
-	nil,                                        // 53: cdrom.api.v1.Job.OutputsEntry
-	nil,                                        // 54: cdrom.api.v1.Job.RunParamsEntry
-	nil,                                        // 55: cdrom.api.v1.Job.SecretsEntry
-	nil,                                        // 56: cdrom.api.v1.Job.ArtifactsEntry
-	nil,                                        // 57: cdrom.api.v1.ReportJobStatusRequest.OutputsEntry
-	(*timestamppb.Timestamp)(nil),              // 58: google.protobuf.Timestamp
-	(v1.JobStatus)(0),                          // 59: cdrom.db.v1.JobStatus
-	(*v1.JobSpec)(nil),                         // 60: cdrom.db.v1.JobSpec
-	(*v1.StepResult)(nil),                      // 61: cdrom.db.v1.StepResult
-	(*v1.UpstreamJob)(nil),                     // 62: cdrom.db.v1.UpstreamJob
-	(v1.FailureMode)(0),                        // 63: cdrom.db.v1.FailureMode
-	(*structpb.Struct)(nil),                    // 64: google.protobuf.Struct
-	(v1.ApprovalPolicy)(0),                     // 65: cdrom.db.v1.ApprovalPolicy
-	(*v1.DependencyObservation)(nil),           // 66: cdrom.db.v1.DependencyObservation
-	(v1.RunStatus)(0),                          // 67: cdrom.db.v1.RunStatus
-	(*durationpb.Duration)(nil),                // 68: google.protobuf.Duration
-	(*v1.DiscoverAgentExecutionsRequest)(nil),  // 69: cdrom.db.v1.DiscoverAgentExecutionsRequest
-	(*emptypb.Empty)(nil),                      // 70: google.protobuf.Empty
-	(*v1.PipelineRun)(nil),                     // 71: cdrom.db.v1.PipelineRun
-	(*v1.DiscoverAgentExecutionsResponse)(nil), // 72: cdrom.db.v1.DiscoverAgentExecutionsResponse
+	(*ParkJobExecutionRequest)(nil),            // 23: cdrom.api.v1.ParkJobExecutionRequest
+	(*ParkJobExecutionResponse)(nil),           // 24: cdrom.api.v1.ParkJobExecutionResponse
+	(*VerifyJobTokenRequest)(nil),              // 25: cdrom.api.v1.VerifyJobTokenRequest
+	(*VerifyJobTokenResponse)(nil),             // 26: cdrom.api.v1.VerifyJobTokenResponse
+	(*ListPendingJobsRequest)(nil),             // 27: cdrom.api.v1.ListPendingJobsRequest
+	(*ListPendingJobsResponse)(nil),            // 28: cdrom.api.v1.ListPendingJobsResponse
+	(*ReportJobStatusRequest)(nil),             // 29: cdrom.api.v1.ReportJobStatusRequest
+	(*ReportStepCompletionRequest)(nil),        // 30: cdrom.api.v1.ReportStepCompletionRequest
+	(*CheckStepBarrierRequest)(nil),            // 31: cdrom.api.v1.CheckStepBarrierRequest
+	(*CheckStepBarrierResponse)(nil),           // 32: cdrom.api.v1.CheckStepBarrierResponse
+	(*CheckApprovalRequest)(nil),               // 33: cdrom.api.v1.CheckApprovalRequest
+	(*CheckApprovalResponse)(nil),              // 34: cdrom.api.v1.CheckApprovalResponse
+	(*JobLogMetadata)(nil),                     // 35: cdrom.api.v1.JobLogMetadata
+	(*JobLogChunk)(nil),                        // 36: cdrom.api.v1.JobLogChunk
+	(*StreamJobLogsResponse)(nil),              // 37: cdrom.api.v1.StreamJobLogsResponse
+	(*DispatchJobRequest)(nil),                 // 38: cdrom.api.v1.DispatchJobRequest
+	(*DispatchJobResponse)(nil),                // 39: cdrom.api.v1.DispatchJobResponse
+	(*NotifyJobStatusRequest)(nil),             // 40: cdrom.api.v1.NotifyJobStatusRequest
+	(*NotifyRunStatusRequest)(nil),             // 41: cdrom.api.v1.NotifyRunStatusRequest
+	(*ExchangeJobTokenRequest)(nil),            // 42: cdrom.api.v1.ExchangeJobTokenRequest
+	(*ExchangeJobTokenResponse)(nil),           // 43: cdrom.api.v1.ExchangeJobTokenResponse
+	(*SendEmailRequest)(nil),                   // 44: cdrom.api.v1.SendEmailRequest
+	(*SendEmailResponse)(nil),                  // 45: cdrom.api.v1.SendEmailResponse
+	(*SendWebhookRequest)(nil),                 // 46: cdrom.api.v1.SendWebhookRequest
+	(*SendWebhookResponse)(nil),                // 47: cdrom.api.v1.SendWebhookResponse
+	(*ClaimStepOnceRequest)(nil),               // 48: cdrom.api.v1.ClaimStepOnceRequest
+	(*ClaimStepOnceResponse)(nil),              // 49: cdrom.api.v1.ClaimStepOnceResponse
+	(*InitiateRestoreRequest)(nil),             // 50: cdrom.api.v1.InitiateRestoreRequest
+	(*InitiateRestoreResponse)(nil),            // 51: cdrom.api.v1.InitiateRestoreResponse
+	(*GetRunRequest)(nil),                      // 52: cdrom.api.v1.GetRunRequest
+	nil,                                        // 53: cdrom.api.v1.Agent.LabelsEntry
+	nil,                                        // 54: cdrom.api.v1.RegisterAgentRequest.LabelsEntry
+	nil,                                        // 55: cdrom.api.v1.Job.OutputsEntry
+	nil,                                        // 56: cdrom.api.v1.Job.RunParamsEntry
+	nil,                                        // 57: cdrom.api.v1.Job.SecretsEntry
+	nil,                                        // 58: cdrom.api.v1.Job.ArtifactsEntry
+	nil,                                        // 59: cdrom.api.v1.ReportJobStatusRequest.OutputsEntry
+	(*timestamppb.Timestamp)(nil),              // 60: google.protobuf.Timestamp
+	(v1.JobStatus)(0),                          // 61: cdrom.db.v1.JobStatus
+	(*v1.JobSpec)(nil),                         // 62: cdrom.db.v1.JobSpec
+	(*v1.StepResult)(nil),                      // 63: cdrom.db.v1.StepResult
+	(*v1.UpstreamJob)(nil),                     // 64: cdrom.db.v1.UpstreamJob
+	(v1.FailureMode)(0),                        // 65: cdrom.db.v1.FailureMode
+	(*structpb.Struct)(nil),                    // 66: google.protobuf.Struct
+	(v1.ApprovalPolicy)(0),                     // 67: cdrom.db.v1.ApprovalPolicy
+	(*v1.DependencyObservation)(nil),           // 68: cdrom.db.v1.DependencyObservation
+	(*v1.ParkCheckpoint)(nil),                  // 69: cdrom.db.v1.ParkCheckpoint
+	(v1.RunStatus)(0),                          // 70: cdrom.db.v1.RunStatus
+	(*durationpb.Duration)(nil),                // 71: google.protobuf.Duration
+	(*v1.DiscoverAgentExecutionsRequest)(nil),  // 72: cdrom.db.v1.DiscoverAgentExecutionsRequest
+	(*emptypb.Empty)(nil),                      // 73: google.protobuf.Empty
+	(*v1.PipelineRun)(nil),                     // 74: cdrom.db.v1.PipelineRun
+	(*v1.DiscoverAgentExecutionsResponse)(nil), // 75: cdrom.db.v1.DiscoverAgentExecutionsResponse
 }
 var file_cdrom_api_v1_api_proto_depIdxs = []int32{
-	58, // 0: cdrom.api.v1.LogFile.created_at:type_name -> google.protobuf.Timestamp
+	60, // 0: cdrom.api.v1.LogFile.created_at:type_name -> google.protobuf.Timestamp
 	1,  // 1: cdrom.api.v1.LogFileChunk.metadata:type_name -> cdrom.api.v1.LogFile
 	1,  // 2: cdrom.api.v1.ListLogFilesResponse.files:type_name -> cdrom.api.v1.LogFile
-	58, // 3: cdrom.api.v1.Agent.last_seen_at:type_name -> google.protobuf.Timestamp
-	51, // 4: cdrom.api.v1.Agent.labels:type_name -> cdrom.api.v1.Agent.LabelsEntry
-	52, // 5: cdrom.api.v1.RegisterAgentRequest.labels:type_name -> cdrom.api.v1.RegisterAgentRequest.LabelsEntry
-	59, // 6: cdrom.api.v1.Job.status:type_name -> cdrom.db.v1.JobStatus
-	58, // 7: cdrom.api.v1.Job.started_at:type_name -> google.protobuf.Timestamp
-	58, // 8: cdrom.api.v1.Job.finished_at:type_name -> google.protobuf.Timestamp
-	60, // 9: cdrom.api.v1.Job.spec:type_name -> cdrom.db.v1.JobSpec
-	61, // 10: cdrom.api.v1.Job.step_results:type_name -> cdrom.db.v1.StepResult
-	53, // 11: cdrom.api.v1.Job.outputs:type_name -> cdrom.api.v1.Job.OutputsEntry
-	62, // 12: cdrom.api.v1.Job.upstream_jobs:type_name -> cdrom.db.v1.UpstreamJob
-	63, // 13: cdrom.api.v1.Job.failure_mode:type_name -> cdrom.db.v1.FailureMode
-	64, // 14: cdrom.api.v1.Job.upstream_claims:type_name -> google.protobuf.Struct
-	54, // 15: cdrom.api.v1.Job.run_params:type_name -> cdrom.api.v1.Job.RunParamsEntry
-	55, // 16: cdrom.api.v1.Job.secrets:type_name -> cdrom.api.v1.Job.SecretsEntry
-	58, // 17: cdrom.api.v1.Job.approval_requested_at:type_name -> google.protobuf.Timestamp
-	58, // 18: cdrom.api.v1.Job.approval_decided_at:type_name -> google.protobuf.Timestamp
-	65, // 19: cdrom.api.v1.Job.approval:type_name -> cdrom.db.v1.ApprovalPolicy
-	56, // 20: cdrom.api.v1.Job.artifacts:type_name -> cdrom.api.v1.Job.ArtifactsEntry
-	66, // 21: cdrom.api.v1.Job.dependency_observations:type_name -> cdrom.db.v1.DependencyObservation
-	11, // 22: cdrom.api.v1.JobAssignment.job:type_name -> cdrom.api.v1.Job
-	12, // 23: cdrom.api.v1.WatchMessage.assignment:type_name -> cdrom.api.v1.JobAssignment
-	13, // 24: cdrom.api.v1.WatchMessage.cancellation:type_name -> cdrom.api.v1.JobCancellation
-	14, // 25: cdrom.api.v1.WatchMessage.nudge:type_name -> cdrom.api.v1.JobNudge
-	11, // 26: cdrom.api.v1.ListPendingJobsResponse.jobs:type_name -> cdrom.api.v1.Job
-	59, // 27: cdrom.api.v1.ReportJobStatusRequest.status:type_name -> cdrom.db.v1.JobStatus
-	58, // 28: cdrom.api.v1.ReportJobStatusRequest.started_at:type_name -> google.protobuf.Timestamp
-	58, // 29: cdrom.api.v1.ReportJobStatusRequest.finished_at:type_name -> google.protobuf.Timestamp
-	61, // 30: cdrom.api.v1.ReportJobStatusRequest.step_results:type_name -> cdrom.db.v1.StepResult
-	57, // 31: cdrom.api.v1.ReportJobStatusRequest.outputs:type_name -> cdrom.api.v1.ReportJobStatusRequest.OutputsEntry
-	0,  // 32: cdrom.api.v1.JobLogMetadata.stream:type_name -> cdrom.api.v1.JobLogStream
-	33, // 33: cdrom.api.v1.JobLogChunk.metadata:type_name -> cdrom.api.v1.JobLogMetadata
-	11, // 34: cdrom.api.v1.DispatchJobRequest.job:type_name -> cdrom.api.v1.Job
-	59, // 35: cdrom.api.v1.NotifyJobStatusRequest.status:type_name -> cdrom.db.v1.JobStatus
-	67, // 36: cdrom.api.v1.NotifyRunStatusRequest.status:type_name -> cdrom.db.v1.RunStatus
-	68, // 37: cdrom.api.v1.ExchangeJobTokenRequest.expires_in:type_name -> google.protobuf.Duration
-	68, // 38: cdrom.api.v1.SendWebhookRequest.timeout:type_name -> google.protobuf.Duration
-	7,  // 39: cdrom.api.v1.API.RegisterAgent:input_type -> cdrom.api.v1.RegisterAgentRequest
-	8,  // 40: cdrom.api.v1.API.DeregisterAgent:input_type -> cdrom.api.v1.DeregisterAgentRequest
-	9,  // 41: cdrom.api.v1.API.Heartbeat:input_type -> cdrom.api.v1.HeartbeatRequest
-	16, // 42: cdrom.api.v1.API.WatchJobs:input_type -> cdrom.api.v1.WatchJobsRequest
-	18, // 43: cdrom.api.v1.API.GetJob:input_type -> cdrom.api.v1.GetJobRequest
-	19, // 44: cdrom.api.v1.API.StartJobExecution:input_type -> cdrom.api.v1.StartJobExecutionRequest
-	25, // 45: cdrom.api.v1.API.ListPendingJobs:input_type -> cdrom.api.v1.ListPendingJobsRequest
-	27, // 46: cdrom.api.v1.API.ReportJobStatus:input_type -> cdrom.api.v1.ReportJobStatusRequest
-	28, // 47: cdrom.api.v1.API.ReportStepCompletion:input_type -> cdrom.api.v1.ReportStepCompletionRequest
-	29, // 48: cdrom.api.v1.API.CheckStepBarrier:input_type -> cdrom.api.v1.CheckStepBarrierRequest
-	31, // 49: cdrom.api.v1.API.CheckApproval:input_type -> cdrom.api.v1.CheckApprovalRequest
-	17, // 50: cdrom.api.v1.API.CancelJob:input_type -> cdrom.api.v1.CancelJobRequest
-	34, // 51: cdrom.api.v1.API.StreamJobLogs:input_type -> cdrom.api.v1.JobLogChunk
-	40, // 52: cdrom.api.v1.API.ExchangeJobToken:input_type -> cdrom.api.v1.ExchangeJobTokenRequest
-	36, // 53: cdrom.api.v1.API.DispatchJob:input_type -> cdrom.api.v1.DispatchJobRequest
-	38, // 54: cdrom.api.v1.API.NotifyJobStatus:input_type -> cdrom.api.v1.NotifyJobStatusRequest
-	39, // 55: cdrom.api.v1.API.NotifyRunStatus:input_type -> cdrom.api.v1.NotifyRunStatusRequest
-	3,  // 56: cdrom.api.v1.API.UploadArtifact:input_type -> cdrom.api.v1.LogFileChunk
-	2,  // 57: cdrom.api.v1.API.DownloadArtifact:input_type -> cdrom.api.v1.LogFileRef
-	2,  // 58: cdrom.api.v1.API.GetArtifact:input_type -> cdrom.api.v1.LogFileRef
-	4,  // 59: cdrom.api.v1.API.ListArtifacts:input_type -> cdrom.api.v1.ListLogFilesRequest
-	2,  // 60: cdrom.api.v1.API.DeleteArtifact:input_type -> cdrom.api.v1.LogFileRef
-	42, // 61: cdrom.api.v1.API.SendEmail:input_type -> cdrom.api.v1.SendEmailRequest
-	44, // 62: cdrom.api.v1.API.SendWebhook:input_type -> cdrom.api.v1.SendWebhookRequest
-	46, // 63: cdrom.api.v1.API.ClaimStepOnce:input_type -> cdrom.api.v1.ClaimStepOnceRequest
-	48, // 64: cdrom.api.v1.API.InitiateRestore:input_type -> cdrom.api.v1.InitiateRestoreRequest
-	50, // 65: cdrom.api.v1.API.GetRun:input_type -> cdrom.api.v1.GetRunRequest
-	21, // 66: cdrom.api.v1.API.ReportChildDeath:input_type -> cdrom.api.v1.ReportChildDeathRequest
-	23, // 67: cdrom.api.v1.API.VerifyJobToken:input_type -> cdrom.api.v1.VerifyJobTokenRequest
-	69, // 68: cdrom.api.v1.API.DiscoverAgentExecutions:input_type -> cdrom.db.v1.DiscoverAgentExecutionsRequest
-	6,  // 69: cdrom.api.v1.API.RegisterAgent:output_type -> cdrom.api.v1.Agent
-	70, // 70: cdrom.api.v1.API.DeregisterAgent:output_type -> google.protobuf.Empty
-	10, // 71: cdrom.api.v1.API.Heartbeat:output_type -> cdrom.api.v1.HeartbeatResponse
-	15, // 72: cdrom.api.v1.API.WatchJobs:output_type -> cdrom.api.v1.WatchMessage
-	11, // 73: cdrom.api.v1.API.GetJob:output_type -> cdrom.api.v1.Job
-	20, // 74: cdrom.api.v1.API.StartJobExecution:output_type -> cdrom.api.v1.StartJobExecutionResponse
-	26, // 75: cdrom.api.v1.API.ListPendingJobs:output_type -> cdrom.api.v1.ListPendingJobsResponse
-	11, // 76: cdrom.api.v1.API.ReportJobStatus:output_type -> cdrom.api.v1.Job
-	70, // 77: cdrom.api.v1.API.ReportStepCompletion:output_type -> google.protobuf.Empty
-	30, // 78: cdrom.api.v1.API.CheckStepBarrier:output_type -> cdrom.api.v1.CheckStepBarrierResponse
-	32, // 79: cdrom.api.v1.API.CheckApproval:output_type -> cdrom.api.v1.CheckApprovalResponse
-	70, // 80: cdrom.api.v1.API.CancelJob:output_type -> google.protobuf.Empty
-	35, // 81: cdrom.api.v1.API.StreamJobLogs:output_type -> cdrom.api.v1.StreamJobLogsResponse
-	41, // 82: cdrom.api.v1.API.ExchangeJobToken:output_type -> cdrom.api.v1.ExchangeJobTokenResponse
-	37, // 83: cdrom.api.v1.API.DispatchJob:output_type -> cdrom.api.v1.DispatchJobResponse
-	70, // 84: cdrom.api.v1.API.NotifyJobStatus:output_type -> google.protobuf.Empty
-	70, // 85: cdrom.api.v1.API.NotifyRunStatus:output_type -> google.protobuf.Empty
-	1,  // 86: cdrom.api.v1.API.UploadArtifact:output_type -> cdrom.api.v1.LogFile
-	3,  // 87: cdrom.api.v1.API.DownloadArtifact:output_type -> cdrom.api.v1.LogFileChunk
-	1,  // 88: cdrom.api.v1.API.GetArtifact:output_type -> cdrom.api.v1.LogFile
-	5,  // 89: cdrom.api.v1.API.ListArtifacts:output_type -> cdrom.api.v1.ListLogFilesResponse
-	70, // 90: cdrom.api.v1.API.DeleteArtifact:output_type -> google.protobuf.Empty
-	43, // 91: cdrom.api.v1.API.SendEmail:output_type -> cdrom.api.v1.SendEmailResponse
-	45, // 92: cdrom.api.v1.API.SendWebhook:output_type -> cdrom.api.v1.SendWebhookResponse
-	47, // 93: cdrom.api.v1.API.ClaimStepOnce:output_type -> cdrom.api.v1.ClaimStepOnceResponse
-	49, // 94: cdrom.api.v1.API.InitiateRestore:output_type -> cdrom.api.v1.InitiateRestoreResponse
-	71, // 95: cdrom.api.v1.API.GetRun:output_type -> cdrom.db.v1.PipelineRun
-	22, // 96: cdrom.api.v1.API.ReportChildDeath:output_type -> cdrom.api.v1.ReportChildDeathResponse
-	24, // 97: cdrom.api.v1.API.VerifyJobToken:output_type -> cdrom.api.v1.VerifyJobTokenResponse
-	72, // 98: cdrom.api.v1.API.DiscoverAgentExecutions:output_type -> cdrom.db.v1.DiscoverAgentExecutionsResponse
-	69, // [69:99] is the sub-list for method output_type
-	39, // [39:69] is the sub-list for method input_type
-	39, // [39:39] is the sub-list for extension type_name
-	39, // [39:39] is the sub-list for extension extendee
-	0,  // [0:39] is the sub-list for field type_name
+	60, // 3: cdrom.api.v1.Agent.last_seen_at:type_name -> google.protobuf.Timestamp
+	53, // 4: cdrom.api.v1.Agent.labels:type_name -> cdrom.api.v1.Agent.LabelsEntry
+	54, // 5: cdrom.api.v1.RegisterAgentRequest.labels:type_name -> cdrom.api.v1.RegisterAgentRequest.LabelsEntry
+	61, // 6: cdrom.api.v1.Job.status:type_name -> cdrom.db.v1.JobStatus
+	60, // 7: cdrom.api.v1.Job.started_at:type_name -> google.protobuf.Timestamp
+	60, // 8: cdrom.api.v1.Job.finished_at:type_name -> google.protobuf.Timestamp
+	62, // 9: cdrom.api.v1.Job.spec:type_name -> cdrom.db.v1.JobSpec
+	63, // 10: cdrom.api.v1.Job.step_results:type_name -> cdrom.db.v1.StepResult
+	55, // 11: cdrom.api.v1.Job.outputs:type_name -> cdrom.api.v1.Job.OutputsEntry
+	64, // 12: cdrom.api.v1.Job.upstream_jobs:type_name -> cdrom.db.v1.UpstreamJob
+	65, // 13: cdrom.api.v1.Job.failure_mode:type_name -> cdrom.db.v1.FailureMode
+	66, // 14: cdrom.api.v1.Job.upstream_claims:type_name -> google.protobuf.Struct
+	56, // 15: cdrom.api.v1.Job.run_params:type_name -> cdrom.api.v1.Job.RunParamsEntry
+	57, // 16: cdrom.api.v1.Job.secrets:type_name -> cdrom.api.v1.Job.SecretsEntry
+	60, // 17: cdrom.api.v1.Job.approval_requested_at:type_name -> google.protobuf.Timestamp
+	60, // 18: cdrom.api.v1.Job.approval_decided_at:type_name -> google.protobuf.Timestamp
+	67, // 19: cdrom.api.v1.Job.approval:type_name -> cdrom.db.v1.ApprovalPolicy
+	58, // 20: cdrom.api.v1.Job.artifacts:type_name -> cdrom.api.v1.Job.ArtifactsEntry
+	68, // 21: cdrom.api.v1.Job.dependency_observations:type_name -> cdrom.db.v1.DependencyObservation
+	69, // 22: cdrom.api.v1.Job.resume_directive:type_name -> cdrom.db.v1.ParkCheckpoint
+	11, // 23: cdrom.api.v1.JobAssignment.job:type_name -> cdrom.api.v1.Job
+	12, // 24: cdrom.api.v1.WatchMessage.assignment:type_name -> cdrom.api.v1.JobAssignment
+	13, // 25: cdrom.api.v1.WatchMessage.cancellation:type_name -> cdrom.api.v1.JobCancellation
+	14, // 26: cdrom.api.v1.WatchMessage.nudge:type_name -> cdrom.api.v1.JobNudge
+	63, // 27: cdrom.api.v1.ParkJobExecutionRequest.step_results:type_name -> cdrom.db.v1.StepResult
+	11, // 28: cdrom.api.v1.ListPendingJobsResponse.jobs:type_name -> cdrom.api.v1.Job
+	61, // 29: cdrom.api.v1.ReportJobStatusRequest.status:type_name -> cdrom.db.v1.JobStatus
+	60, // 30: cdrom.api.v1.ReportJobStatusRequest.started_at:type_name -> google.protobuf.Timestamp
+	60, // 31: cdrom.api.v1.ReportJobStatusRequest.finished_at:type_name -> google.protobuf.Timestamp
+	63, // 32: cdrom.api.v1.ReportJobStatusRequest.step_results:type_name -> cdrom.db.v1.StepResult
+	59, // 33: cdrom.api.v1.ReportJobStatusRequest.outputs:type_name -> cdrom.api.v1.ReportJobStatusRequest.OutputsEntry
+	0,  // 34: cdrom.api.v1.JobLogMetadata.stream:type_name -> cdrom.api.v1.JobLogStream
+	35, // 35: cdrom.api.v1.JobLogChunk.metadata:type_name -> cdrom.api.v1.JobLogMetadata
+	11, // 36: cdrom.api.v1.DispatchJobRequest.job:type_name -> cdrom.api.v1.Job
+	61, // 37: cdrom.api.v1.NotifyJobStatusRequest.status:type_name -> cdrom.db.v1.JobStatus
+	70, // 38: cdrom.api.v1.NotifyRunStatusRequest.status:type_name -> cdrom.db.v1.RunStatus
+	71, // 39: cdrom.api.v1.ExchangeJobTokenRequest.expires_in:type_name -> google.protobuf.Duration
+	71, // 40: cdrom.api.v1.SendWebhookRequest.timeout:type_name -> google.protobuf.Duration
+	7,  // 41: cdrom.api.v1.API.RegisterAgent:input_type -> cdrom.api.v1.RegisterAgentRequest
+	8,  // 42: cdrom.api.v1.API.DeregisterAgent:input_type -> cdrom.api.v1.DeregisterAgentRequest
+	9,  // 43: cdrom.api.v1.API.Heartbeat:input_type -> cdrom.api.v1.HeartbeatRequest
+	16, // 44: cdrom.api.v1.API.WatchJobs:input_type -> cdrom.api.v1.WatchJobsRequest
+	18, // 45: cdrom.api.v1.API.GetJob:input_type -> cdrom.api.v1.GetJobRequest
+	19, // 46: cdrom.api.v1.API.StartJobExecution:input_type -> cdrom.api.v1.StartJobExecutionRequest
+	27, // 47: cdrom.api.v1.API.ListPendingJobs:input_type -> cdrom.api.v1.ListPendingJobsRequest
+	29, // 48: cdrom.api.v1.API.ReportJobStatus:input_type -> cdrom.api.v1.ReportJobStatusRequest
+	30, // 49: cdrom.api.v1.API.ReportStepCompletion:input_type -> cdrom.api.v1.ReportStepCompletionRequest
+	31, // 50: cdrom.api.v1.API.CheckStepBarrier:input_type -> cdrom.api.v1.CheckStepBarrierRequest
+	33, // 51: cdrom.api.v1.API.CheckApproval:input_type -> cdrom.api.v1.CheckApprovalRequest
+	17, // 52: cdrom.api.v1.API.CancelJob:input_type -> cdrom.api.v1.CancelJobRequest
+	36, // 53: cdrom.api.v1.API.StreamJobLogs:input_type -> cdrom.api.v1.JobLogChunk
+	42, // 54: cdrom.api.v1.API.ExchangeJobToken:input_type -> cdrom.api.v1.ExchangeJobTokenRequest
+	38, // 55: cdrom.api.v1.API.DispatchJob:input_type -> cdrom.api.v1.DispatchJobRequest
+	40, // 56: cdrom.api.v1.API.NotifyJobStatus:input_type -> cdrom.api.v1.NotifyJobStatusRequest
+	41, // 57: cdrom.api.v1.API.NotifyRunStatus:input_type -> cdrom.api.v1.NotifyRunStatusRequest
+	3,  // 58: cdrom.api.v1.API.UploadArtifact:input_type -> cdrom.api.v1.LogFileChunk
+	2,  // 59: cdrom.api.v1.API.DownloadArtifact:input_type -> cdrom.api.v1.LogFileRef
+	2,  // 60: cdrom.api.v1.API.GetArtifact:input_type -> cdrom.api.v1.LogFileRef
+	4,  // 61: cdrom.api.v1.API.ListArtifacts:input_type -> cdrom.api.v1.ListLogFilesRequest
+	2,  // 62: cdrom.api.v1.API.DeleteArtifact:input_type -> cdrom.api.v1.LogFileRef
+	44, // 63: cdrom.api.v1.API.SendEmail:input_type -> cdrom.api.v1.SendEmailRequest
+	46, // 64: cdrom.api.v1.API.SendWebhook:input_type -> cdrom.api.v1.SendWebhookRequest
+	48, // 65: cdrom.api.v1.API.ClaimStepOnce:input_type -> cdrom.api.v1.ClaimStepOnceRequest
+	50, // 66: cdrom.api.v1.API.InitiateRestore:input_type -> cdrom.api.v1.InitiateRestoreRequest
+	52, // 67: cdrom.api.v1.API.GetRun:input_type -> cdrom.api.v1.GetRunRequest
+	21, // 68: cdrom.api.v1.API.ReportChildDeath:input_type -> cdrom.api.v1.ReportChildDeathRequest
+	23, // 69: cdrom.api.v1.API.ParkJobExecution:input_type -> cdrom.api.v1.ParkJobExecutionRequest
+	25, // 70: cdrom.api.v1.API.VerifyJobToken:input_type -> cdrom.api.v1.VerifyJobTokenRequest
+	72, // 71: cdrom.api.v1.API.DiscoverAgentExecutions:input_type -> cdrom.db.v1.DiscoverAgentExecutionsRequest
+	6,  // 72: cdrom.api.v1.API.RegisterAgent:output_type -> cdrom.api.v1.Agent
+	73, // 73: cdrom.api.v1.API.DeregisterAgent:output_type -> google.protobuf.Empty
+	10, // 74: cdrom.api.v1.API.Heartbeat:output_type -> cdrom.api.v1.HeartbeatResponse
+	15, // 75: cdrom.api.v1.API.WatchJobs:output_type -> cdrom.api.v1.WatchMessage
+	11, // 76: cdrom.api.v1.API.GetJob:output_type -> cdrom.api.v1.Job
+	20, // 77: cdrom.api.v1.API.StartJobExecution:output_type -> cdrom.api.v1.StartJobExecutionResponse
+	28, // 78: cdrom.api.v1.API.ListPendingJobs:output_type -> cdrom.api.v1.ListPendingJobsResponse
+	11, // 79: cdrom.api.v1.API.ReportJobStatus:output_type -> cdrom.api.v1.Job
+	73, // 80: cdrom.api.v1.API.ReportStepCompletion:output_type -> google.protobuf.Empty
+	32, // 81: cdrom.api.v1.API.CheckStepBarrier:output_type -> cdrom.api.v1.CheckStepBarrierResponse
+	34, // 82: cdrom.api.v1.API.CheckApproval:output_type -> cdrom.api.v1.CheckApprovalResponse
+	73, // 83: cdrom.api.v1.API.CancelJob:output_type -> google.protobuf.Empty
+	37, // 84: cdrom.api.v1.API.StreamJobLogs:output_type -> cdrom.api.v1.StreamJobLogsResponse
+	43, // 85: cdrom.api.v1.API.ExchangeJobToken:output_type -> cdrom.api.v1.ExchangeJobTokenResponse
+	39, // 86: cdrom.api.v1.API.DispatchJob:output_type -> cdrom.api.v1.DispatchJobResponse
+	73, // 87: cdrom.api.v1.API.NotifyJobStatus:output_type -> google.protobuf.Empty
+	73, // 88: cdrom.api.v1.API.NotifyRunStatus:output_type -> google.protobuf.Empty
+	1,  // 89: cdrom.api.v1.API.UploadArtifact:output_type -> cdrom.api.v1.LogFile
+	3,  // 90: cdrom.api.v1.API.DownloadArtifact:output_type -> cdrom.api.v1.LogFileChunk
+	1,  // 91: cdrom.api.v1.API.GetArtifact:output_type -> cdrom.api.v1.LogFile
+	5,  // 92: cdrom.api.v1.API.ListArtifacts:output_type -> cdrom.api.v1.ListLogFilesResponse
+	73, // 93: cdrom.api.v1.API.DeleteArtifact:output_type -> google.protobuf.Empty
+	45, // 94: cdrom.api.v1.API.SendEmail:output_type -> cdrom.api.v1.SendEmailResponse
+	47, // 95: cdrom.api.v1.API.SendWebhook:output_type -> cdrom.api.v1.SendWebhookResponse
+	49, // 96: cdrom.api.v1.API.ClaimStepOnce:output_type -> cdrom.api.v1.ClaimStepOnceResponse
+	51, // 97: cdrom.api.v1.API.InitiateRestore:output_type -> cdrom.api.v1.InitiateRestoreResponse
+	74, // 98: cdrom.api.v1.API.GetRun:output_type -> cdrom.db.v1.PipelineRun
+	22, // 99: cdrom.api.v1.API.ReportChildDeath:output_type -> cdrom.api.v1.ReportChildDeathResponse
+	24, // 100: cdrom.api.v1.API.ParkJobExecution:output_type -> cdrom.api.v1.ParkJobExecutionResponse
+	26, // 101: cdrom.api.v1.API.VerifyJobToken:output_type -> cdrom.api.v1.VerifyJobTokenResponse
+	75, // 102: cdrom.api.v1.API.DiscoverAgentExecutions:output_type -> cdrom.db.v1.DiscoverAgentExecutionsResponse
+	72, // [72:103] is the sub-list for method output_type
+	41, // [41:72] is the sub-list for method input_type
+	41, // [41:41] is the sub-list for extension type_name
+	41, // [41:41] is the sub-list for extension extendee
+	0,  // [0:41] is the sub-list for field type_name
 }
 
 func init() { file_cdrom_api_v1_api_proto_init() }
@@ -4181,7 +4345,7 @@ func file_cdrom_api_v1_api_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cdrom_api_v1_api_proto_rawDesc), len(file_cdrom_api_v1_api_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   57,
+			NumMessages:   59,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -54,9 +54,12 @@ const (
 	Database_AbandonAgentExecutions_FullMethodName          = "/cdrom.db.v1.Database/AbandonAgentExecutions"
 	Database_DiscoverAgentExecutions_FullMethodName         = "/cdrom.db.v1.Database/DiscoverAgentExecutions"
 	Database_FailOrphanExecution_FullMethodName             = "/cdrom.db.v1.Database/FailOrphanExecution"
+	Database_ParkExecution_FullMethodName                   = "/cdrom.db.v1.Database/ParkExecution"
+	Database_ResumeExecution_FullMethodName                 = "/cdrom.db.v1.Database/ResumeExecution"
 	Database_ReportStepCompletion_FullMethodName            = "/cdrom.db.v1.Database/ReportStepCompletion"
 	Database_CheckStepBarrier_FullMethodName                = "/cdrom.db.v1.Database/CheckStepBarrier"
 	Database_ResolveApproval_FullMethodName                 = "/cdrom.db.v1.Database/ResolveApproval"
+	Database_SynthesizeLeadingEdgeGate_FullMethodName       = "/cdrom.db.v1.Database/SynthesizeLeadingEdgeGate"
 	Database_PublishAssignment_FullMethodName               = "/cdrom.db.v1.Database/PublishAssignment"
 	Database_PublishCancel_FullMethodName                   = "/cdrom.db.v1.Database/PublishCancel"
 	Database_PublishJobStatus_FullMethodName                = "/cdrom.db.v1.Database/PublishJobStatus"
@@ -390,6 +393,22 @@ type DatabaseClient interface {
 	// F-05 immunity honored: the update is conditioned on status = running, so
 	// an execution that already reached a terminal status is left as-is.
 	FailOrphanExecution(ctx context.Context, in *FailOrphanExecutionRequest, opts ...grpc.CallOption) (*FailOrphanExecutionResponse, error)
+	// ParkExecution checkpoints an execution that is PARKING at an approval
+	// gate (F-13.1): the worker reported awaiting_approval, the grace window
+	// elapsed without a decision, and the worker is about to voluntarily
+	// detach. The call records the checkpoint (gate step + the step-results
+	// snapshot + the banked elapsed-active-time), flips the execution to
+	// PARKED, and flips the job to PARKED. Conditional on the execution still
+	// being RUNNING (F-05 immunity: a worker that beat the park with a
+	// terminal report is left as-is).
+	ParkExecution(ctx context.Context, in *ParkExecutionRequest, opts ...grpc.CallOption) (*ParkExecutionResponse, error)
+	// ResumeExecution wakes a PARKED execution (F-13.1): the gate was approved
+	// and a resume worker is about to be spawned. It clears the park (the
+	// checkpoint stays on the execution as history), flips the execution back
+	// to RUNNING, and flips the job back to RUNNING. Conditional on the
+	// execution still being PARKED (a late resume for an already-resolved
+	// execution is a no-op).
+	ResumeExecution(ctx context.Context, in *ResumeExecutionRequest, opts ...grpc.CallOption) (*ResumeExecutionResponse, error)
 	// ReportStepCompletion records that an agent has completed a step of a job
 	// (the cross-agent step barrier). An agent that runs a job with a step
 	// barrier reports each step it finishes; the barrier for a step is satisfied
@@ -409,6 +428,16 @@ type DatabaseClient interface {
 	// is no longer awaiting approval (it was cancelled, or the gate was already
 	// resolved) is left untouched, so a late decision is a no-op.
 	ResolveApproval(ctx context.Context, in *ResolveApprovalRequest, opts ...grpc.CallOption) (*ResolveApprovalResponse, error)
+	// SynthesizeLeadingEdgeGate synthesizes a LEADING-EDGE approval gate for a
+	// job (F-13.1): when the job's spec leads with an approval step (a
+	// pipeline-authored head gate) or its environment requires approval (F-17,
+	// the job's override deciding), the job is flipped from pending to
+	// awaiting_approval WITHOUT EVER SPawning a worker — the gate is reviewed
+	// against a job that has never executed. Approval flips the job back to
+	// pending (ordinary dispatch takes it from there); rejection fails it.
+	// Conditional on the job still being pending, so a concurrent start or
+	// resolution wins gracefully. Reports whether the gate was synthesized.
+	SynthesizeLeadingEdgeGate(ctx context.Context, in *SynthesizeLeadingEdgeGateRequest, opts ...grpc.CallOption) (*SynthesizeLeadingEdgeGateResponse, error)
 	// Event log (F-23, high availability). The event log is the shared,
 	// append-only coordination bus: the scheduler's background loops and the
 	// API publish state changes to it, and every API pod tails it to fan events
@@ -1412,6 +1441,26 @@ func (c *databaseClient) FailOrphanExecution(ctx context.Context, in *FailOrphan
 	return out, nil
 }
 
+func (c *databaseClient) ParkExecution(ctx context.Context, in *ParkExecutionRequest, opts ...grpc.CallOption) (*ParkExecutionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ParkExecutionResponse)
+	err := c.cc.Invoke(ctx, Database_ParkExecution_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *databaseClient) ResumeExecution(ctx context.Context, in *ResumeExecutionRequest, opts ...grpc.CallOption) (*ResumeExecutionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ResumeExecutionResponse)
+	err := c.cc.Invoke(ctx, Database_ResumeExecution_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *databaseClient) ReportStepCompletion(ctx context.Context, in *ReportStepCompletionRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(emptypb.Empty)
@@ -1436,6 +1485,16 @@ func (c *databaseClient) ResolveApproval(ctx context.Context, in *ResolveApprova
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ResolveApprovalResponse)
 	err := c.cc.Invoke(ctx, Database_ResolveApproval_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *databaseClient) SynthesizeLeadingEdgeGate(ctx context.Context, in *SynthesizeLeadingEdgeGateRequest, opts ...grpc.CallOption) (*SynthesizeLeadingEdgeGateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SynthesizeLeadingEdgeGateResponse)
+	err := c.cc.Invoke(ctx, Database_SynthesizeLeadingEdgeGate_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -3033,6 +3092,22 @@ type DatabaseServer interface {
 	// F-05 immunity honored: the update is conditioned on status = running, so
 	// an execution that already reached a terminal status is left as-is.
 	FailOrphanExecution(context.Context, *FailOrphanExecutionRequest) (*FailOrphanExecutionResponse, error)
+	// ParkExecution checkpoints an execution that is PARKING at an approval
+	// gate (F-13.1): the worker reported awaiting_approval, the grace window
+	// elapsed without a decision, and the worker is about to voluntarily
+	// detach. The call records the checkpoint (gate step + the step-results
+	// snapshot + the banked elapsed-active-time), flips the execution to
+	// PARKED, and flips the job to PARKED. Conditional on the execution still
+	// being RUNNING (F-05 immunity: a worker that beat the park with a
+	// terminal report is left as-is).
+	ParkExecution(context.Context, *ParkExecutionRequest) (*ParkExecutionResponse, error)
+	// ResumeExecution wakes a PARKED execution (F-13.1): the gate was approved
+	// and a resume worker is about to be spawned. It clears the park (the
+	// checkpoint stays on the execution as history), flips the execution back
+	// to RUNNING, and flips the job back to RUNNING. Conditional on the
+	// execution still being PARKED (a late resume for an already-resolved
+	// execution is a no-op).
+	ResumeExecution(context.Context, *ResumeExecutionRequest) (*ResumeExecutionResponse, error)
 	// ReportStepCompletion records that an agent has completed a step of a job
 	// (the cross-agent step barrier). An agent that runs a job with a step
 	// barrier reports each step it finishes; the barrier for a step is satisfied
@@ -3052,6 +3127,16 @@ type DatabaseServer interface {
 	// is no longer awaiting approval (it was cancelled, or the gate was already
 	// resolved) is left untouched, so a late decision is a no-op.
 	ResolveApproval(context.Context, *ResolveApprovalRequest) (*ResolveApprovalResponse, error)
+	// SynthesizeLeadingEdgeGate synthesizes a LEADING-EDGE approval gate for a
+	// job (F-13.1): when the job's spec leads with an approval step (a
+	// pipeline-authored head gate) or its environment requires approval (F-17,
+	// the job's override deciding), the job is flipped from pending to
+	// awaiting_approval WITHOUT EVER SPawning a worker — the gate is reviewed
+	// against a job that has never executed. Approval flips the job back to
+	// pending (ordinary dispatch takes it from there); rejection fails it.
+	// Conditional on the job still being pending, so a concurrent start or
+	// resolution wins gracefully. Reports whether the gate was synthesized.
+	SynthesizeLeadingEdgeGate(context.Context, *SynthesizeLeadingEdgeGateRequest) (*SynthesizeLeadingEdgeGateResponse, error)
 	// Event log (F-23, high availability). The event log is the shared,
 	// append-only coordination bus: the scheduler's background loops and the
 	// API publish state changes to it, and every API pod tails it to fan events
@@ -3817,6 +3902,12 @@ func (UnimplementedDatabaseServer) DiscoverAgentExecutions(context.Context, *Dis
 func (UnimplementedDatabaseServer) FailOrphanExecution(context.Context, *FailOrphanExecutionRequest) (*FailOrphanExecutionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method FailOrphanExecution not implemented")
 }
+func (UnimplementedDatabaseServer) ParkExecution(context.Context, *ParkExecutionRequest) (*ParkExecutionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ParkExecution not implemented")
+}
+func (UnimplementedDatabaseServer) ResumeExecution(context.Context, *ResumeExecutionRequest) (*ResumeExecutionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ResumeExecution not implemented")
+}
 func (UnimplementedDatabaseServer) ReportStepCompletion(context.Context, *ReportStepCompletionRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReportStepCompletion not implemented")
 }
@@ -3825,6 +3916,9 @@ func (UnimplementedDatabaseServer) CheckStepBarrier(context.Context, *CheckStepB
 }
 func (UnimplementedDatabaseServer) ResolveApproval(context.Context, *ResolveApprovalRequest) (*ResolveApprovalResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ResolveApproval not implemented")
+}
+func (UnimplementedDatabaseServer) SynthesizeLeadingEdgeGate(context.Context, *SynthesizeLeadingEdgeGateRequest) (*SynthesizeLeadingEdgeGateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SynthesizeLeadingEdgeGate not implemented")
 }
 func (UnimplementedDatabaseServer) PublishAssignment(context.Context, *PublishAssignmentRequest) (*PublishEventResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method PublishAssignment not implemented")
@@ -4879,6 +4973,42 @@ func _Database_FailOrphanExecution_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Database_ParkExecution_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ParkExecutionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DatabaseServer).ParkExecution(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Database_ParkExecution_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DatabaseServer).ParkExecution(ctx, req.(*ParkExecutionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Database_ResumeExecution_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResumeExecutionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DatabaseServer).ResumeExecution(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Database_ResumeExecution_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DatabaseServer).ResumeExecution(ctx, req.(*ResumeExecutionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Database_ReportStepCompletion_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ReportStepCompletionRequest)
 	if err := dec(in); err != nil {
@@ -4929,6 +5059,24 @@ func _Database_ResolveApproval_Handler(srv interface{}, ctx context.Context, dec
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(DatabaseServer).ResolveApproval(ctx, req.(*ResolveApprovalRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Database_SynthesizeLeadingEdgeGate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SynthesizeLeadingEdgeGateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DatabaseServer).SynthesizeLeadingEdgeGate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Database_SynthesizeLeadingEdgeGate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DatabaseServer).SynthesizeLeadingEdgeGate(ctx, req.(*SynthesizeLeadingEdgeGateRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -7597,6 +7745,14 @@ var Database_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _Database_FailOrphanExecution_Handler,
 		},
 		{
+			MethodName: "ParkExecution",
+			Handler:    _Database_ParkExecution_Handler,
+		},
+		{
+			MethodName: "ResumeExecution",
+			Handler:    _Database_ResumeExecution_Handler,
+		},
+		{
 			MethodName: "ReportStepCompletion",
 			Handler:    _Database_ReportStepCompletion_Handler,
 		},
@@ -7607,6 +7763,10 @@ var Database_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ResolveApproval",
 			Handler:    _Database_ResolveApproval_Handler,
+		},
+		{
+			MethodName: "SynthesizeLeadingEdgeGate",
+			Handler:    _Database_SynthesizeLeadingEdgeGate_Handler,
 		},
 		{
 			MethodName: "PublishAssignment",
