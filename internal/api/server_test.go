@@ -552,6 +552,61 @@ func TestCreateRunForwardsReleaseName(t *testing.T) {
 	}
 }
 
+// TestPatchPipelineRenames verifies the LIGHTWEIGHT rename door
+// (PATCH /api/pipelines/{id}): the body carries ONLY the new name, the
+// handler TRIMS it, forwards a sparse UpdatePipelineRequest (name only — no
+// definition facets, so the relabel does not perturb them), and refuses an
+// empty name with 400.
+func TestPatchPipelineRenames(t *testing.T) {
+	fake := &fakeDatabase{pipeline: &dbpb.Pipeline{Id: 7, Name: "renamed"}}
+	srv := New(Clients{Database: fake}, nil)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	req, err := http.NewRequest(http.MethodPatch, ts.URL+"/api/pipelines/7", bytes.NewBufferString(`{"name": "  renamed  "}`))
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{}).Do(req)
+	if err != nil {
+		t.Fatalf("do: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		data, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d, want 200 (body %s)", resp.StatusCode, data)
+	}
+	if fake.updatedPipeline == nil {
+		t.Fatal("database.UpdatePipeline was not called")
+	}
+	if got := fake.updatedPipeline.GetName(); got != "renamed" {
+		t.Errorf("name = %q, want trimmed %q", got, "renamed")
+	}
+	// SPARSE: only the id and the name travel — every other facet stays nil
+	// so the database service leaves the definition untouched.
+	if fake.updatedPipeline.GetDescription() != "" || fake.updatedPipeline.GetJobs() != nil ||
+		fake.updatedPipeline.GetTriggers() != nil || fake.updatedPipeline.GetParams() != nil {
+		t.Error("PATCH forwarded extra facets; want name-only (sparse)")
+	}
+
+	// An empty name is refused.
+	req2, err := http.NewRequest(http.MethodPatch, ts.URL+"/api/pipelines/7", bytes.NewBufferString(`{"name": "   "}`))
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req2.Header.Set("Content-Type", "application/json")
+	resp2, err := (&http.Client{}).Do(req2)
+	if err != nil {
+		t.Fatalf("do: %v", err)
+	}
+	defer resp2.Body.Close()
+	if resp2.StatusCode != http.StatusBadRequest {
+		data, _ := io.ReadAll(resp2.Body)
+		t.Fatalf("empty-name status = %d, want 400 (body %s)", resp2.StatusCode, data)
+	}
+}
+
 // TestListPipelineVersions verifies that GET /api/pipelines/{id}/versions
 // returns the pipeline's version history (F-11).
 func TestListPipelineVersions(t *testing.T) {

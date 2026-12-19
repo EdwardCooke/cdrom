@@ -137,6 +137,10 @@ const (
 	ActionPipelineCreate = "pipeline.create"
 	ActionPipelineUpdate = "pipeline.update"
 	ActionPipelineDelete = "pipeline.delete"
+	// ActionPipelineRename renames a pipeline (the LIGHTWEIGHT door: unlike
+	// pipeline.update it carries ONLY the new name — no definition body — so
+	// a cosmetic relabel does not churn the pipeline's version history).
+	ActionPipelineRename = "pipeline.rename"
 	ActionRunTrigger     = "run.trigger"
 	ActionJobCancel      = "job.cancel"
 	ActionJobApprove     = "job.approve"

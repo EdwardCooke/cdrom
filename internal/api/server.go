@@ -298,6 +298,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/pipelines", s.listPipelines)
 	mux.HandleFunc("GET /api/pipelines/{id}", s.getPipeline)
 	mux.HandleFunc("PUT /api/pipelines/{id}", s.updatePipeline)
+	// The LIGHTWEIGHT rename door: a body carrying ONLY the new name (no
+	// definition body), so a cosmetic relabel does not churn the pipeline's
+	// version history the way a full PUT does.
+	mux.HandleFunc("PATCH /api/pipelines/{id}", s.patchPipeline)
 
 	// Pipeline runs (F-07): triggering a pipeline creates a run and its job
 	// instances (via the scheduler); runs are listed and fetched via the
@@ -966,6 +970,66 @@ func (s *Server) updatePipeline(w http.ResponseWriter, r *http.Request) {
 		OldValue:   auditPipelineValue(oldPipeline),
 		NewValue:   auditPipelineValue(pipeline),
 	})
+	writeJSON(w, http.StatusOK, pipeline)
+}
+
+// patchPipelineRequest is the body of PATCH /api/pipelines/{id}: the
+// LIGHTWEIGHT rename door. Carrying ONLY the new name avoids the full
+// definition body a PUT demands — a cosmetic relabel should not churn the
+// pipeline's version history (every PUT snapshots a new version, F-11).
+type patchPipelineRequest struct {
+	Name string `json:"name"`
+}
+
+// patchPipeline renames a pipeline (the lightweight counterpart of
+// updatePipeline): the body carries ONLY the new name, and the Database
+// service's sparse-update semantics apply it without touching the
+// definition, triggers, params, or any other facet. Audited distinctly
+// (pipeline.rename) so a relabel is separable from a substantive update in
+// the audit log.
+func (s *Server) patchPipeline(w http.ResponseWriter, r *http.Request) {
+	pipelineID, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	if !s.requirePermission(w, r, authz.PermPipelinesEdit, authz.Resource{PipelineID: pipelineID}) {
+		return
+	}
+	var req patchPipelineRequest
+	if r.Body != nil {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+			httpError(w, http.StatusBadRequest, "invalid body: %v", err)
+			return
+		}
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		httpError(w, http.StatusBadRequest, "name is required")
+		return
+	}
+	// Fetch the current state first so the audit records old vs new (a
+	// concurrent deletion surfacing as an error below is fine).
+	oldPipeline, _ := s.clients.Database.GetPipeline(r.Context(), &dbpb.GetPipelineRequest{Id: pipelineID})
+	pipeline, err := s.clients.Database.UpdatePipeline(r.Context(), &dbpb.UpdatePipelineRequest{
+		Id:   pipelineID,
+		Name: name,
+	})
+	if err != nil {
+		grpcError(w, err)
+		return
+	}
+	s.recordAudit(r, audit.Event{
+		Action:     audit.ActionPipelineRename,
+		TargetKind: audit.TargetPipeline,
+		TargetID:   strconv.FormatInt(pipeline.GetId(), 10),
+		TargetName: pipeline.GetName(),
+		PipelineID: pipeline.GetId(),
+		Outcome:    audit.OutcomeSuccess,
+		OldValue:   auditPipelineValue(oldPipeline),
+		NewValue:   auditPipelineValue(pipeline),
+	})
+	// No live-event publication: like updatePipeline, a rename relies on the
+	// callers' own re-fetch (the UI re-fetches after a successful PATCH).
 	writeJSON(w, http.StatusOK, pipeline)
 }
 

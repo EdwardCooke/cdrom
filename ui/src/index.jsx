@@ -8,7 +8,7 @@ import {createRoot} from 'react-dom/client';
 import '@primer/primitives/dist/css/functional/themes/light.css';
 import '@primer/primitives/dist/css/functional/themes/dark.css';
 import {BaseStyles, Banner, Button, Select, TextInput, ThemeProvider, UnderlineNav, VisuallyHidden} from '@primer/react';
-import {GitBranchIcon, KeyIcon, LockIcon, OrganizationIcon, PackageIcon, PersonIcon, PlusIcon, PlayIcon, RocketIcon, ShieldIcon, ShieldLockIcon, SyncIcon} from '@primer/octicons-react';
+import {GitBranchIcon, KeyIcon, LockIcon, OrganizationIcon, PackageIcon, PencilIcon, PersonIcon, PlusIcon, PlayIcon, RocketIcon, ShieldIcon, ShieldLockIcon, SyncIcon} from '@primer/octicons-react';
 import Auth from './auth';
 import CreatePipeline from './create-pipeline';
 import {SortableHeader, sortItems} from './list-controls';
@@ -294,12 +294,93 @@ function PipelineEdit({id, pipelines, sourceByPipeline, systemInfo, onChange, on
   const [tab, setTab] = useState('runs');
   const pipeline = pipelines.find(candidate => String(pipelineId(candidate)) === String(id));
   const source = sourceByPipeline.get(String(id));
+  // INLINE RENAME of the PIPELINE itself (distinct from the run rename):
+  // PATCH /api/pipelines/{id} {"name": ...} — the lightweight door that
+  // carries ONLY the new name, so a cosmetic relabel does not churn the
+  // pipeline's version history the way a full PUT does.
+  const [renamingPipeline, setRenamingPipeline] = useState(false);
+  const [pipelineNameDraft, setPipelineNameDraft] = useState('');
+  const [savingPipelineName, setSavingPipelineName] = useState(false);
+  const [pipelineNameError, setPipelineNameError] = useState('');
+
+  async function submitPipelineRename() {
+    const trimmed = pipelineNameDraft.trim();
+    if (!trimmed) {
+      setPipelineNameError('A name is required.');
+      return;
+    }
+    setSavingPipelineName(true);
+    setPipelineNameError('');
+    try {
+      const response = await fetch(`/api/pipelines/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({name: trimmed}),
+      });
+      if (!response.ok) {
+        const detail = await response.json().catch(() => null);
+        throw new Error(detail?.error || `Request failed (${response.status})`);
+      }
+      setRenamingPipeline(false);
+      onChange();
+    } catch (reason) {
+      setPipelineNameError(reason.message);
+    } finally {
+      setSavingPipelineName(false);
+    }
+  }
+
   return (
     <>
       <div className="page-heading">
         <div>
           <div className="eyebrow">WORKSPACE / PIPELINES / VIEW</div>
-          <h1>{pipeline ? pipelineName(pipeline) : `Pipeline ${id}`}</h1>
+          {renamingPipeline ? (
+            <div className="run-rename-editor">
+              <TextInput
+                autoFocus
+                value={pipelineNameDraft}
+                maxLength={255}
+                placeholder="Pipeline name"
+                disabled={savingPipelineName}
+                aria-label="Pipeline name"
+                onChange={event => setPipelineNameDraft(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === 'Escape' && !savingPipelineName) setRenamingPipeline(false);
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    submitPipelineRename();
+                  }
+                }}
+              />
+              <div className="run-rename-actions">
+                <Button size="small" variant="primary" disabled={savingPipelineName} onClick={submitPipelineRename}>
+                  {savingPipelineName ? 'Saving…' : 'Save'}
+                </Button>
+                <Button size="small" disabled={savingPipelineName} onClick={() => setRenamingPipeline(false)}>
+                  Cancel
+                </Button>
+              </div>
+              {pipelineNameError && <span className="run-rename-error">{pipelineNameError}</span>}
+            </div>
+          ) : (
+            <h1 className="run-title">
+              {pipeline ? pipelineName(pipeline) : `Pipeline ${id}`}
+              <Button
+                size="small"
+                variant="invisible"
+                leadingVisual={PencilIcon}
+                aria-label="Rename this pipeline"
+                title="Rename this pipeline"
+                className="run-rename-pencil"
+                onClick={() => {
+                  setPipelineNameDraft(pipeline ? pipelineName(pipeline) : '');
+                  setPipelineNameError('');
+                  setRenamingPipeline(true);
+                }}
+              />
+            </h1>
+          )}
         </div>
         <div className="heading-actions">
           <Button onClick={onBack}>Back</Button>
