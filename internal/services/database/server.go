@@ -3716,6 +3716,12 @@ func (s *Server) CheckStepBarrier(ctx context.Context, req *dbpb.CheckStepBarrie
 	return &dbpb.CheckStepBarrierResponse{Satisfied: true}, nil
 }
 
+// errJobNotClaimed signals that a conditional claim/update raced and lost:
+// the job's state (or attempt counter) changed between the read and the
+// guarded update, so RowsAffected was zero. Transactional callers roll the
+// accompanying work back on this sentinel.
+var errJobNotClaimed = errors.New("job not claimed")
+
 // ClaimJobRetry atomically claims the next retry attempt for a job (F-04):
 // it increments the job's attempt counter and resets it to pending (clearing
 // the finished timestamp) only if the job is in a retryable state (pending,
@@ -3749,24 +3755,45 @@ func (s *Server) ClaimJobRetry(ctx context.Context, req *dbpb.ClaimJobRetryReque
 	if job.Attempt >= job.MaxAttempts+1 {
 		return &dbpb.ClaimJobRetryResponse{Claimed: false, Attempt: int32(job.Attempt)}, nil
 	}
+	// Archive + reset happen TOGETHER in one transaction (F-04 log history):
+	// the outgoing attempt's log records are renamed "<name>#<gen>" and sealed
+	// (frozen history), while the conditional reset below guards the claim.
+	// Doing BOTH inside the tx means a losing racer rolls the archive back —
+	// no phantom archives from duplicate claims. The generation is the
+	// INCOMING attempt number (the natural ordinal for the attempt being
+	// displaced).
+	namespace := strconv.FormatUint(uint64(req.GetId()), 10)
 	nextAttempt := job.Attempt + 1
-	result := s.db.WithContext(ctx).
-		Model(&models.Job{}).
-		Where("id = ? AND status IN ? AND attempt = ?", req.GetId(),
-			[]models.JobStatus{models.JobStatusPending, models.JobStatusRunning, models.JobStatusFailed, models.JobStatusTimedOut}, job.Attempt).
-		Updates(map[string]any{
-			"status":      models.JobStatusPending,
-			"attempt":     nextAttempt,
-			"finished_at": nil, // clear the previous attempt's finished timestamp
-			"updated_at":  time.Now().UTC(),
-		})
-	if result.Error != nil {
-		return nil, grpcErr(result.Error)
-	}
-	if result.RowsAffected == 0 {
-		// The job changed state (or attempt) between the read and the update;
-		// it was not claimed.
-		return &dbpb.ClaimJobRetryResponse{Claimed: false, Attempt: int32(job.Attempt)}, nil
+	txAerr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if _, aerr := archiveJobLogs(tx, namespace, nextAttempt); aerr != nil {
+			return aerr
+		}
+		result := tx.Model(&models.Job{}).
+			Where("id = ? AND status IN ? AND attempt = ?", req.GetId(),
+				[]models.JobStatus{models.JobStatusPending, models.JobStatusRunning, models.JobStatusFailed, models.JobStatusTimedOut}, job.Attempt).
+			Updates(map[string]any{
+				"status":      models.JobStatusPending,
+				"attempt":     nextAttempt,
+				"finished_at": nil, // clear the previous attempt's finished timestamp
+				"updated_at":  time.Now().UTC(),
+			})
+		if result.Error != nil {
+			return grpcErr(result.Error)
+		}
+		if result.RowsAffected == 0 {
+			// The job changed state (or attempt) between the read and the
+			// update; it was not claimed — roll the archive back.
+			return errJobNotClaimed
+		}
+		return nil
+	})
+	if txAerr != nil {
+		if errors.Is(txAerr, errJobNotClaimed) {
+			// The job changed state (or attempt) between the read and the
+			// update; it was not claimed.
+			return &dbpb.ClaimJobRetryResponse{Claimed: false, Attempt: int32(job.Attempt)}, nil
+		}
+		return nil, txAerr
 	}
 	// The job was reset to pending for a retry (F-16): release its
 	// concurrency slots so the retry re-acquires them. A job that is not
@@ -3796,21 +3823,43 @@ func (s *Server) RerunJob(ctx context.Context, req *dbpb.RerunJobRequest) (*dbpb
 	case models.JobStatusPending, models.JobStatusRunning:
 		return nil, status.Errorf(codes.FailedPrecondition, "job %d is %s and cannot be re-run", req.GetId(), job.Status)
 	}
-	result := s.db.WithContext(ctx).
-		Model(&models.Job{}).
-		Where("id = ? AND status IN ?", req.GetId(),
-			[]models.JobStatus{models.JobStatusSucceeded, models.JobStatusFailed, models.JobStatusCancelled, models.JobStatusTimedOut, models.JobStatusSkipped}).
-		Updates(map[string]any{
-			"status":      models.JobStatusPending,
-			"attempt":     1,
-			"finished_at": nil, // clear the previous attempt's finished timestamp
-			"updated_at":  time.Now().UTC(),
-		})
-	if result.Error != nil {
-		return nil, grpcErr(result.Error)
-	}
-	if result.RowsAffected == 0 {
-		return nil, status.Errorf(codes.FailedPrecondition, "job %d is no longer in a terminal state", req.GetId())
+	// Archive + reset happen TOGETHER in one transaction (F-04 log history):
+	// the outgoing attempt's log records are renamed "<name>#<gen>" and sealed
+	// (frozen history), while the conditional reset below guards the re-run.
+	// Doing BOTH inside the tx means a losing racer rolls the archive back —
+	// no phantom archives from duplicate re-runs. The generation is the job's
+	// CURRENT attempt number (the ordinal of the attempt being displaced — a
+	// manual re-run resets the counter to 1, so the attempt counter cannot
+	// serve as the generator here).
+	namespace := strconv.FormatUint(uint64(req.GetId()), 10)
+	txErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if _, aerr := archiveJobLogs(tx, namespace, job.Attempt); aerr != nil {
+			return aerr
+		}
+		result := tx.Model(&models.Job{}).
+			Where("id = ? AND status IN ?", req.GetId(),
+				[]models.JobStatus{models.JobStatusSucceeded, models.JobStatusFailed, models.JobStatusCancelled, models.JobStatusTimedOut, models.JobStatusSkipped}).
+			Updates(map[string]any{
+				"status":      models.JobStatusPending,
+				"attempt":     1,
+				"finished_at": nil, // clear the previous attempt's finished timestamp
+				"updated_at":  time.Now().UTC(),
+			})
+		if result.Error != nil {
+			return grpcErr(result.Error)
+		}
+		if result.RowsAffected == 0 {
+			// The job changed state between the read and the update; it was
+			// not re-run — roll the archive back.
+			return errJobNotClaimed
+		}
+		return nil
+	})
+	if txErr != nil {
+		if errors.Is(txErr, errJobNotClaimed) {
+			return nil, status.Errorf(codes.FailedPrecondition, "job %d is no longer in a terminal state", req.GetId())
+		}
+		return nil, txErr
 	}
 	// The job was reset to pending (F-16): release its concurrency slots so
 	// the re-run re-acquires them. A job that is not admitted is a no-op.

@@ -139,12 +139,24 @@ func runShellStep(ctx context.Context, step *dbpb.JobStep, logger *slog.Logger) 
 		if err != nil {
 			return fmt.Errorf("%q: stderr pipe: %w", command, err)
 		}
-		sink.WriteStepOutput(stepName, "stdout", []byte("command: "+command))
+		// Echo the invocation as ONE newline-delimited block (readable logs):
+		// empty fields (shell, workdir) are OMITTED, and every line terminates
+		// with a newline so successive output never glues onto the preamble.
+		var preamble strings.Builder
+		preamble.WriteString("$ ")
+		preamble.WriteString(executable)
 		for _, arg := range args {
-			sink.WriteStepOutput(stepName, "stdout", []byte("arg: "+arg))
+			preamble.WriteString(" ")
+			preamble.WriteString(arg)
 		}
-		sink.WriteStepOutput(stepName, "stdout", []byte("shell: "+paramString(step, ParamShell)))
-		sink.WriteStepOutput(stepName, "stdout", []byte("workdir: "+step.GetWorkdir()))
+		preamble.WriteByte('\n')
+		if shell := paramString(step, ParamShell); shell != "" {
+			preamble.WriteString("shell: " + shell + "\n")
+		}
+		if workdir := step.GetWorkdir(); workdir != "" {
+			preamble.WriteString("workdir: " + workdir + "\n")
+		}
+		sink.WriteStepOutput(stepName, "stdout", []byte(preamble.String()))
 	}
 
 	if err := cmd.Start(); err != nil {

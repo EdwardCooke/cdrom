@@ -97,6 +97,18 @@ function field(object, ...names) {
 
 // One job row: status chip, timing, expandable log pane, and the action
 // buttons appropriate to its state.
+// Archived log-record names carry a "#<gen>" suffix (F-04 log history): a
+// re-run or automatic retry seals the outgoing attempt's records and frees
+// the canonical names for the fresh attempt. Splitting the suffix lets the
+// log pane offer a per-attempt picker; generation 0 is the CURRENT attempt.
+function logBaseName(name) {
+  const idx = name.lastIndexOf('#');
+  if (idx <= 0 || idx === name.length - 1) return {base: name, gen: 0};
+  const gen = Number.parseInt(name.slice(idx + 1), 10);
+  if (!Number.isInteger(gen) || gen < 0) return {base: name, gen: 0};
+  return {base: name.slice(0, idx), gen};
+}
+
 function RunJobRow({job, onChanged}) {
   const jobId = field(job, 'id', 'Id');
   const jobStatus = field(job, 'status', 'Status');
@@ -105,6 +117,13 @@ function RunJobRow({job, onChanged}) {
   const [logs, setLogs] = useState(null);       // null = not fetched yet
   const [logBody, setLogBody] = useState('');
   const [logName, setLogName] = useState('');
+  // Which attempt GENERATION the log pane displays (F-04 log history): 0 =
+  // the current attempt (canonical names), N>0 = archived records "#N".
+  const [logGen, setLogGen] = useState(0);
+  // Mirror of logGen for the refetch effect (reading the STATE in the effect
+  // would re-trigger it on every picker change; the ref does not).
+  const logGenRef = useRef(0);
+  logGenRef.current = logGen;
   const [acting, setActing] = useState('');     // which action is in flight
   const [actionError, setActionError] = useState('');
   const [reason, setReason] = useState('');
@@ -126,14 +145,33 @@ function RunJobRow({job, onChanged}) {
     : '';
 
   // Load the job's logs on demand (expand): list the log files, then fetch the
-  // combined job.log when present (otherwise the first listed file). Guards:
+  // selected generation's combined log. Guards:
   //   - a LOADED flag stops repeats once the file list is in hand;
   //   - a MOUNTED flag stops setState after unmount (collapse / navigate);
   //   - NO abort-on-clean: StrictMode's simulated remount runs the cleanup
   //     between the two simulated mounts, and an abort there would kill the
   //     very fetch the second mount started — the pane would stay blank. The
   //     fetches are cheap and idempotent, so overlapping them is harmless.
+  // REFETCH ON CHANGE: a re-run/retry archives the outgoing attempt's logs
+  // (F-04 log history), changing the listing — so the effect ALSO re-runs
+  // when the job's attempt/status signature changes while expanded, resetting
+  // the latch and reloading (without this, a pane opened before a re-run
+  // would keep showing the stale, pre-rerun listing with no Attempt picker).
   const logsLoaded = useRef(false);
+  const jobSignature = `${field(job, 'attempt', 'Attempt')}:${jobStatus}`;
+  const prevSignature = useRef(jobSignature);
+  useEffect(() => {
+    if (prevSignature.current !== jobSignature) {
+      prevSignature.current = jobSignature;
+      logsLoaded.current = false; // the listing changed underneath us
+    }
+  }, [jobSignature]);
+  const loadLogFile = useCallback((name) => {
+    setLogName(name);
+    fetch(`/api/jobs/${jobId}/logs/${encodeURIComponent(name)}`)
+      .then(response => (response.ok ? response.text() : ''))
+      .then(text => setLogBody(text || '(empty)'));
+  }, [jobId]);
   useEffect(() => {
     if (!expanded || logsLoaded.current) return undefined;
     logsLoaded.current = true;
@@ -144,7 +182,19 @@ function RunJobRow({job, onChanged}) {
         if (!mounted) return;
         const files = Array.isArray(list) ? list : [];
         setLogs(files);
-        const preferred = files.find(file => file.name === 'job.log') || files[0];
+        // Honor the user's generation PICK across refetches when it still
+        // exists in the fresh listing (e.g. they were studying "Previous
+        // (#1)" when a re-run completed); otherwise snap to the current
+        // attempt (gen 0).
+        const gens = [...new Set(files.map(f => logBaseName(f.name).gen))];
+        const effGen = gens.includes(logGenRef.current) ? logGenRef.current : 0;
+        setLogGen(effGen);
+        // Show that generation's combined log when present (else its first
+        // listed file).
+        const pool = files.filter(f => logBaseName(f.name).gen === effGen);
+        const fallback = files.filter(f => logBaseName(f.name).gen === 0);
+        const chosen = pool.length > 0 ? pool : fallback;
+        const preferred = chosen.find(file => file.name === 'job.log') || chosen[0];
         if (!preferred) {
           setLogBody('No output.');
           return null;
@@ -162,7 +212,7 @@ function RunJobRow({job, onChanged}) {
         if (mounted) setLogBody('Unable to load logs.');
       });
     return () => { mounted = false; };
-  }, [expanded, jobId]);
+  }, [expanded, jobId, jobSignature]);
 
   const act = useCallback(async (path, body) => {
     setActing(path);
@@ -287,25 +337,58 @@ function RunJobRow({job, onChanged}) {
       </div>
       {expanded && (
         <div className="run-job-logs">
-          {logs !== null && logs.length > 1 && (
-            <div className="run-job-log-files">
-              {logs.map(logFile => (
-                <button
-                  type="button"
-                  key={logFile.name}
-                  className={logFile.name === logName ? 'run-job-log-file active' : 'run-job-log-file'}
-                  onClick={() => {
-                    setLogName(logFile.name);
-                    fetch(`/api/jobs/${jobId}/logs/${encodeURIComponent(logFile.name)}`)
-                      .then(response => (response.ok ? response.text() : ''))
-                      .then(text => setLogBody(text || '(empty)'));
-                  }}
-                >
-                  {logFile.name}
-                </button>
-              ))}
-            </div>
-          )}
+          {logs !== null && (() => {
+            // Group the listing by attempt generation (F-04 log history):
+            // generation 0 = the current attempt; archived records sort
+            // newest-generation first in the picker.
+            const gens = [...new Set((logs || []).map(l => logBaseName(l.name).gen))]
+              .sort((a, b) => b - a);
+            const genFiles = logs.filter(l => logBaseName(l.name).gen === logGen);
+            return (
+              <>
+                {gens.length > 1 && (
+                  <div className="run-job-log-gen">
+                    <label htmlFor={`job-${jobId}-log-gen`}>Attempt</label>
+                    <select
+                      id={`job-${jobId}-log-gen`}
+                      value={logGen}
+                      onChange={event => {
+                        const gen = Number.parseInt(event.target.value, 10);
+                        setLogGen(gen);
+                        const candidates = logs.filter(
+                          l => logBaseName(l.name).gen === gen);
+                        const preferred =
+                          candidates.find(l => logBaseName(l.name).base === 'job.log')
+                          || candidates[0];
+                        if (preferred) loadLogFile(preferred.name);
+                        else setLogBody('(no output for this attempt)');
+                      }}
+                    >
+                      {gens.map(gen => (
+                        <option key={gen} value={gen}>
+                          {gen === 0 ? 'Current' : `Previous (#${gen})`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {genFiles.length > 1 && (
+                  <div className="run-job-log-files">
+                    {genFiles.map(logFile => (
+                      <button
+                        type="button"
+                        key={logFile.name}
+                        className={logFile.name === logName ? 'run-job-log-file active' : 'run-job-log-file'}
+                        onClick={() => loadLogFile(logFile.name)}
+                      >
+                        {logFile.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            );
+          })()}
           <pre className="run-job-log-body">{logBody}</pre>
         </div>
       )}

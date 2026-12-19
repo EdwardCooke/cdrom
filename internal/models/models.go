@@ -2644,6 +2644,13 @@ type StorageObject struct {
 	// resolution) from PROVISIONAL reservations awaiting their upload's
 	// confirm.
 	Confirmed bool `gorm:"not null;default:false;index" json:"confirmed"`
+	// Sealed marks a LOG record whose attempt has ENDED and whose bytes are
+	// frozen history (F-04 log history): a re-run or automatic retry SEALs the
+	// outgoing attempt's log records instead of adopting them, so the previous
+	// attempt's logs survive as a separate, readable history. Sealed records
+	// are never adopted by a later allocation and never appended to; the
+	// job's CURRENT attempt always writes fresh (unsealed) records.
+	Sealed bool `gorm:"not null;default:false;index" json:"sealed"`
 }
 
 // Kinds of storage object (StorageObject.Kind).

@@ -5349,6 +5349,14 @@ message StorageObject {
   // resolution) from PROVISIONAL allocations awaiting their upload's
   // confirm. True on every record returned by Get/List/Resolve.
   bool confirmed = 16;
+  // sealed marks a LOG record whose attempt has ENDED and whose bytes are
+  // frozen history: a re-run (or automatic retry) SEALS the outgoing attempt's
+  // log records (setting this flag) instead of adopting them, so the previous
+  // attempt's logs survive as a separate, readable history. Sealed records
+  // are never adopted by a later allocation and never appended to; the job's
+  // CURRENT attempt always writes fresh (unsealed) records. Artifacts are
+  // never sealed (immutable by nature).
+  bool sealed = 17;
 }
 
 // AllocateStorageObjectRequest provisions a record for an upcoming upload.

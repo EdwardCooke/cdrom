@@ -69,3 +69,27 @@ tools always offer retry and "run again".
   snapshot includes them per job, and `job_status` events carry them (the
   scheduler passes them on `NotifyJobStatus` for a retried job's reset to
   pending and for a watchdog-reaped job), so the UI can show "attempt N of M".
+- **Log history (rename-and-seal).** Without intervention a re-run or retry
+  would APPEND the fresh attempt's output onto the previous attempt's logs
+  (log records are keyed by the unique (namespace, name) coordinate, and
+  allocation ADOPTS an existing record). Instead, `Database.RerunJob` and
+  `Database.ClaimJobRetry` ARCHIVE the outgoing attempt's logs INSIDE their
+  reset transaction (`archiveJobLogs`, `internal/services/database/
+  storage_objects.go`): every unsealed, confirmed log record in the job's
+  namespace is RENAMED to `"<name>#<gen>"` and marked `sealed` — the bytes
+  never move (the record keeps its uid; the blob stays put), only the
+  record's coordinates change, freeing the canonical names (`job.log`,
+  `step0.log`, …) for the incoming attempt, which allocates FRESH records.
+  The generation suffix keeps archived names unique across multiple re-runs
+  (collisions bump the generation forward). `AllocateStorageObject` REFUSES
+  to adopt a sealed log at a coordinate (defense-in-depth: it falls through
+  to a fresh allocation). Coherence needs no cross-service signalling: the
+  API evicts its per-(job, log) uid cache when the job reports a terminal
+  status (`finalizeJobLogs`), and a retry cannot be re-dispatched before the
+  reset commits (`RedispatchJob` demands `pending`), so the incoming
+  attempt's first append always misses the cache and lands on a new blob.
+  The UI's log pane parses the `#<gen>` suffix and offers an **Attempt**
+  picker (Current / Previous (#N)) so previous attempts' logs stay readable
+  after a re-run. Regression: `TestRerunJobArchivesLogs`; e2e:
+  `scripts/e2e/03-retry-rerun.sh` asserts the archived record survives and
+  the fresh attempt writes its own canonical log.

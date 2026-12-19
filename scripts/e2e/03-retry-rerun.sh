@@ -87,28 +87,55 @@ log "   $RETRY_FINAL"
 
 # --- verify a finished job can be re-run for a fresh execution (F-04) -------
 # Re-run the successful shell job: it is reset to pending with a fresh attempt
-# (attempt back to 1) and re-dispatched, so the agent runs it again. Count
-# the step-1 output lines in the job's persisted log (over the API — the
-# store's on-disk layout is an implementation detail) before and after to
-# prove a second execution happened.
+# (attempt back to 1) and re-dispatched, so the agent runs it again. Under F-04
+# log HISTORY the re-run ARCHIVES the outgoing attempt's logs (their records
+# are renamed "<name>#<gen>" and sealed), so the fresh attempt's job.log is a
+# NEW blob: assert the PREVIOUS attempt's output survived in the archived
+# record, and that the fresh execution wrote its own step-1 line into the
+# canonical job.log.
 log ">> re-running the shell job"
-STEP1_BEFORE=$(curl -s "http://127.0.0.1:8080/api/jobs/$SHELL_JOB_ID/logs/job.log" | grep -c 'step1: plain command' || true)
+OLD_STEP1_LINES=$(curl -s "http://127.0.0.1:8080/api/jobs/$SHELL_JOB_ID/logs/job.log" | grep -c 'step1: plain command' || true)
+[ "${OLD_STEP1_LINES:-0}" -ge 1 ] \
+  || { echo ">> precondition: original job.log lacks the step-1 line" >&2; exit 1; }
 RERUN_RESPONSE=$(curl -s -X POST "http://127.0.0.1:8080/api/jobs/$SHELL_JOB_ID/rerun")
 log "   $RERUN_RESPONSE"
 RERUN_JOB_ID=$(printf '%s' "$RERUN_RESPONSE" | jq -r '.id')
 
-# Wait for the agent to execute the job a second time (one more step-1 line).
+# Wait for the agent to execute the job a second time (a fresh step-1 line in
+# the CANONICAL job.log — the archived attempt's copy is unreachable there).
 log ">> waiting for the re-run to execute"
 for i in $(seq 1 100); do
-  STEP1_NOW=$(curl -s "http://127.0.0.1:8080/api/jobs/$RERUN_JOB_ID/logs/job.log" | grep -c 'step1: plain command' || true)
-  if [ "${STEP1_NOW:-0}" -gt "${STEP1_BEFORE:-0}" ]; then
+  STEP1_FRESH=$(curl -s "http://127.0.0.1:8080/api/jobs/$RERUN_JOB_ID/logs/job.log" | grep -c 'step1: plain command' || true)
+  if [ "${STEP1_FRESH:-0}" -ge 1 ]; then
     break
   fi
   sleep 0.2
 done
-STEP1_AFTER=$(curl -s "http://127.0.0.1:8080/api/jobs/$RERUN_JOB_ID/logs/job.log" | grep -c 'step1: plain command' || true)
-[ "${STEP1_AFTER:-0}" -gt "${STEP1_BEFORE:-0}" ] \
+STEP1_FRESH=$(curl -s "http://127.0.0.1:8080/api/jobs/$RERUN_JOB_ID/logs/job.log" | grep -c 'step1: plain command' || true)
+[ "${STEP1_FRESH:-0}" -ge 1 ] \
   || { echo ">> re-run did not produce a fresh execution" >&2; exit 1; }
+
+# The OUTGOING attempt's logs must SURVIVE as archived history (F-04 log
+# history): the listing gains a "#<gen>" record whose bytes still carry the
+# ORIGINAL step-1 line.
+log ">> verifying the previous attempt's logs were archived"
+ARCHIVED_LINE=""
+for i in $(seq 1 50); do
+  ARCHIVED_NAME=$(curl -s "http://127.0.0.1:8080/api/jobs/$RERUN_JOB_ID/logs" \
+    | jq -r '[.[].name | select(test("#[0-9]+$"))][0] // empty')
+  if [ -n "$ARCHIVED_NAME" ]; then
+    ARCHIVED_LINE=$(curl -s "http://127.0.0.1:8080/api/jobs/$RERUN_JOB_ID/logs/$ARCHIVED_NAME" | grep -c 'step1: plain command' || true)
+    if [ "${ARCHIVED_LINE:-0}" -ge 1 ]; then
+      break
+    fi
+  fi
+  sleep 0.2
+done
+[ -n "$ARCHIVED_NAME" ] \
+  || { echo ">> re-run did not archive the previous attempt's logs (no #<gen> record)" >&2; exit 1; }
+[ "${ARCHIVED_LINE:-0}" -ge 1 ] \
+  || { echo ">> archived record lost the previous attempt's output" >&2; exit 1; }
+log "   archived: $ARCHIVED_NAME ($ARCHIVED_LINE step-1 line(s))"
 
 # Verify the re-run completed as succeeded with the attempt reset to 1.
 RERUN_FINAL=""

@@ -145,7 +145,7 @@ func runWebhookStep(ctx context.Context, step *dbpb.JobStep, logger *slog.Logger
 		return fmt.Errorf("send webhook: %w", err)
 	}
 	if sink != nil {
-		sink.WriteStepOutput(stepName, "stdout", []byte("sent webhook to "+url))
+		sink.WriteStepOutput(stepName, "stdout", []byte("sent webhook to "+url+"\n"))
 	}
 	logger.Info("executor: sent webhook", "url", url, "method", method, "content_type", contentType)
 	return nil

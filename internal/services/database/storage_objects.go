@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -67,6 +68,7 @@ func toProtoStorageObject(o *models.StorageObject) *dbpb.StorageObject {
 		DownloadCount:    o.DownloadCount,
 		Extras:           o.Extras,
 		Confirmed:        o.Confirmed,
+		Sealed:           o.Sealed,
 	}
 }
 
@@ -139,25 +141,34 @@ func (s *Server) AllocateStorageObject(ctx context.Context, req *dbpb.AllocateSt
 			return nil, status.Errorf(codes.AlreadyExists,
 				"%s %q already exists in namespace %q (filed names are immutable)", kind, req.GetName(), req.GetNamespace())
 		}
-		// Adopt it (interrupted-upload recovery for artifacts; a log record
-		// is normally auto-confirmed at allocation, so this mostly matters
-		// for artifacts). Keep its uid (the partially-written blob sits at
-		// blob(uid)); refresh the descriptive fields so a re-issue with
-		// different coordinates lands consistently.
-		obj.Kind = kind
-		obj.UploadedBy = req.GetUploadedBy()
-		obj.IsPackage = req.GetIsPackage()
-		obj.PackageName = req.GetPackageName()
-		obj.Version = req.GetVersion()
-		obj.IsPreRelease = req.GetIsPreRelease()
-		obj.ContentSHA256 = req.GetContentSha256()
-		if kind == models.StorageObjKindLog {
-			obj.Confirmed = true // logs are readable while growing
+		// A SEALED log is frozen history (F-04 log history): a later attempt
+		// must NEVER adopt it (doing so would append the new attempt's output
+		// onto the previous attempt's bytes). Fall through to a FRESH
+		// allocation instead — the sealed record keeps its coordinates and the
+		// new record takes the attempt-suffixed name the caller chose.
+		if kind == models.StorageObjKindLog && obj.Sealed {
+			err = gorm.ErrRecordNotFound
+		} else {
+			// Adopt it (interrupted-upload recovery for artifacts; a log record
+			// is normally auto-confirmed at allocation, so this mostly matters
+			// for artifacts). Keep its uid (the partially-written blob sits at
+			// blob(uid)); refresh the descriptive fields so a re-issue with
+			// different coordinates lands consistently.
+			obj.Kind = kind
+			obj.UploadedBy = req.GetUploadedBy()
+			obj.IsPackage = req.GetIsPackage()
+			obj.PackageName = req.GetPackageName()
+			obj.Version = req.GetVersion()
+			obj.IsPreRelease = req.GetIsPreRelease()
+			obj.ContentSHA256 = req.GetContentSha256()
+			if kind == models.StorageObjKindLog {
+				obj.Confirmed = true // logs are readable while growing
+			}
+			if serr := db.Save(&obj).Error; serr != nil {
+				return nil, grpcErr(serr)
+			}
+			return toProtoStorageObject(&obj), nil
 		}
-		if serr := db.Save(&obj).Error; serr != nil {
-			return nil, grpcErr(serr)
-		}
-		return toProtoStorageObject(&obj), nil
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, grpcErr(err)
@@ -355,6 +366,57 @@ func (s *Server) DeleteStorageObject(ctx context.Context, req *dbpb.DeleteStorag
 		return nil, status.Error(codes.NotFound, "storage object not found")
 	}
 	return &emptypb.Empty{}, nil
+}
+
+// archiveJobLogs ARCHIVES a job's current log records as frozen history
+// (F-04 log history): every unsealed, confirmed log record in the job's
+// namespace is RENAMED to "<name>#<gen>" and marked sealed. The bytes never
+// move (the record keeps its uid — the blob stays put); only the RECORD's
+// coordinates change, freeing the canonical names ("job.log", "step0.log")
+// for the incoming attempt, which allocates fresh records. The generation
+// suffix keeps archived names unique across MULTIPLE re-runs; a candidate
+// name that already exists bumps the generation FORWARD until free (defensive
+// — the generators chosen by the callers rarely collide). Called INSIDE the
+// RerunJob / ClaimJobRetry transactions, so a losing racer rolls the archive
+// back with the reset. Idempotent: an already-archived namespace contributes
+// nothing. Returns the number of records archived.
+//
+// The API's per-stream uid cache is evicted when the job reports a terminal
+// status (finalizeJobLogs), so the incoming attempt's first append misses the
+// cache, re-establishes the (freed) coordinate, and lands on a fresh blob —
+// no coordination between the two services is needed.
+func archiveJobLogs(db *gorm.DB, namespace string, gen int) (int64, error) {
+	var objs []models.StorageObject
+	if err := db.Where("namespace = ? AND kind = ? AND sealed = ? AND confirmed = ?",
+		namespace, models.StorageObjKindLog, false, true).Find(&objs).Error; err != nil {
+		return 0, grpcErr(err)
+	}
+	var archived int64
+	for i := range objs {
+		// Pick a free "<name>#<gen>" coordinate, bumping the generation
+		// forward on collision (never clobber an existing record).
+		candidateGen := gen
+		for {
+			newName := objs[i].Name + "#" + strconv.Itoa(candidateGen)
+			var clash int64
+			if err := db.Model(&models.StorageObject{}).
+				Where("namespace = ? AND name = ?", namespace, newName).Count(&clash).Error; err != nil {
+				return archived, grpcErr(err)
+			}
+			if clash == 0 {
+				objs[i].Name = newName
+				break
+			}
+			candidateGen++
+		}
+		res := db.Model(&models.StorageObject{}).Where("id = ?", objs[i].ID).
+			UpdateColumns(map[string]any{"name": objs[i].Name, "sealed": true})
+		if res.Error != nil {
+			return archived, grpcErr(res.Error)
+		}
+		archived += res.RowsAffected
+	}
+	return archived, nil
 }
 
 // ---------------------------------------------------------------------------

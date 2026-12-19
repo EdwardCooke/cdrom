@@ -20475,7 +20475,15 @@ type StorageObject struct {
 	// confirmed distinguishes SETTLED records (visible to listings and
 	// resolution) from PROVISIONAL allocations awaiting their upload's
 	// confirm. True on every record returned by Get/List/Resolve.
-	Confirmed     bool `protobuf:"varint,16,opt,name=confirmed,proto3" json:"confirmed,omitempty"`
+	Confirmed bool `protobuf:"varint,16,opt,name=confirmed,proto3" json:"confirmed,omitempty"`
+	// sealed marks a LOG record whose attempt has ENDED and whose bytes are
+	// frozen history: a re-run (or automatic retry) SEALS the outgoing attempt's
+	// log records (setting this flag) instead of adopting them, so the previous
+	// attempt's logs survive as a separate, readable history. Sealed records
+	// are never adopted by a later allocation and never appended to; the job's
+	// CURRENT attempt always writes fresh (unsealed) records. Artifacts are
+	// never sealed (immutable by nature).
+	Sealed        bool `protobuf:"varint,17,opt,name=sealed,proto3" json:"sealed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -20618,6 +20626,13 @@ func (x *StorageObject) GetExtras() string {
 func (x *StorageObject) GetConfirmed() bool {
 	if x != nil {
 		return x.Confirmed
+	}
+	return false
+}
+
+func (x *StorageObject) GetSealed() bool {
+	if x != nil {
+		return x.Sealed
 	}
 	return false
 }
@@ -22892,7 +22907,7 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\flast_version\x18\x03 \x01(\tR\vlastVersion\x12\x1b\n" +
 	"\tfile_hash\x18\x04 \x01(\tR\bfileHash\x12\x1d\n" +
 	"\n" +
-	"last_error\x18\x05 \x01(\tR\tlastError\"\xa7\x04\n" +
+	"last_error\x18\x05 \x01(\tR\tlastError\"\xbf\x04\n" +
 	"\rStorageObject\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\tR\x03uid\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x1c\n" +
@@ -22913,7 +22928,8 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\x12last_downloaded_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\x10lastDownloadedAt\x12%\n" +
 	"\x0edownload_count\x18\x0e \x01(\x03R\rdownloadCount\x12\x16\n" +
 	"\x06extras\x18\x0f \x01(\tR\x06extras\x12\x1c\n" +
-	"\tconfirmed\x18\x10 \x01(\bR\tconfirmed\"\xae\x02\n" +
+	"\tconfirmed\x18\x10 \x01(\bR\tconfirmed\x12\x16\n" +
+	"\x06sealed\x18\x11 \x01(\bR\x06sealed\"\xae\x02\n" +
 	"\x1cAllocateStorageObjectRequest\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x1c\n" +
 	"\tnamespace\x18\x02 \x01(\tR\tnamespace\x12\x12\n" +

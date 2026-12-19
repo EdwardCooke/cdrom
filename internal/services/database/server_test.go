@@ -6,6 +6,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -627,6 +629,94 @@ func TestRerunJob(t *testing.T) {
 	}
 	if _, err := client.RerunJob(ctx, &dbpb.RerunJobRequest{Id: running.GetId()}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("RerunJob on running job = %v, want FailedPrecondition", err)
+	}
+}
+
+// TestRerunJobArchivesLogs verifies the F-04 log-history invariant: a re-run
+// ARCHIVES the outgoing attempt's log records (they are renamed
+// "<name>#<gen>" and sealed — frozen history) and FREES the canonical names,
+// so the fresh attempt's allocation creates BRAND-NEW records instead of
+// adopting (and thereby appending onto) the previous attempt's logs.
+func TestRerunJobArchivesLogs(t *testing.T) {
+	client := startServer(t)
+	ctx := context.Background()
+
+	job, err := client.CreateJob(ctx, &dbpb.CreateJobRequest{Name: "with-logs"})
+	if err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+	ns := strconv.FormatInt(job.GetId(), 10)
+
+	// Simulate the FIRST attempt's logs: allocating a log record CONFIRMS it
+	// automatically (logs are readable while growing), so the record is
+	// visible/listed immediately.
+	first, err := client.AllocateStorageObject(ctx, &dbpb.AllocateStorageObjectRequest{
+		Kind:      "log",
+		Namespace: ns,
+		Name:      "job.log",
+	})
+	if err != nil {
+		t.Fatalf("AllocateStorageObject (first attempt): %v", err)
+	}
+
+	// Finish the job, then RE-RUN it: the archive must kick in.
+	if _, err := client.UpdateJob(ctx, &dbpb.UpdateJobRequest{
+		Id:         job.GetId(),
+		Status:     dbpb.JobStatus_JOB_STATUS_SUCCEEDED,
+		StartedAt:  timestamppb.Now(),
+		FinishedAt: timestamppb.Now(),
+	}); err != nil {
+		t.Fatalf("UpdateJob: %v", err)
+	}
+	if _, err := client.RerunJob(ctx, &dbpb.RerunJobRequest{Id: job.GetId()}); err != nil {
+		t.Fatalf("RerunJob: %v", err)
+	}
+
+	// The outgoing attempt's record SURVIVES as archived history: renamed
+	// with a "#<gen>" suffix, sealed, SAME uid (the blob never moved).
+	listed, err := client.ListStorageObjects(ctx, &dbpb.ListStorageObjectsRequest{
+		Namespace: ns,
+		Kind:      "log",
+	})
+	if err != nil {
+		t.Fatalf("ListStorageObjects: %v", err)
+	}
+	var archived *dbpb.StorageObject
+	for _, obj := range listed.GetObjects() {
+		if strings.HasPrefix(obj.GetName(), "job.log#") {
+			archived = obj
+		}
+	}
+	if archived == nil {
+		names := []string{}
+		for _, obj := range listed.GetObjects() {
+			names = append(names, obj.GetName())
+		}
+		t.Fatalf("archived record not found among %v", names)
+	}
+	if !archived.GetSealed() {
+		t.Error("archived record is not sealed")
+	}
+	if archived.GetUid() != first.GetUid() {
+		t.Errorf("archived uid = %q, want %q (bytes must never move)", archived.GetUid(), first.GetUid())
+	}
+
+	// The SECOND attempt allocates the canonical name afresh: a DIFFERENT uid
+	// (a new blob), proving the archive freed the coordinate instead of the
+	// allocation adopting the sealed record.
+	second, err := client.AllocateStorageObject(ctx, &dbpb.AllocateStorageObjectRequest{
+		Kind:      "log",
+		Namespace: ns,
+		Name:      "job.log",
+	})
+	if err != nil {
+		t.Fatalf("AllocateStorageObject (second attempt): %v", err)
+	}
+	if second.GetUid() == first.GetUid() {
+		t.Error("second attempt adopted the archived record's uid — the sealed log was not protected")
+	}
+	if second.GetSealed() {
+		t.Error("fresh allocation came back sealed")
 	}
 }
 

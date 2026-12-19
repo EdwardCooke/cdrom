@@ -155,9 +155,9 @@ func runApprovalStep(ctx context.Context, step *dbpb.JobStep, logger *slog.Logge
 	}
 	sink := executor.LogSinkFromContext(ctx)
 	if sink != nil {
-		sink.WriteStepOutput(executor.StepNameFromContext(ctx), "stdout", []byte("awaiting approval"))
+		sink.WriteStepOutput(executor.StepNameFromContext(ctx), "stdout", []byte("awaiting approval\n"))
 		if message != "" {
-			sink.WriteStepOutput(executor.StepNameFromContext(ctx), "stdout", []byte("message: "+message))
+			sink.WriteStepOutput(executor.StepNameFromContext(ctx), "stdout", []byte("message: "+message+"\n"))
 		}
 	}
 
@@ -201,12 +201,12 @@ func runApprovalStep(ctx context.Context, step *dbpb.JobStep, logger *slog.Logge
 		if result.Resolved {
 			if result.Decision == "approved" {
 				if sink != nil {
-					sink.WriteStepOutput(executor.StepNameFromContext(ctx), "stdout", []byte("approval granted"))
+					sink.WriteStepOutput(executor.StepNameFromContext(ctx), "stdout", []byte("approval granted\n"))
 				}
 				return nil
 			}
 			if sink != nil {
-				sink.WriteStepOutput(executor.StepNameFromContext(ctx), "stdout", []byte("approval rejected"))
+				sink.WriteStepOutput(executor.StepNameFromContext(ctx), "stdout", []byte("approval rejected\n"))
 			}
 			return fmt.Errorf("approval rejected")
 		}
@@ -251,12 +251,12 @@ func detachAtGate(ctx context.Context, gate executor.Approval, sink executor.Log
 		// left RUNNING with no worker (a zombie). Fail the job instead — the
 		// operator can re-run; a silent stall cannot.
 		if sink != nil {
-			sink.WriteStepOutput(stepName, "stderr", []byte("park checkpoint failed: "+err.Error()+"; failing the job"))
+			sink.WriteStepOutput(stepName, "stderr", []byte("park checkpoint failed: "+err.Error()+"; failing the job\n"))
 		}
 		return false
 	}
 	if parked && sink != nil {
-		sink.WriteStepOutput(stepName, "stdout", []byte("gate undecided after grace window; execution parked (worker detaching)"))
+		sink.WriteStepOutput(stepName, "stdout", []byte("gate undecided after grace window; execution parked (worker detaching)\n"))
 	}
 	return parked
 }

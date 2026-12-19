@@ -2529,7 +2529,12 @@ func (s *Server) listJobArtifacts(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------------------
 
 // listJobLogs lists a job's log files (one per step plus the combined
-// job.log) via the storage_object records (F-21.6 storage redesign).
+// job.log) via the storage_object records (F-21.6 storage redesign). Once a
+// re-run or retry archives an attempt (F-04 log history), the archived
+// records carry a "#<gen>" suffix on their names; the CURRENT attempt's
+// records keep the canonical names. The listing stays a flat array sorted
+// newest-first (consumers read ".[].name"), so the UI derives the attempt
+// picker by splitting the suffix client-side.
 func (s *Server) listJobLogs(w http.ResponseWriter, r *http.Request) {
 	jobID, ok := pathID(w, r)
 	if !ok {

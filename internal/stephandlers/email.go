@@ -126,8 +126,8 @@ func runEmailStep(ctx context.Context, step *dbpb.JobStep, logger *slog.Logger) 
 		return fmt.Errorf("send email: %w", err)
 	}
 	if sink != nil {
-		sink.WriteStepOutput(stepName, "stdout", []byte("sent email to "+strings.Join(to, ", ")))
-		sink.WriteStepOutput(stepName, "stdout", []byte("email body:\n"+body))
+		sink.WriteStepOutput(stepName, "stdout", []byte("sent email to "+strings.Join(to, ", ")+"\n"))
+		sink.WriteStepOutput(stepName, "stdout", []byte("email body:\n"+body+"\n"))
 	}
 	logger.Info("executor: sent email", "to", to, "content_type", contentType)
 	return nil
