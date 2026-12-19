@@ -673,17 +673,29 @@ function PipelineRuns({pipelineId}) {
     const runNum = parseInt(runId);
     for (const {environment, state, deployedAt} of environmentsByRun.get(runId) || []) {
       const existing = environmentSummary.get(environment) || {};
+      const prevRunNum = existing.runId === undefined ? -1 : parseInt(existing.runId);
       const next = {...existing};
-      if (existing.runId === undefined || runNum > parseInt(existing.runId) ||
-          (runNum === parseInt(existing.runId) && PRECEDENCE[state] > PRECEDENCE[existing.state])) {
+      if (prevRunNum === -1 || runNum > prevRunNum ||
+          (runNum === prevRunNum && PRECEDENCE[state] > PRECEDENCE[existing.state])) {
         next.runId = runId;
         next.state = state;
       }
-      // The NEWEST attempt is pending when it has not landed (in flight or
-      // paused at a gate): the card wears an amber ring around its dot to
-      // hint at it WITHOUT demoting the live deployment's green.
-      if (state === JOB_STATE_IN_FLIGHT || state === JOB_STATE_GATED) {
-        next.pendingAttempt = true;
+      // Pendingness reflects the NEWEST attempt ONLY (judged by the HIGHEST
+      // run number seen, NOT iteration order — the runs list arrives
+      // newest-FIRST, so a later-visited OLDER run must never re-badge an
+      // environment a newer run already resolved): a gated / in-flight job
+      // marks the environment pending, but a landed deploy from a HIGHER run
+      // CLEARS it — otherwise an old run's parked ghost would badge the card
+      // "pending" forever after a newer run fully deployed (seen live: run
+      // 18 landed production while runs 15-17 sat parked at its gate).
+      const isNewest = runNum > (existing.newestRunNum ?? -1);
+      if (isNewest) {
+        next.newestRunNum = runNum;
+        if (state === JOB_STATE_IN_FLIGHT || state === JOB_STATE_GATED) {
+          next.pendingAttempt = true;
+        } else if (state === JOB_STATE_DEPLOYED) {
+          next.pendingAttempt = false;
+        }
       }
       // The LIVE deployment advances only on an actual deploy, ranked by
       // freshness: a newer gated / in-flight / not-started attempt does NOT
