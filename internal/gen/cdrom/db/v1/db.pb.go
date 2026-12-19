@@ -2372,6 +2372,12 @@ type PipelineRun struct {
 	// runs are excluded from anchor selection (a rollback never rolls back to a
 	// rollback) and are exempt from a manual environment's proceed hold (F-22).
 	RestoresRunId int64 `protobuf:"varint,20,opt,name=restores_run_id,json=restoresRunId,proto3" json:"restores_run_id,omitempty"`
+	// release_name is the run's free-form human label (the "release name"):
+	// what the operator calls this shipment ("Q4-hardening", "hotfix-12-19").
+	// An ANNOTATION, not an identity — not unique, not enforced; the run's
+	// real identity stays its id. Empty for runs started without one
+	// (triggers, re-runs, REST callers that omit it).
+	ReleaseName   string `protobuf:"bytes,21,opt,name=release_name,json=releaseName,proto3" json:"release_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2544,6 +2550,13 @@ func (x *PipelineRun) GetRestoresRunId() int64 {
 		return x.RestoresRunId
 	}
 	return 0
+}
+
+func (x *PipelineRun) GetReleaseName() string {
+	if x != nil {
+		return x.ReleaseName
+	}
+	return ""
 }
 
 // PreviousSuccessfulRunRequest names the pipeline whose latest successful,
@@ -2774,8 +2787,12 @@ type CreateRunRequest struct {
 	// original version (a re-run of an old run reproduces the old definition).
 	// When 0 the run executes the pipeline's current version.
 	PipelineVersion int32 `protobuf:"varint,4,opt,name=pipeline_version,json=pipelineVersion,proto3" json:"pipeline_version,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// release_name is the run's free-form human label (the "release name"):
+	// recorded verbatim on the run when provided. An annotation, not an
+	// identity — not unique, not validated beyond trimming.
+	ReleaseName   string `protobuf:"bytes,5,opt,name=release_name,json=releaseName,proto3" json:"release_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateRunRequest) Reset() {
@@ -2834,6 +2851,13 @@ func (x *CreateRunRequest) GetPipelineVersion() int32 {
 		return x.PipelineVersion
 	}
 	return 0
+}
+
+func (x *CreateRunRequest) GetReleaseName() string {
+	if x != nil {
+		return x.ReleaseName
+	}
+	return ""
 }
 
 // CreateRunResponse is the result of CreateRun: the created run plus the job
@@ -3245,7 +3269,31 @@ type UpdateRunRequest struct {
 	// started_at, when set, records when the run started.
 	StartedAt *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
 	// finished_at, when set, records when the run finished.
-	FinishedAt    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=finished_at,json=finishedAt,proto3" json:"finished_at,omitempty"`
+	FinishedAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=finished_at,json=finishedAt,proto3" json:"finished_at,omitempty"`
+	// retarget_environment, when set, MOVES the run's job instances to this
+	// environment (repair/bookkeeping knob): a run created against a version
+	// snapshot that predates a job gaining its environment instantiates jobs
+	// with no routing target, which no execution target claims (they strand
+	// pending) — pointing them at a real environment puts the pending ones on
+	// the agents' pull path. It doubles as a BOOKKEEPING correction for
+	// TERMINAL runs: a run-wide retarget collapses every instance onto one
+	// environment, and the runs list derives each run's Environments column
+	// from the instances' environment — so retargeting restores the intended
+	// topology even after the run finished (routing only acts on pending
+	// instances; for terminal ones it corrects the record). An UNKNOWN
+	// environment is rejected (InvalidArgument). Empty leaves the routing
+	// unchanged.
+	RetargetEnvironment string `protobuf:"bytes,5,opt,name=retarget_environment,json=retargetEnvironment,proto3" json:"retarget_environment,omitempty"`
+	// retarget_by_key, when non-empty, retargets INDIVIDUALLY: each entry
+	// re-points the run's job instance with the matching job key to the mapped
+	// environment (validation identical to retarget_environment — the
+	// environment must exist; any status is eligible). This restores a
+	// FLATTENED run (a run-wide retarget collapsed every instance onto one
+	// environment) to its INTENDED per-job topology, and lets a stranded run be
+	// repaired job-by-job instead of run-wide. Takes precedence over
+	// retarget_environment when both are set. Unknown KEYS are tolerated (a
+	// typo simply matches nothing); an unknown ENVIRONMENT is rejected.
+	RetargetByKey map[string]string `protobuf:"bytes,6,rep,name=retarget_by_key,json=retargetByKey,proto3" json:"retarget_by_key,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3304,6 +3352,20 @@ func (x *UpdateRunRequest) GetStartedAt() *timestamppb.Timestamp {
 func (x *UpdateRunRequest) GetFinishedAt() *timestamppb.Timestamp {
 	if x != nil {
 		return x.FinishedAt
+	}
+	return nil
+}
+
+func (x *UpdateRunRequest) GetRetargetEnvironment() string {
+	if x != nil {
+		return x.RetargetEnvironment
+	}
+	return ""
+}
+
+func (x *UpdateRunRequest) GetRetargetByKey() map[string]string {
+	if x != nil {
+		return x.RetargetByKey
 	}
 	return nil
 }
@@ -21121,7 +21183,7 @@ type ListIDPUsersRequest_Predicate struct {
 
 func (x *ListIDPUsersRequest_Predicate) Reset() {
 	*x = ListIDPUsersRequest_Predicate{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[324]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[325]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21133,7 +21195,7 @@ func (x *ListIDPUsersRequest_Predicate) String() string {
 func (*ListIDPUsersRequest_Predicate) ProtoMessage() {}
 
 func (x *ListIDPUsersRequest_Predicate) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[324]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[325]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21185,7 +21247,7 @@ type ListGroupsRequest_Predicate struct {
 
 func (x *ListGroupsRequest_Predicate) Reset() {
 	*x = ListGroupsRequest_Predicate{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[325]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[326]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21197,7 +21259,7 @@ func (x *ListGroupsRequest_Predicate) String() string {
 func (*ListGroupsRequest_Predicate) ProtoMessage() {}
 
 func (x *ListGroupsRequest_Predicate) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[325]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[326]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21395,7 +21457,7 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"'\n" +
 	"\x15DeletePipelineRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\x03R\x02id\"\x92\b\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\"\xb5\b\n" +
 	"\vPipelineRun\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1f\n" +
 	"\vpipeline_id\x18\x02 \x01(\x03R\n" +
@@ -21423,7 +21485,8 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\x0esource_version\x18\x11 \x01(\tR\rsourceVersion\x12(\n" +
 	"\x10source_file_hash\x18\x12 \x01(\tR\x0esourceFileHash\x12E\n" +
 	"\tartifacts\x18\x13 \x03(\v2'.cdrom.db.v1.PipelineRun.ArtifactsEntryR\tartifacts\x12&\n" +
-	"\x0frestores_run_id\x18\x14 \x01(\x03R\rrestoresRunId\x1a9\n" +
+	"\x0frestores_run_id\x18\x14 \x01(\x03R\rrestoresRunId\x12!\n" +
+	"\frelease_name\x18\x15 \x01(\tR\vreleaseName\x1a9\n" +
 	"\vParamsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a<\n" +
@@ -21442,13 +21505,14 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"fromJobKey\"f\n" +
 	"\x12RestartRunResponse\x12*\n" +
 	"\x03run\x18\x01 \x01(\v2\x18.cdrom.db.v1.PipelineRunR\x03run\x12$\n" +
-	"\x04jobs\x18\x02 \x03(\v2\x10.cdrom.db.v1.JobR\x04jobs\"\xf6\x01\n" +
+	"\x04jobs\x18\x02 \x03(\v2\x10.cdrom.db.v1.JobR\x04jobs\"\x99\x02\n" +
 	"\x10CreateRunRequest\x12\x1f\n" +
 	"\vpipeline_id\x18\x01 \x01(\x03R\n" +
 	"pipelineId\x12\x18\n" +
 	"\atrigger\x18\x02 \x01(\tR\atrigger\x12A\n" +
 	"\x06params\x18\x03 \x03(\v2).cdrom.db.v1.CreateRunRequest.ParamsEntryR\x06params\x12)\n" +
-	"\x10pipeline_version\x18\x04 \x01(\x05R\x0fpipelineVersion\x1a9\n" +
+	"\x10pipeline_version\x18\x04 \x01(\x05R\x0fpipelineVersion\x12!\n" +
+	"\frelease_name\x18\x05 \x01(\tR\vreleaseName\x1a9\n" +
 	"\vParamsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"e\n" +
@@ -21482,14 +21546,19 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"@\n" +
 	"\x10ListRunsResponse\x12,\n" +
-	"\x04runs\x18\x01 \x03(\v2\x18.cdrom.db.v1.PipelineRunR\x04runs\"\xca\x01\n" +
+	"\x04runs\x18\x01 \x03(\v2\x18.cdrom.db.v1.PipelineRunR\x04runs\"\x99\x03\n" +
 	"\x10UpdateRunRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12.\n" +
 	"\x06status\x18\x02 \x01(\x0e2\x16.cdrom.db.v1.RunStatusR\x06status\x129\n" +
 	"\n" +
 	"started_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12;\n" +
 	"\vfinished_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"finishedAt\"\xa8\a\n" +
+	"finishedAt\x121\n" +
+	"\x14retarget_environment\x18\x05 \x01(\tR\x13retargetEnvironment\x12X\n" +
+	"\x0fretarget_by_key\x18\x06 \x03(\v20.cdrom.db.v1.UpdateRunRequest.RetargetByKeyEntryR\rretargetByKey\x1a@\n" +
+	"\x12RetargetByKeyEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa8\a\n" +
 	"\x0fPipelineVersion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1f\n" +
 	"\vpipeline_id\x18\x02 \x01(\x03R\n" +
@@ -23111,7 +23180,7 @@ func file_cdrom_db_v1_db_proto_rawDescGZIP() []byte {
 }
 
 var file_cdrom_db_v1_db_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
-var file_cdrom_db_v1_db_proto_msgTypes = make([]protoimpl.MessageInfo, 326)
+var file_cdrom_db_v1_db_proto_msgTypes = make([]protoimpl.MessageInfo, 327)
 var file_cdrom_db_v1_db_proto_goTypes = []any{
 	(VariableShape)(0),                             // 0: cdrom.db.v1.VariableShape
 	(TriggerType)(0),                               // 1: cdrom.db.v1.TriggerType
@@ -23422,42 +23491,43 @@ var file_cdrom_db_v1_db_proto_goTypes = []any{
 	nil,                                            // 306: cdrom.db.v1.CreateRunRequest.ParamsEntry
 	nil,                                            // 307: cdrom.db.v1.TriggerRunRequest.ParamsEntry
 	nil,                                            // 308: cdrom.db.v1.ListRunsRequest.LabelsEntry
-	nil,                                            // 309: cdrom.db.v1.PipelineVersion.LabelsEntry
-	nil,                                            // 310: cdrom.db.v1.StepResult.OutputsEntry
-	nil,                                            // 311: cdrom.db.v1.UpstreamJob.OutputsEntry
-	nil,                                            // 312: cdrom.db.v1.DependencyObservation.OutputsEntry
-	nil,                                            // 313: cdrom.db.v1.JobStep.EnvEntry
-	nil,                                            // 314: cdrom.db.v1.JobStep.ParamsEntry
-	nil,                                            // 315: cdrom.db.v1.Job.OutputsEntry
-	nil,                                            // 316: cdrom.db.v1.Job.RunParamsEntry
-	nil,                                            // 317: cdrom.db.v1.Job.LabelsEntry
-	nil,                                            // 318: cdrom.db.v1.Job.ArtifactsEntry
-	nil,                                            // 319: cdrom.db.v1.JobDefinition.LabelsEntry
-	nil,                                            // 320: cdrom.db.v1.UpdateJobRequest.OutputsEntry
-	nil,                                            // 321: cdrom.db.v1.JobExecution.OutputsEntry
-	nil,                                            // 322: cdrom.db.v1.JobExecution.LabelsEntry
-	nil,                                            // 323: cdrom.db.v1.UpdateJobExecutionRequest.OutputsEntry
-	nil,                                            // 324: cdrom.db.v1.Agent.LabelsEntry
-	nil,                                            // 325: cdrom.db.v1.RegisterAgentRequest.LabelsEntry
-	nil,                                            // 326: cdrom.db.v1.Environment.LabelsEntry
-	nil,                                            // 327: cdrom.db.v1.CreateEnvironmentRequest.LabelsEntry
-	nil,                                            // 328: cdrom.db.v1.UpdateEnvironmentRequest.LabelsEntry
-	nil,                                            // 329: cdrom.db.v1.AgentGroup.LabelsEntry
-	nil,                                            // 330: cdrom.db.v1.CreateAgentGroupRequest.LabelsEntry
-	nil,                                            // 331: cdrom.db.v1.UpdateAgentGroupRequest.LabelsEntry
-	(*ListIDPUsersRequest_Predicate)(nil),          // 332: cdrom.db.v1.ListIDPUsersRequest.Predicate
-	(*ListGroupsRequest_Predicate)(nil),            // 333: cdrom.db.v1.ListGroupsRequest.Predicate
-	(*timestamppb.Timestamp)(nil),                  // 334: google.protobuf.Timestamp
-	(*structpb.Struct)(nil),                        // 335: google.protobuf.Struct
-	(*durationpb.Duration)(nil),                    // 336: google.protobuf.Duration
-	(*emptypb.Empty)(nil),                          // 337: google.protobuf.Empty
+	nil,                                            // 309: cdrom.db.v1.UpdateRunRequest.RetargetByKeyEntry
+	nil,                                            // 310: cdrom.db.v1.PipelineVersion.LabelsEntry
+	nil,                                            // 311: cdrom.db.v1.StepResult.OutputsEntry
+	nil,                                            // 312: cdrom.db.v1.UpstreamJob.OutputsEntry
+	nil,                                            // 313: cdrom.db.v1.DependencyObservation.OutputsEntry
+	nil,                                            // 314: cdrom.db.v1.JobStep.EnvEntry
+	nil,                                            // 315: cdrom.db.v1.JobStep.ParamsEntry
+	nil,                                            // 316: cdrom.db.v1.Job.OutputsEntry
+	nil,                                            // 317: cdrom.db.v1.Job.RunParamsEntry
+	nil,                                            // 318: cdrom.db.v1.Job.LabelsEntry
+	nil,                                            // 319: cdrom.db.v1.Job.ArtifactsEntry
+	nil,                                            // 320: cdrom.db.v1.JobDefinition.LabelsEntry
+	nil,                                            // 321: cdrom.db.v1.UpdateJobRequest.OutputsEntry
+	nil,                                            // 322: cdrom.db.v1.JobExecution.OutputsEntry
+	nil,                                            // 323: cdrom.db.v1.JobExecution.LabelsEntry
+	nil,                                            // 324: cdrom.db.v1.UpdateJobExecutionRequest.OutputsEntry
+	nil,                                            // 325: cdrom.db.v1.Agent.LabelsEntry
+	nil,                                            // 326: cdrom.db.v1.RegisterAgentRequest.LabelsEntry
+	nil,                                            // 327: cdrom.db.v1.Environment.LabelsEntry
+	nil,                                            // 328: cdrom.db.v1.CreateEnvironmentRequest.LabelsEntry
+	nil,                                            // 329: cdrom.db.v1.UpdateEnvironmentRequest.LabelsEntry
+	nil,                                            // 330: cdrom.db.v1.AgentGroup.LabelsEntry
+	nil,                                            // 331: cdrom.db.v1.CreateAgentGroupRequest.LabelsEntry
+	nil,                                            // 332: cdrom.db.v1.UpdateAgentGroupRequest.LabelsEntry
+	(*ListIDPUsersRequest_Predicate)(nil),          // 333: cdrom.db.v1.ListIDPUsersRequest.Predicate
+	(*ListGroupsRequest_Predicate)(nil),            // 334: cdrom.db.v1.ListGroupsRequest.Predicate
+	(*timestamppb.Timestamp)(nil),                  // 335: google.protobuf.Timestamp
+	(*structpb.Struct)(nil),                        // 336: google.protobuf.Struct
+	(*durationpb.Duration)(nil),                    // 337: google.protobuf.Duration
+	(*emptypb.Empty)(nil),                          // 338: google.protobuf.Empty
 }
 var file_cdrom_db_v1_db_proto_depIdxs = []int32{
 	0,   // 0: cdrom.db.v1.Variable.shape:type_name -> cdrom.db.v1.VariableShape
 	11,  // 1: cdrom.db.v1.VariableSet.variables:type_name -> cdrom.db.v1.Variable
 	10,  // 2: cdrom.db.v1.VariableSet.vault_imports:type_name -> cdrom.db.v1.VaultImport
-	334, // 3: cdrom.db.v1.Pipeline.created_at:type_name -> google.protobuf.Timestamp
-	334, // 4: cdrom.db.v1.Pipeline.updated_at:type_name -> google.protobuf.Timestamp
+	335, // 3: cdrom.db.v1.Pipeline.created_at:type_name -> google.protobuf.Timestamp
+	335, // 4: cdrom.db.v1.Pipeline.updated_at:type_name -> google.protobuf.Timestamp
 	6,   // 5: cdrom.db.v1.Pipeline.failure_mode:type_name -> cdrom.db.v1.FailureMode
 	49,  // 6: cdrom.db.v1.Pipeline.jobs:type_name -> cdrom.db.v1.JobDefinition
 	17,  // 7: cdrom.db.v1.Pipeline.triggers:type_name -> cdrom.db.v1.Trigger
@@ -23497,11 +23567,11 @@ var file_cdrom_db_v1_db_proto_depIdxs = []int32{
 	303, // 41: cdrom.db.v1.UpdatePipelineRequest.annotations:type_name -> cdrom.db.v1.UpdatePipelineRequest.AnnotationsEntry
 	2,   // 42: cdrom.db.v1.PipelineRun.status:type_name -> cdrom.db.v1.RunStatus
 	304, // 43: cdrom.db.v1.PipelineRun.params:type_name -> cdrom.db.v1.PipelineRun.ParamsEntry
-	334, // 44: cdrom.db.v1.PipelineRun.started_at:type_name -> google.protobuf.Timestamp
-	334, // 45: cdrom.db.v1.PipelineRun.finished_at:type_name -> google.protobuf.Timestamp
-	334, // 46: cdrom.db.v1.PipelineRun.created_at:type_name -> google.protobuf.Timestamp
-	334, // 47: cdrom.db.v1.PipelineRun.updated_at:type_name -> google.protobuf.Timestamp
-	335, // 48: cdrom.db.v1.PipelineRun.upstream_claims:type_name -> google.protobuf.Struct
+	335, // 44: cdrom.db.v1.PipelineRun.started_at:type_name -> google.protobuf.Timestamp
+	335, // 45: cdrom.db.v1.PipelineRun.finished_at:type_name -> google.protobuf.Timestamp
+	335, // 46: cdrom.db.v1.PipelineRun.created_at:type_name -> google.protobuf.Timestamp
+	335, // 47: cdrom.db.v1.PipelineRun.updated_at:type_name -> google.protobuf.Timestamp
+	336, // 48: cdrom.db.v1.PipelineRun.upstream_claims:type_name -> google.protobuf.Struct
 	305, // 49: cdrom.db.v1.PipelineRun.artifacts:type_name -> cdrom.db.v1.PipelineRun.ArtifactsEntry
 	24,  // 50: cdrom.db.v1.RestartRunResponse.run:type_name -> cdrom.db.v1.PipelineRun
 	48,  // 51: cdrom.db.v1.RestartRunResponse.jobs:type_name -> cdrom.db.v1.Job
@@ -23510,599 +23580,600 @@ var file_cdrom_db_v1_db_proto_depIdxs = []int32{
 	48,  // 54: cdrom.db.v1.CreateRunResponse.jobs:type_name -> cdrom.db.v1.Job
 	1,   // 55: cdrom.db.v1.TriggerRunRequest.trigger_type:type_name -> cdrom.db.v1.TriggerType
 	307, // 56: cdrom.db.v1.TriggerRunRequest.params:type_name -> cdrom.db.v1.TriggerRunRequest.ParamsEntry
-	336, // 57: cdrom.db.v1.TriggerRunRequest.dedup_window:type_name -> google.protobuf.Duration
-	335, // 58: cdrom.db.v1.TriggerRunRequest.upstream_claims:type_name -> google.protobuf.Struct
+	337, // 57: cdrom.db.v1.TriggerRunRequest.dedup_window:type_name -> google.protobuf.Duration
+	336, // 58: cdrom.db.v1.TriggerRunRequest.upstream_claims:type_name -> google.protobuf.Struct
 	24,  // 59: cdrom.db.v1.TriggerRunResponse.run:type_name -> cdrom.db.v1.PipelineRun
 	48,  // 60: cdrom.db.v1.TriggerRunResponse.jobs:type_name -> cdrom.db.v1.Job
 	2,   // 61: cdrom.db.v1.ListRunsRequest.status:type_name -> cdrom.db.v1.RunStatus
-	334, // 62: cdrom.db.v1.ListRunsRequest.finished_after:type_name -> google.protobuf.Timestamp
+	335, // 62: cdrom.db.v1.ListRunsRequest.finished_after:type_name -> google.protobuf.Timestamp
 	308, // 63: cdrom.db.v1.ListRunsRequest.labels:type_name -> cdrom.db.v1.ListRunsRequest.LabelsEntry
 	24,  // 64: cdrom.db.v1.ListRunsResponse.runs:type_name -> cdrom.db.v1.PipelineRun
 	2,   // 65: cdrom.db.v1.UpdateRunRequest.status:type_name -> cdrom.db.v1.RunStatus
-	334, // 66: cdrom.db.v1.UpdateRunRequest.started_at:type_name -> google.protobuf.Timestamp
-	334, // 67: cdrom.db.v1.UpdateRunRequest.finished_at:type_name -> google.protobuf.Timestamp
-	6,   // 68: cdrom.db.v1.PipelineVersion.failure_mode:type_name -> cdrom.db.v1.FailureMode
-	49,  // 69: cdrom.db.v1.PipelineVersion.jobs:type_name -> cdrom.db.v1.JobDefinition
-	17,  // 70: cdrom.db.v1.PipelineVersion.triggers:type_name -> cdrom.db.v1.Trigger
-	8,   // 71: cdrom.db.v1.PipelineVersion.params:type_name -> cdrom.db.v1.Parameter
-	334, // 72: cdrom.db.v1.PipelineVersion.created_at:type_name -> google.protobuf.Timestamp
-	9,   // 73: cdrom.db.v1.PipelineVersion.secrets:type_name -> cdrom.db.v1.Secret
-	309, // 74: cdrom.db.v1.PipelineVersion.labels:type_name -> cdrom.db.v1.PipelineVersion.LabelsEntry
-	12,  // 75: cdrom.db.v1.PipelineVersion.variable_sets:type_name -> cdrom.db.v1.VariableSet
-	13,  // 76: cdrom.db.v1.PipelineVersion.secret_sources:type_name -> cdrom.db.v1.SecretSource
-	15,  // 77: cdrom.db.v1.PipelineVersion.artifacts:type_name -> cdrom.db.v1.PackageArtifact
-	37,  // 78: cdrom.db.v1.ListPipelineVersionsResponse.versions:type_name -> cdrom.db.v1.PipelineVersion
-	7,   // 79: cdrom.db.v1.StepResult.status:type_name -> cdrom.db.v1.StepStatus
-	310, // 80: cdrom.db.v1.StepResult.outputs:type_name -> cdrom.db.v1.StepResult.OutputsEntry
-	3,   // 81: cdrom.db.v1.UpstreamJob.status:type_name -> cdrom.db.v1.JobStatus
-	311, // 82: cdrom.db.v1.UpstreamJob.outputs:type_name -> cdrom.db.v1.UpstreamJob.OutputsEntry
-	3,   // 83: cdrom.db.v1.DependencyObservation.status:type_name -> cdrom.db.v1.JobStatus
-	312, // 84: cdrom.db.v1.DependencyObservation.outputs:type_name -> cdrom.db.v1.DependencyObservation.OutputsEntry
-	313, // 85: cdrom.db.v1.JobStep.env:type_name -> cdrom.db.v1.JobStep.EnvEntry
-	336, // 86: cdrom.db.v1.JobStep.timeout:type_name -> google.protobuf.Duration
-	314, // 87: cdrom.db.v1.JobStep.params:type_name -> cdrom.db.v1.JobStep.ParamsEntry
-	336, // 88: cdrom.db.v1.RetryPolicy.backoff:type_name -> google.protobuf.Duration
-	45,  // 89: cdrom.db.v1.JobSpec.steps:type_name -> cdrom.db.v1.JobStep
-	336, // 90: cdrom.db.v1.JobSpec.timeout:type_name -> google.protobuf.Duration
-	46,  // 91: cdrom.db.v1.JobSpec.retry:type_name -> cdrom.db.v1.RetryPolicy
-	6,   // 92: cdrom.db.v1.JobSpec.failure_mode:type_name -> cdrom.db.v1.FailureMode
-	3,   // 93: cdrom.db.v1.Job.status:type_name -> cdrom.db.v1.JobStatus
-	334, // 94: cdrom.db.v1.Job.started_at:type_name -> google.protobuf.Timestamp
-	334, // 95: cdrom.db.v1.Job.finished_at:type_name -> google.protobuf.Timestamp
-	334, // 96: cdrom.db.v1.Job.created_at:type_name -> google.protobuf.Timestamp
-	334, // 97: cdrom.db.v1.Job.updated_at:type_name -> google.protobuf.Timestamp
-	47,  // 98: cdrom.db.v1.Job.spec:type_name -> cdrom.db.v1.JobSpec
-	41,  // 99: cdrom.db.v1.Job.step_results:type_name -> cdrom.db.v1.StepResult
-	315, // 100: cdrom.db.v1.Job.outputs:type_name -> cdrom.db.v1.Job.OutputsEntry
-	42,  // 101: cdrom.db.v1.Job.upstream_jobs:type_name -> cdrom.db.v1.UpstreamJob
-	6,   // 102: cdrom.db.v1.Job.failure_mode:type_name -> cdrom.db.v1.FailureMode
-	335, // 103: cdrom.db.v1.Job.upstream_claims:type_name -> google.protobuf.Struct
-	316, // 104: cdrom.db.v1.Job.run_params:type_name -> cdrom.db.v1.Job.RunParamsEntry
-	9,   // 105: cdrom.db.v1.Job.secrets:type_name -> cdrom.db.v1.Secret
-	334, // 106: cdrom.db.v1.Job.approval_requested_at:type_name -> google.protobuf.Timestamp
-	334, // 107: cdrom.db.v1.Job.approval_decided_at:type_name -> google.protobuf.Timestamp
-	334, // 108: cdrom.db.v1.Job.concurrency_admitted_at:type_name -> google.protobuf.Timestamp
-	4,   // 109: cdrom.db.v1.Job.automation:type_name -> cdrom.db.v1.Automation
-	5,   // 110: cdrom.db.v1.Job.approval:type_name -> cdrom.db.v1.ApprovalPolicy
-	317, // 111: cdrom.db.v1.Job.labels:type_name -> cdrom.db.v1.Job.LabelsEntry
-	11,  // 112: cdrom.db.v1.Job.variables:type_name -> cdrom.db.v1.Variable
-	10,  // 113: cdrom.db.v1.Job.vault_imports:type_name -> cdrom.db.v1.VaultImport
-	318, // 114: cdrom.db.v1.Job.artifacts:type_name -> cdrom.db.v1.Job.ArtifactsEntry
-	43,  // 115: cdrom.db.v1.Job.dependency_observations:type_name -> cdrom.db.v1.DependencyObservation
-	47,  // 116: cdrom.db.v1.JobDefinition.spec:type_name -> cdrom.db.v1.JobSpec
-	4,   // 117: cdrom.db.v1.JobDefinition.automation:type_name -> cdrom.db.v1.Automation
-	5,   // 118: cdrom.db.v1.JobDefinition.approval:type_name -> cdrom.db.v1.ApprovalPolicy
-	319, // 119: cdrom.db.v1.JobDefinition.labels:type_name -> cdrom.db.v1.JobDefinition.LabelsEntry
-	11,  // 120: cdrom.db.v1.JobDefinition.variables:type_name -> cdrom.db.v1.Variable
-	10,  // 121: cdrom.db.v1.JobDefinition.vault_imports:type_name -> cdrom.db.v1.VaultImport
-	47,  // 122: cdrom.db.v1.CreateJobRequest.spec:type_name -> cdrom.db.v1.JobSpec
-	3,   // 123: cdrom.db.v1.ListJobsRequest.status:type_name -> cdrom.db.v1.JobStatus
-	48,  // 124: cdrom.db.v1.ListJobsResponse.jobs:type_name -> cdrom.db.v1.Job
-	3,   // 125: cdrom.db.v1.UpdateJobRequest.status:type_name -> cdrom.db.v1.JobStatus
-	334, // 126: cdrom.db.v1.UpdateJobRequest.started_at:type_name -> google.protobuf.Timestamp
-	334, // 127: cdrom.db.v1.UpdateJobRequest.finished_at:type_name -> google.protobuf.Timestamp
-	41,  // 128: cdrom.db.v1.UpdateJobRequest.step_results:type_name -> cdrom.db.v1.StepResult
-	320, // 129: cdrom.db.v1.UpdateJobRequest.outputs:type_name -> cdrom.db.v1.UpdateJobRequest.OutputsEntry
-	43,  // 130: cdrom.db.v1.UpdateJobRequest.dependency_observations:type_name -> cdrom.db.v1.DependencyObservation
-	334, // 131: cdrom.db.v1.ReapJobRequest.finished_at:type_name -> google.protobuf.Timestamp
-	334, // 132: cdrom.db.v1.CancelJobRequest.finished_at:type_name -> google.protobuf.Timestamp
-	334, // 133: cdrom.db.v1.SkipJobRequest.finished_at:type_name -> google.protobuf.Timestamp
-	334, // 134: cdrom.db.v1.ClaimJobRequest.started_at:type_name -> google.protobuf.Timestamp
-	3,   // 135: cdrom.db.v1.JobExecution.status:type_name -> cdrom.db.v1.JobStatus
-	334, // 136: cdrom.db.v1.JobExecution.started_at:type_name -> google.protobuf.Timestamp
-	334, // 137: cdrom.db.v1.JobExecution.finished_at:type_name -> google.protobuf.Timestamp
-	334, // 138: cdrom.db.v1.JobExecution.created_at:type_name -> google.protobuf.Timestamp
-	334, // 139: cdrom.db.v1.JobExecution.updated_at:type_name -> google.protobuf.Timestamp
-	41,  // 140: cdrom.db.v1.JobExecution.step_results:type_name -> cdrom.db.v1.StepResult
-	321, // 141: cdrom.db.v1.JobExecution.outputs:type_name -> cdrom.db.v1.JobExecution.OutputsEntry
-	322, // 142: cdrom.db.v1.JobExecution.labels:type_name -> cdrom.db.v1.JobExecution.LabelsEntry
-	334, // 143: cdrom.db.v1.JobExecution.parked_at:type_name -> google.protobuf.Timestamp
-	66,  // 144: cdrom.db.v1.JobExecution.park_checkpoint:type_name -> cdrom.db.v1.ParkCheckpoint
-	41,  // 145: cdrom.db.v1.ParkCheckpoint.step_results:type_name -> cdrom.db.v1.StepResult
-	336, // 146: cdrom.db.v1.ParkCheckpoint.elapsed_before_park:type_name -> google.protobuf.Duration
-	334, // 147: cdrom.db.v1.StartJobExecutionRequest.started_at:type_name -> google.protobuf.Timestamp
-	65,  // 148: cdrom.db.v1.StartJobExecutionResponse.execution:type_name -> cdrom.db.v1.JobExecution
-	65,  // 149: cdrom.db.v1.ListJobExecutionsResponse.executions:type_name -> cdrom.db.v1.JobExecution
-	3,   // 150: cdrom.db.v1.UpdateJobExecutionRequest.status:type_name -> cdrom.db.v1.JobStatus
-	334, // 151: cdrom.db.v1.UpdateJobExecutionRequest.finished_at:type_name -> google.protobuf.Timestamp
-	41,  // 152: cdrom.db.v1.UpdateJobExecutionRequest.step_results:type_name -> cdrom.db.v1.StepResult
-	323, // 153: cdrom.db.v1.UpdateJobExecutionRequest.outputs:type_name -> cdrom.db.v1.UpdateJobExecutionRequest.OutputsEntry
-	65,  // 154: cdrom.db.v1.DiscoverAgentExecutionsResponse.executions:type_name -> cdrom.db.v1.JobExecution
-	41,  // 155: cdrom.db.v1.ParkExecutionRequest.step_results:type_name -> cdrom.db.v1.StepResult
-	336, // 156: cdrom.db.v1.ParkExecutionRequest.elapsed_before_park:type_name -> google.protobuf.Duration
-	334, // 157: cdrom.db.v1.StepCompletion.created_at:type_name -> google.protobuf.Timestamp
-	334, // 158: cdrom.db.v1.StepCompletion.updated_at:type_name -> google.protobuf.Timestamp
-	334, // 159: cdrom.db.v1.ResolveApprovalRequest.decided_at:type_name -> google.protobuf.Timestamp
-	334, // 160: cdrom.db.v1.Event.created_at:type_name -> google.protobuf.Timestamp
-	3,   // 161: cdrom.db.v1.PublishJobStatusRequest.status:type_name -> cdrom.db.v1.JobStatus
-	2,   // 162: cdrom.db.v1.PublishRunStatusRequest.status:type_name -> cdrom.db.v1.RunStatus
-	89,  // 163: cdrom.db.v1.TailEventsResponse.events:type_name -> cdrom.db.v1.Event
-	336, // 164: cdrom.db.v1.AcquireLeaseRequest.ttl:type_name -> google.protobuf.Duration
-	336, // 165: cdrom.db.v1.AcquireLeaseRequest.heartbeat_ttl:type_name -> google.protobuf.Duration
-	334, // 166: cdrom.db.v1.Lease.expires_at:type_name -> google.protobuf.Timestamp
-	334, // 167: cdrom.db.v1.Lease.last_heartbeat:type_name -> google.protobuf.Timestamp
-	334, // 168: cdrom.db.v1.Agent.last_seen_at:type_name -> google.protobuf.Timestamp
-	324, // 169: cdrom.db.v1.Agent.labels:type_name -> cdrom.db.v1.Agent.LabelsEntry
-	325, // 170: cdrom.db.v1.RegisterAgentRequest.labels:type_name -> cdrom.db.v1.RegisterAgentRequest.LabelsEntry
-	108, // 171: cdrom.db.v1.ListAgentsResponse.agents:type_name -> cdrom.db.v1.Agent
-	4,   // 172: cdrom.db.v1.Environment.automation:type_name -> cdrom.db.v1.Automation
-	334, // 173: cdrom.db.v1.Environment.created_at:type_name -> google.protobuf.Timestamp
-	334, // 174: cdrom.db.v1.Environment.updated_at:type_name -> google.protobuf.Timestamp
-	326, // 175: cdrom.db.v1.Environment.labels:type_name -> cdrom.db.v1.Environment.LabelsEntry
-	4,   // 176: cdrom.db.v1.CreateEnvironmentRequest.automation:type_name -> cdrom.db.v1.Automation
-	327, // 177: cdrom.db.v1.CreateEnvironmentRequest.labels:type_name -> cdrom.db.v1.CreateEnvironmentRequest.LabelsEntry
-	115, // 178: cdrom.db.v1.ListEnvironmentsResponse.environments:type_name -> cdrom.db.v1.Environment
-	4,   // 179: cdrom.db.v1.UpdateEnvironmentRequest.automation:type_name -> cdrom.db.v1.Automation
-	328, // 180: cdrom.db.v1.UpdateEnvironmentRequest.labels:type_name -> cdrom.db.v1.UpdateEnvironmentRequest.LabelsEntry
-	329, // 181: cdrom.db.v1.AgentGroup.labels:type_name -> cdrom.db.v1.AgentGroup.LabelsEntry
-	334, // 182: cdrom.db.v1.AgentGroup.created_at:type_name -> google.protobuf.Timestamp
-	334, // 183: cdrom.db.v1.AgentGroup.updated_at:type_name -> google.protobuf.Timestamp
-	330, // 184: cdrom.db.v1.CreateAgentGroupRequest.labels:type_name -> cdrom.db.v1.CreateAgentGroupRequest.LabelsEntry
-	125, // 185: cdrom.db.v1.ListAgentGroupsResponse.groups:type_name -> cdrom.db.v1.AgentGroup
-	331, // 186: cdrom.db.v1.UpdateAgentGroupRequest.labels:type_name -> cdrom.db.v1.UpdateAgentGroupRequest.LabelsEntry
-	334, // 187: cdrom.db.v1.IDPSigningKey.not_before:type_name -> google.protobuf.Timestamp
-	334, // 188: cdrom.db.v1.IDPSigningKey.expires_at:type_name -> google.protobuf.Timestamp
-	132, // 189: cdrom.db.v1.ListIDPSigningKeysResponse.keys:type_name -> cdrom.db.v1.IDPSigningKey
-	132, // 190: cdrom.db.v1.SetIDPSigningKeysRequest.keys:type_name -> cdrom.db.v1.IDPSigningKey
-	334, // 191: cdrom.db.v1.IDPAuthCode.created_at:type_name -> google.protobuf.Timestamp
-	136, // 192: cdrom.db.v1.StoreIDPAuthCodeRequest.code:type_name -> cdrom.db.v1.IDPAuthCode
-	334, // 193: cdrom.db.v1.PruneIDPAuthCodesRequest.created_before:type_name -> google.protobuf.Timestamp
-	334, // 194: cdrom.db.v1.IDPUser.created_at:type_name -> google.protobuf.Timestamp
-	334, // 195: cdrom.db.v1.IDPUser.api_key_locked_until:type_name -> google.protobuf.Timestamp
-	334, // 196: cdrom.db.v1.IDPUser.deleted_at:type_name -> google.protobuf.Timestamp
-	334, // 197: cdrom.db.v1.IDPUser.temporary_password_valid_until:type_name -> google.protobuf.Timestamp
-	334, // 198: cdrom.db.v1.IDPUser.updated_at:type_name -> google.protobuf.Timestamp
-	140, // 199: cdrom.db.v1.CreateIDPUserRequest.user:type_name -> cdrom.db.v1.IDPUser
-	332, // 200: cdrom.db.v1.ListIDPUsersRequest.generic_predicate:type_name -> cdrom.db.v1.ListIDPUsersRequest.Predicate
-	140, // 201: cdrom.db.v1.ListIDPUsersResponse.users:type_name -> cdrom.db.v1.IDPUser
-	140, // 202: cdrom.db.v1.UpdateIDPUserRequest.user:type_name -> cdrom.db.v1.IDPUser
-	334, // 203: cdrom.db.v1.IDPAPIKey.expires_at:type_name -> google.protobuf.Timestamp
-	334, // 204: cdrom.db.v1.IDPAPIKey.created_at:type_name -> google.protobuf.Timestamp
-	334, // 205: cdrom.db.v1.IDPAPIKey.updated_at:type_name -> google.protobuf.Timestamp
-	150, // 206: cdrom.db.v1.CreateIDPAPIKeyRequest.key:type_name -> cdrom.db.v1.IDPAPIKey
-	150, // 207: cdrom.db.v1.ListIDPAPIKeysResponse.keys:type_name -> cdrom.db.v1.IDPAPIKey
-	150, // 208: cdrom.db.v1.UpdateIDPAPIKeyRequest.key:type_name -> cdrom.db.v1.IDPAPIKey
-	334, // 209: cdrom.db.v1.AgentCredential.expires_at:type_name -> google.protobuf.Timestamp
-	334, // 210: cdrom.db.v1.AgentCredential.revoked_at:type_name -> google.protobuf.Timestamp
-	334, // 211: cdrom.db.v1.AgentCredential.last_seen_at:type_name -> google.protobuf.Timestamp
-	334, // 212: cdrom.db.v1.AgentCredential.created_at:type_name -> google.protobuf.Timestamp
-	334, // 213: cdrom.db.v1.AgentCredential.updated_at:type_name -> google.protobuf.Timestamp
-	158, // 214: cdrom.db.v1.CreateAgentCredentialRequest.credential:type_name -> cdrom.db.v1.AgentCredential
-	158, // 215: cdrom.db.v1.ListAgentCredentialsResponse.credentials:type_name -> cdrom.db.v1.AgentCredential
-	334, // 216: cdrom.db.v1.ExtendAgentCredentialExpirationRequest.expires_at:type_name -> google.protobuf.Timestamp
-	334, // 217: cdrom.db.v1.AdjustAPIKeyLockoutRequest.lockout_until:type_name -> google.protobuf.Timestamp
-	334, // 218: cdrom.db.v1.ServiceAccountKey.rotated_at:type_name -> google.protobuf.Timestamp
-	334, // 219: cdrom.db.v1.ServiceAccount.deleted_at:type_name -> google.protobuf.Timestamp
-	169, // 220: cdrom.db.v1.ServiceAccount.keys:type_name -> cdrom.db.v1.ServiceAccountKey
-	334, // 221: cdrom.db.v1.ServiceAccount.created_at:type_name -> google.protobuf.Timestamp
-	334, // 222: cdrom.db.v1.ServiceAccount.updated_at:type_name -> google.protobuf.Timestamp
-	334, // 223: cdrom.db.v1.ServiceAccount.key_locked_until:type_name -> google.protobuf.Timestamp
-	170, // 224: cdrom.db.v1.CreateServiceAccountRequest.account:type_name -> cdrom.db.v1.ServiceAccount
-	169, // 225: cdrom.db.v1.CreateServiceAccountRequest.keys:type_name -> cdrom.db.v1.ServiceAccountKey
-	170, // 226: cdrom.db.v1.ListServiceAccountsResponse.accounts:type_name -> cdrom.db.v1.ServiceAccount
-	170, // 227: cdrom.db.v1.UpdateServiceAccountRequest.account:type_name -> cdrom.db.v1.ServiceAccount
-	336, // 228: cdrom.db.v1.RecordServiceAccountKeyAttemptRequest.lockout_duration:type_name -> google.protobuf.Duration
-	334, // 229: cdrom.db.v1.ScimKey.expires_at:type_name -> google.protobuf.Timestamp
-	334, // 230: cdrom.db.v1.ScimKey.last_used_at:type_name -> google.protobuf.Timestamp
-	334, // 231: cdrom.db.v1.ScimKey.revoked_at:type_name -> google.protobuf.Timestamp
-	334, // 232: cdrom.db.v1.ScimKey.created_at:type_name -> google.protobuf.Timestamp
-	334, // 233: cdrom.db.v1.ScimKey.updated_at:type_name -> google.protobuf.Timestamp
-	181, // 234: cdrom.db.v1.CreateScimKeyRequest.key:type_name -> cdrom.db.v1.ScimKey
-	181, // 235: cdrom.db.v1.ListScimKeysResponse.keys:type_name -> cdrom.db.v1.ScimKey
-	334, // 236: cdrom.db.v1.UpdateScimKeyRequest.expires_at:type_name -> google.protobuf.Timestamp
-	181, // 237: cdrom.db.v1.BundleScimKeysResponse.keys:type_name -> cdrom.db.v1.ScimKey
-	336, // 238: cdrom.db.v1.MarkScimKeyUsedRequest.throttle:type_name -> google.protobuf.Duration
-	336, // 239: cdrom.db.v1.PruneScimKeysRequest.cutoff:type_name -> google.protobuf.Duration
-	334, // 240: cdrom.db.v1.Role.created_at:type_name -> google.protobuf.Timestamp
-	334, // 241: cdrom.db.v1.Role.updated_at:type_name -> google.protobuf.Timestamp
-	198, // 242: cdrom.db.v1.ListRolesResponse.roles:type_name -> cdrom.db.v1.Role
-	334, // 243: cdrom.db.v1.RoleBinding.created_at:type_name -> google.protobuf.Timestamp
-	334, // 244: cdrom.db.v1.IDPGroup.created_at:type_name -> google.protobuf.Timestamp
-	334, // 245: cdrom.db.v1.IDPGroup.updated_at:type_name -> google.protobuf.Timestamp
-	333, // 246: cdrom.db.v1.ListGroupsRequest.generic_predicate:type_name -> cdrom.db.v1.ListGroupsRequest.Predicate
-	207, // 247: cdrom.db.v1.ListGroupsResponse.groups:type_name -> cdrom.db.v1.IDPGroup
-	205, // 248: cdrom.db.v1.ListRoleBindingsResponse.bindings:type_name -> cdrom.db.v1.RoleBinding
-	334, // 249: cdrom.db.v1.ApprovalGroup.created_at:type_name -> google.protobuf.Timestamp
-	334, // 250: cdrom.db.v1.ApprovalGroup.updated_at:type_name -> google.protobuf.Timestamp
-	219, // 251: cdrom.db.v1.ListApprovalGroupsResponse.groups:type_name -> cdrom.db.v1.ApprovalGroup
-	334, // 252: cdrom.db.v1.ApprovalVote.at:type_name -> google.protobuf.Timestamp
-	234, // 253: cdrom.db.v1.CastApprovalVoteResponse.votes:type_name -> cdrom.db.v1.ApprovalVote
-	234, // 254: cdrom.db.v1.ListApprovalVotesResponse.votes:type_name -> cdrom.db.v1.ApprovalVote
-	334, // 255: cdrom.db.v1.AuditEvent.created_at:type_name -> google.protobuf.Timestamp
-	334, // 256: cdrom.db.v1.ListAuditEventsRequest.from:type_name -> google.protobuf.Timestamp
-	334, // 257: cdrom.db.v1.ListAuditEventsRequest.to:type_name -> google.protobuf.Timestamp
-	238, // 258: cdrom.db.v1.ListAuditEventsResponse.events:type_name -> cdrom.db.v1.AuditEvent
-	334, // 259: cdrom.db.v1.PruneAuditEventsRequest.created_before:type_name -> google.protobuf.Timestamp
-	334, // 260: cdrom.db.v1.QueuePendingJob.created_at:type_name -> google.protobuf.Timestamp
-	251, // 261: cdrom.db.v1.QueueStatus.pending:type_name -> cdrom.db.v1.QueuePendingJob
-	252, // 262: cdrom.db.v1.QueueStatus.groups:type_name -> cdrom.db.v1.QueueGroupLoad
-	253, // 263: cdrom.db.v1.QueueStatus.keys:type_name -> cdrom.db.v1.QueueKeyLoad
-	334, // 264: cdrom.db.v1.ConcurrencyLimit.created_at:type_name -> google.protobuf.Timestamp
-	334, // 265: cdrom.db.v1.ConcurrencyLimit.updated_at:type_name -> google.protobuf.Timestamp
-	255, // 266: cdrom.db.v1.ListConcurrencyLimitsResponse.limits:type_name -> cdrom.db.v1.ConcurrencyLimit
-	334, // 267: cdrom.db.v1.SSHKnownHost.created_at:type_name -> google.protobuf.Timestamp
-	334, // 268: cdrom.db.v1.SSHKnownHost.updated_at:type_name -> google.protobuf.Timestamp
-	261, // 269: cdrom.db.v1.ListSSHKnownHostsResponse.hosts:type_name -> cdrom.db.v1.SSHKnownHost
-	266, // 270: cdrom.db.v1.SourceCredential.headers:type_name -> cdrom.db.v1.HTTPHeader
-	334, // 271: cdrom.db.v1.SourceCredential.created_at:type_name -> google.protobuf.Timestamp
-	334, // 272: cdrom.db.v1.SourceCredential.updated_at:type_name -> google.protobuf.Timestamp
-	267, // 273: cdrom.db.v1.ListSourceCredentialsResponse.credentials:type_name -> cdrom.db.v1.SourceCredential
-	266, // 274: cdrom.db.v1.CreateSourceCredentialRequest.headers:type_name -> cdrom.db.v1.HTTPHeader
-	266, // 275: cdrom.db.v1.UpdateSourceCredentialRequest.headers:type_name -> cdrom.db.v1.HTTPHeader
-	334, // 276: cdrom.db.v1.PipelineSource.created_at:type_name -> google.protobuf.Timestamp
-	334, // 277: cdrom.db.v1.PipelineSource.updated_at:type_name -> google.protobuf.Timestamp
-	334, // 278: cdrom.db.v1.PipelineSourceState.last_synced_at:type_name -> google.protobuf.Timestamp
-	274, // 279: cdrom.db.v1.ListPipelineSourcesResponse.sources:type_name -> cdrom.db.v1.PipelineSource
-	334, // 280: cdrom.db.v1.SetPipelineSourceStateRequest.last_synced_at:type_name -> google.protobuf.Timestamp
-	334, // 281: cdrom.db.v1.StorageObject.created_at:type_name -> google.protobuf.Timestamp
-	334, // 282: cdrom.db.v1.StorageObject.last_downloaded_at:type_name -> google.protobuf.Timestamp
-	285, // 283: cdrom.db.v1.ListStorageObjectsResponse.objects:type_name -> cdrom.db.v1.StorageObject
-	44,  // 284: cdrom.db.v1.JobStep.ParamsEntry.value:type_name -> cdrom.db.v1.ParamValue
-	18,  // 285: cdrom.db.v1.Database.CreatePipeline:input_type -> cdrom.db.v1.CreatePipelineRequest
-	19,  // 286: cdrom.db.v1.Database.GetPipeline:input_type -> cdrom.db.v1.GetPipelineRequest
-	20,  // 287: cdrom.db.v1.Database.ListPipelines:input_type -> cdrom.db.v1.ListPipelinesRequest
-	22,  // 288: cdrom.db.v1.Database.UpdatePipeline:input_type -> cdrom.db.v1.UpdatePipelineRequest
-	23,  // 289: cdrom.db.v1.Database.DeletePipeline:input_type -> cdrom.db.v1.DeletePipelineRequest
-	31,  // 290: cdrom.db.v1.Database.TriggerRun:input_type -> cdrom.db.v1.TriggerRunRequest
-	29,  // 291: cdrom.db.v1.Database.CreateRun:input_type -> cdrom.db.v1.CreateRunRequest
-	33,  // 292: cdrom.db.v1.Database.GetRun:input_type -> cdrom.db.v1.GetRunRequest
-	34,  // 293: cdrom.db.v1.Database.ListRuns:input_type -> cdrom.db.v1.ListRunsRequest
-	25,  // 294: cdrom.db.v1.Database.PreviousSuccessfulRun:input_type -> cdrom.db.v1.PreviousSuccessfulRunRequest
-	26,  // 295: cdrom.db.v1.Database.LatestRollbackRun:input_type -> cdrom.db.v1.LatestRollbackRunRequest
-	27,  // 296: cdrom.db.v1.Database.RestartRun:input_type -> cdrom.db.v1.RestartRunRequest
-	36,  // 297: cdrom.db.v1.Database.UpdateRun:input_type -> cdrom.db.v1.UpdateRunRequest
-	38,  // 298: cdrom.db.v1.Database.ListPipelineVersions:input_type -> cdrom.db.v1.ListPipelineVersionsRequest
-	40,  // 299: cdrom.db.v1.Database.GetPipelineVersion:input_type -> cdrom.db.v1.GetPipelineVersionRequest
-	50,  // 300: cdrom.db.v1.Database.CreateJob:input_type -> cdrom.db.v1.CreateJobRequest
-	51,  // 301: cdrom.db.v1.Database.GetJob:input_type -> cdrom.db.v1.GetJobRequest
-	52,  // 302: cdrom.db.v1.Database.ListJobs:input_type -> cdrom.db.v1.ListJobsRequest
-	54,  // 303: cdrom.db.v1.Database.ListRetriableJobs:input_type -> cdrom.db.v1.ListRetriableJobsRequest
-	55,  // 304: cdrom.db.v1.Database.UpdateJob:input_type -> cdrom.db.v1.UpdateJobRequest
-	107, // 305: cdrom.db.v1.Database.DeleteJob:input_type -> cdrom.db.v1.DeleteJobRequest
-	104, // 306: cdrom.db.v1.Database.ClaimJobRetry:input_type -> cdrom.db.v1.ClaimJobRetryRequest
-	105, // 307: cdrom.db.v1.Database.RerunJob:input_type -> cdrom.db.v1.RerunJobRequest
-	56,  // 308: cdrom.db.v1.Database.ReapJob:input_type -> cdrom.db.v1.ReapJobRequest
-	58,  // 309: cdrom.db.v1.Database.CancelJob:input_type -> cdrom.db.v1.CancelJobRequest
-	60,  // 310: cdrom.db.v1.Database.SkipJob:input_type -> cdrom.db.v1.SkipJobRequest
-	62,  // 311: cdrom.db.v1.Database.ClaimJob:input_type -> cdrom.db.v1.ClaimJobRequest
-	64,  // 312: cdrom.db.v1.Database.ListPendingByGroup:input_type -> cdrom.db.v1.ListPendingByGroupRequest
-	67,  // 313: cdrom.db.v1.Database.StartJobExecution:input_type -> cdrom.db.v1.StartJobExecutionRequest
-	69,  // 314: cdrom.db.v1.Database.ListJobExecutions:input_type -> cdrom.db.v1.ListJobExecutionsRequest
-	71,  // 315: cdrom.db.v1.Database.UpdateJobExecution:input_type -> cdrom.db.v1.UpdateJobExecutionRequest
-	72,  // 316: cdrom.db.v1.Database.AbandonAgentExecutions:input_type -> cdrom.db.v1.AbandonAgentExecutionsRequest
-	73,  // 317: cdrom.db.v1.Database.DiscoverAgentExecutions:input_type -> cdrom.db.v1.DiscoverAgentExecutionsRequest
-	75,  // 318: cdrom.db.v1.Database.FailOrphanExecution:input_type -> cdrom.db.v1.FailOrphanExecutionRequest
-	77,  // 319: cdrom.db.v1.Database.ParkExecution:input_type -> cdrom.db.v1.ParkExecutionRequest
-	79,  // 320: cdrom.db.v1.Database.ResumeExecution:input_type -> cdrom.db.v1.ResumeExecutionRequest
-	82,  // 321: cdrom.db.v1.Database.ReportStepCompletion:input_type -> cdrom.db.v1.ReportStepCompletionRequest
-	83,  // 322: cdrom.db.v1.Database.CheckStepBarrier:input_type -> cdrom.db.v1.CheckStepBarrierRequest
-	85,  // 323: cdrom.db.v1.Database.ResolveApproval:input_type -> cdrom.db.v1.ResolveApprovalRequest
-	87,  // 324: cdrom.db.v1.Database.SynthesizeLeadingEdgeGate:input_type -> cdrom.db.v1.SynthesizeLeadingEdgeGateRequest
-	90,  // 325: cdrom.db.v1.Database.PublishAssignment:input_type -> cdrom.db.v1.PublishAssignmentRequest
-	91,  // 326: cdrom.db.v1.Database.PublishCancel:input_type -> cdrom.db.v1.PublishCancelRequest
-	92,  // 327: cdrom.db.v1.Database.PublishJobStatus:input_type -> cdrom.db.v1.PublishJobStatusRequest
-	93,  // 328: cdrom.db.v1.Database.PublishRunStatus:input_type -> cdrom.db.v1.PublishRunStatusRequest
-	94,  // 329: cdrom.db.v1.Database.PublishAgentEvent:input_type -> cdrom.db.v1.PublishAgentEventRequest
-	95,  // 330: cdrom.db.v1.Database.PublishLogUpdated:input_type -> cdrom.db.v1.PublishLogUpdatedRequest
-	97,  // 331: cdrom.db.v1.Database.TailEvents:input_type -> cdrom.db.v1.TailEventsRequest
-	99,  // 332: cdrom.db.v1.Database.AcquireLease:input_type -> cdrom.db.v1.AcquireLeaseRequest
-	101, // 333: cdrom.db.v1.Database.ReleaseLease:input_type -> cdrom.db.v1.ReleaseLeaseRequest
-	102, // 334: cdrom.db.v1.Database.GetLease:input_type -> cdrom.db.v1.GetLeaseRequest
-	109, // 335: cdrom.db.v1.Database.RegisterAgent:input_type -> cdrom.db.v1.RegisterAgentRequest
-	110, // 336: cdrom.db.v1.Database.GetAgent:input_type -> cdrom.db.v1.GetAgentRequest
-	111, // 337: cdrom.db.v1.Database.ListAgents:input_type -> cdrom.db.v1.ListAgentsRequest
-	113, // 338: cdrom.db.v1.Database.HeartbeatAgent:input_type -> cdrom.db.v1.HeartbeatAgentRequest
-	114, // 339: cdrom.db.v1.Database.DeleteAgent:input_type -> cdrom.db.v1.DeleteAgentRequest
-	133, // 340: cdrom.db.v1.Database.ListIDPSigningKeys:input_type -> cdrom.db.v1.ListIDPSigningKeysRequest
-	135, // 341: cdrom.db.v1.Database.SetIDPSigningKeys:input_type -> cdrom.db.v1.SetIDPSigningKeysRequest
-	137, // 342: cdrom.db.v1.Database.StoreIDPAuthCode:input_type -> cdrom.db.v1.StoreIDPAuthCodeRequest
-	138, // 343: cdrom.db.v1.Database.ConsumeIDPAuthCode:input_type -> cdrom.db.v1.ConsumeIDPAuthCodeRequest
-	139, // 344: cdrom.db.v1.Database.PruneIDPAuthCodes:input_type -> cdrom.db.v1.PruneIDPAuthCodesRequest
-	141, // 345: cdrom.db.v1.Database.CreateUser:input_type -> cdrom.db.v1.CreateIDPUserRequest
-	142, // 346: cdrom.db.v1.Database.GetIDPUser:input_type -> cdrom.db.v1.GetIDPUserRequest
-	143, // 347: cdrom.db.v1.Database.ListIDPUsers:input_type -> cdrom.db.v1.ListIDPUsersRequest
-	143, // 348: cdrom.db.v1.Database.CountIDPUsers:input_type -> cdrom.db.v1.ListIDPUsersRequest
-	145, // 349: cdrom.db.v1.Database.UpdateIDPUser:input_type -> cdrom.db.v1.UpdateIDPUserRequest
-	146, // 350: cdrom.db.v1.Database.ReplaceIDPUserProfile:input_type -> cdrom.db.v1.ReplaceIDPUserProfileRequest
-	147, // 351: cdrom.db.v1.Database.DeleteIDPUser:input_type -> cdrom.db.v1.DeleteIDPUserRequest
-	148, // 352: cdrom.db.v1.Database.ActivateIDPUser:input_type -> cdrom.db.v1.UserStateChangeRequest
-	148, // 353: cdrom.db.v1.Database.DeactivateIDPUser:input_type -> cdrom.db.v1.UserStateChangeRequest
-	148, // 354: cdrom.db.v1.Database.ReactivateIDPUser:input_type -> cdrom.db.v1.UserStateChangeRequest
-	149, // 355: cdrom.db.v1.Database.ExpireTemporaryPassword:input_type -> cdrom.db.v1.ExpireTemporaryPasswordRequest
-	151, // 356: cdrom.db.v1.Database.CreateAPIKey:input_type -> cdrom.db.v1.CreateIDPAPIKeyRequest
-	152, // 357: cdrom.db.v1.Database.GetAPIKey:input_type -> cdrom.db.v1.GetIDPAPIKeyRequest
-	153, // 358: cdrom.db.v1.Database.ListAPIKeys:input_type -> cdrom.db.v1.ListIDPAPIKeysRequest
-	155, // 359: cdrom.db.v1.Database.UpdateAPIKey:input_type -> cdrom.db.v1.UpdateIDPAPIKeyRequest
-	156, // 360: cdrom.db.v1.Database.RotateAPIKey:input_type -> cdrom.db.v1.RotateIDPAPIKeyRequest
-	157, // 361: cdrom.db.v1.Database.DeleteAPIKey:input_type -> cdrom.db.v1.DeleteIDPAPIKeyRequest
-	159, // 362: cdrom.db.v1.Database.CreateAgentCredential:input_type -> cdrom.db.v1.CreateAgentCredentialRequest
-	160, // 363: cdrom.db.v1.Database.GetAgentCredential:input_type -> cdrom.db.v1.GetAgentCredentialRequest
-	161, // 364: cdrom.db.v1.Database.ListAgentCredentials:input_type -> cdrom.db.v1.ListAgentCredentialsRequest
-	163, // 365: cdrom.db.v1.Database.ExtendAgentCredentialExpiration:input_type -> cdrom.db.v1.ExtendAgentCredentialExpirationRequest
-	164, // 366: cdrom.db.v1.Database.RetireAgentCredential:input_type -> cdrom.db.v1.RetireAgentCredentialRequest
-	165, // 367: cdrom.db.v1.Database.RevokeAgentCredential:input_type -> cdrom.db.v1.RevokeAgentCredentialRequest
-	166, // 368: cdrom.db.v1.Database.MarkAgentCredentialSeen:input_type -> cdrom.db.v1.MarkAgentCredentialSeenRequest
-	167, // 369: cdrom.db.v1.Database.AdjustAPIKeyLockout:input_type -> cdrom.db.v1.AdjustAPIKeyLockoutRequest
-	168, // 370: cdrom.db.v1.Database.ResetAPIKeyLockout:input_type -> cdrom.db.v1.ResetIDPAPIKeyLockoutRequest
-	208, // 371: cdrom.db.v1.Database.CreateGroup:input_type -> cdrom.db.v1.CreateGroupRequest
-	209, // 372: cdrom.db.v1.Database.GetGroup:input_type -> cdrom.db.v1.GetGroupRequest
-	210, // 373: cdrom.db.v1.Database.ListGroups:input_type -> cdrom.db.v1.ListGroupsRequest
-	212, // 374: cdrom.db.v1.Database.ReplaceGroup:input_type -> cdrom.db.v1.ReplaceGroupRequest
-	213, // 375: cdrom.db.v1.Database.PatchGroupMembers:input_type -> cdrom.db.v1.PatchGroupMembersRequest
-	214, // 376: cdrom.db.v1.Database.DeleteGroup:input_type -> cdrom.db.v1.DeleteGroupRequest
-	171, // 377: cdrom.db.v1.Database.CreateServiceAccount:input_type -> cdrom.db.v1.CreateServiceAccountRequest
-	172, // 378: cdrom.db.v1.Database.GetServiceAccount:input_type -> cdrom.db.v1.GetServiceAccountRequest
-	173, // 379: cdrom.db.v1.Database.ListServiceAccounts:input_type -> cdrom.db.v1.ListServiceAccountsRequest
-	175, // 380: cdrom.db.v1.Database.UpdateServiceAccount:input_type -> cdrom.db.v1.UpdateServiceAccountRequest
-	176, // 381: cdrom.db.v1.Database.RotateServiceAccountKey:input_type -> cdrom.db.v1.RotateServiceAccountKeyRequest
-	177, // 382: cdrom.db.v1.Database.DisableServiceAccount:input_type -> cdrom.db.v1.ServiceAccountStateRequest
-	177, // 383: cdrom.db.v1.Database.EnableServiceAccount:input_type -> cdrom.db.v1.ServiceAccountStateRequest
-	178, // 384: cdrom.db.v1.Database.DeleteServiceAccount:input_type -> cdrom.db.v1.DeleteServiceAccountRequest
-	179, // 385: cdrom.db.v1.Database.RecordServiceAccountKeyAttempt:input_type -> cdrom.db.v1.RecordServiceAccountKeyAttemptRequest
-	180, // 386: cdrom.db.v1.Database.ResetServiceAccountLockout:input_type -> cdrom.db.v1.ResetServiceAccountLockoutRequest
-	182, // 387: cdrom.db.v1.Database.CreateScimKey:input_type -> cdrom.db.v1.CreateScimKeyRequest
-	183, // 388: cdrom.db.v1.Database.GetScimKey:input_type -> cdrom.db.v1.GetScimKeyRequest
-	184, // 389: cdrom.db.v1.Database.ListScimKeys:input_type -> cdrom.db.v1.ListScimKeysRequest
-	186, // 390: cdrom.db.v1.Database.UpdateScimKey:input_type -> cdrom.db.v1.UpdateScimKeyRequest
-	187, // 391: cdrom.db.v1.Database.RevokeScimKey:input_type -> cdrom.db.v1.RevokeScimKeyRequest
-	188, // 392: cdrom.db.v1.Database.ReinstateScimKey:input_type -> cdrom.db.v1.ReinstateScimKeyRequest
-	189, // 393: cdrom.db.v1.Database.BundleScimKeys:input_type -> cdrom.db.v1.BundleScimKeysRequest
-	191, // 394: cdrom.db.v1.Database.MarkScimKeyUsed:input_type -> cdrom.db.v1.MarkScimKeyUsedRequest
-	192, // 395: cdrom.db.v1.Database.PruneScimKeys:input_type -> cdrom.db.v1.PruneScimKeysRequest
-	194, // 396: cdrom.db.v1.Database.NextSecretNonce:input_type -> cdrom.db.v1.NextSecretNonceRequest
-	196, // 397: cdrom.db.v1.Database.ClaimStepOnce:input_type -> cdrom.db.v1.ClaimStepOnceRequest
-	199, // 398: cdrom.db.v1.Database.CreateRole:input_type -> cdrom.db.v1.CreateRoleRequest
-	200, // 399: cdrom.db.v1.Database.GetRole:input_type -> cdrom.db.v1.GetRoleRequest
-	201, // 400: cdrom.db.v1.Database.ListRoles:input_type -> cdrom.db.v1.ListRolesRequest
-	203, // 401: cdrom.db.v1.Database.UpdateRole:input_type -> cdrom.db.v1.UpdateRoleRequest
-	204, // 402: cdrom.db.v1.Database.DeleteRole:input_type -> cdrom.db.v1.DeleteRoleRequest
-	206, // 403: cdrom.db.v1.Database.AddRoleBinding:input_type -> cdrom.db.v1.AddRoleBindingRequest
-	215, // 404: cdrom.db.v1.Database.ListRoleBindings:input_type -> cdrom.db.v1.ListRoleBindingsRequest
-	217, // 405: cdrom.db.v1.Database.DeleteRoleBinding:input_type -> cdrom.db.v1.DeleteRoleBindingRequest
-	218, // 406: cdrom.db.v1.Database.PublishRoleChange:input_type -> cdrom.db.v1.PublishRoleChangeRequest
-	220, // 407: cdrom.db.v1.Database.CreateApprovalGroup:input_type -> cdrom.db.v1.CreateApprovalGroupRequest
-	221, // 408: cdrom.db.v1.Database.GetApprovalGroup:input_type -> cdrom.db.v1.GetApprovalGroupRequest
-	222, // 409: cdrom.db.v1.Database.ListApprovalGroups:input_type -> cdrom.db.v1.ListApprovalGroupsRequest
-	224, // 410: cdrom.db.v1.Database.UpdateApprovalGroup:input_type -> cdrom.db.v1.UpdateApprovalGroupRequest
-	225, // 411: cdrom.db.v1.Database.DeleteApprovalGroup:input_type -> cdrom.db.v1.DeleteApprovalGroupRequest
-	226, // 412: cdrom.db.v1.Database.AddApprovalGroupMember:input_type -> cdrom.db.v1.AddApprovalGroupMemberRequest
-	227, // 413: cdrom.db.v1.Database.RemoveApprovalGroupMember:input_type -> cdrom.db.v1.RemoveApprovalGroupMemberRequest
-	228, // 414: cdrom.db.v1.Database.EffectiveApprovalGroupMembers:input_type -> cdrom.db.v1.EffectiveApprovalGroupMembersRequest
-	230, // 415: cdrom.db.v1.Database.RecordObservedClaim:input_type -> cdrom.db.v1.RecordObservedClaimRequest
-	231, // 416: cdrom.db.v1.Database.ObservedClaimsFor:input_type -> cdrom.db.v1.ObservedClaimsForRequest
-	233, // 417: cdrom.db.v1.Database.CastApprovalVote:input_type -> cdrom.db.v1.CastApprovalVoteRequest
-	236, // 418: cdrom.db.v1.Database.ListApprovalVotes:input_type -> cdrom.db.v1.ListApprovalVotesRequest
-	239, // 419: cdrom.db.v1.Database.AppendAuditEvent:input_type -> cdrom.db.v1.AppendAuditEventRequest
-	240, // 420: cdrom.db.v1.Database.ListAuditEvents:input_type -> cdrom.db.v1.ListAuditEventsRequest
-	242, // 421: cdrom.db.v1.Database.PruneAuditEvents:input_type -> cdrom.db.v1.PruneAuditEventsRequest
-	244, // 422: cdrom.db.v1.Database.AcquireJobSlots:input_type -> cdrom.db.v1.AcquireJobSlotsRequest
-	246, // 423: cdrom.db.v1.Database.ReleaseJobSlots:input_type -> cdrom.db.v1.ReleaseJobSlotsRequest
-	248, // 424: cdrom.db.v1.Database.GetQueueStatus:input_type -> cdrom.db.v1.GetQueueStatusRequest
-	249, // 425: cdrom.db.v1.Database.ReconcileConcurrency:input_type -> cdrom.db.v1.ReconcileConcurrencyRequest
-	256, // 426: cdrom.db.v1.Database.ListConcurrencyLimits:input_type -> cdrom.db.v1.ListConcurrencyLimitsRequest
-	258, // 427: cdrom.db.v1.Database.CreateConcurrencyLimit:input_type -> cdrom.db.v1.CreateConcurrencyLimitRequest
-	259, // 428: cdrom.db.v1.Database.UpdateConcurrencyLimit:input_type -> cdrom.db.v1.UpdateConcurrencyLimitRequest
-	260, // 429: cdrom.db.v1.Database.DeleteConcurrencyLimit:input_type -> cdrom.db.v1.DeleteConcurrencyLimitRequest
-	262, // 430: cdrom.db.v1.Database.ListSSHKnownHosts:input_type -> cdrom.db.v1.ListSSHKnownHostsRequest
-	264, // 431: cdrom.db.v1.Database.CreateSSHKnownHost:input_type -> cdrom.db.v1.CreateSSHKnownHostRequest
-	265, // 432: cdrom.db.v1.Database.DeleteSSHKnownHost:input_type -> cdrom.db.v1.DeleteSSHKnownHostRequest
-	268, // 433: cdrom.db.v1.Database.ListSourceCredentials:input_type -> cdrom.db.v1.ListSourceCredentialsRequest
-	270, // 434: cdrom.db.v1.Database.CreateSourceCredential:input_type -> cdrom.db.v1.CreateSourceCredentialRequest
-	271, // 435: cdrom.db.v1.Database.GetSourceCredential:input_type -> cdrom.db.v1.GetSourceCredentialRequest
-	272, // 436: cdrom.db.v1.Database.UpdateSourceCredential:input_type -> cdrom.db.v1.UpdateSourceCredentialRequest
-	273, // 437: cdrom.db.v1.Database.DeleteSourceCredential:input_type -> cdrom.db.v1.DeleteSourceCredentialRequest
-	276, // 438: cdrom.db.v1.Database.AttachPipelineSource:input_type -> cdrom.db.v1.AttachPipelineSourceRequest
-	277, // 439: cdrom.db.v1.Database.GetPipelineSource:input_type -> cdrom.db.v1.GetPipelineSourceRequest
-	278, // 440: cdrom.db.v1.Database.ListPipelineSources:input_type -> cdrom.db.v1.ListPipelineSourcesRequest
-	280, // 441: cdrom.db.v1.Database.CountSourcesByCredential:input_type -> cdrom.db.v1.CountSourcesByCredentialRequest
-	284, // 442: cdrom.db.v1.Database.SetPipelineSourceState:input_type -> cdrom.db.v1.SetPipelineSourceStateRequest
-	282, // 443: cdrom.db.v1.Database.GetPipelineSourceState:input_type -> cdrom.db.v1.GetPipelineSourceStateRequest
-	283, // 444: cdrom.db.v1.Database.DetachPipelineSource:input_type -> cdrom.db.v1.DetachPipelineSourceRequest
-	116, // 445: cdrom.db.v1.Database.CreateEnvironment:input_type -> cdrom.db.v1.CreateEnvironmentRequest
-	117, // 446: cdrom.db.v1.Database.GetEnvironment:input_type -> cdrom.db.v1.GetEnvironmentRequest
-	118, // 447: cdrom.db.v1.Database.ListEnvironments:input_type -> cdrom.db.v1.ListEnvironmentsRequest
-	120, // 448: cdrom.db.v1.Database.UpdateEnvironment:input_type -> cdrom.db.v1.UpdateEnvironmentRequest
-	121, // 449: cdrom.db.v1.Database.DeleteEnvironment:input_type -> cdrom.db.v1.DeleteEnvironmentRequest
-	122, // 450: cdrom.db.v1.Database.ListAgentsByEnvironment:input_type -> cdrom.db.v1.ListAgentsByEnvironmentRequest
-	123, // 451: cdrom.db.v1.Database.ProceedJob:input_type -> cdrom.db.v1.ProceedJobRequest
-	126, // 452: cdrom.db.v1.Database.CreateAgentGroup:input_type -> cdrom.db.v1.CreateAgentGroupRequest
-	127, // 453: cdrom.db.v1.Database.GetAgentGroup:input_type -> cdrom.db.v1.GetAgentGroupRequest
-	128, // 454: cdrom.db.v1.Database.ListAgentGroups:input_type -> cdrom.db.v1.ListAgentGroupsRequest
-	130, // 455: cdrom.db.v1.Database.UpdateAgentGroup:input_type -> cdrom.db.v1.UpdateAgentGroupRequest
-	131, // 456: cdrom.db.v1.Database.DeleteAgentGroup:input_type -> cdrom.db.v1.DeleteAgentGroupRequest
-	286, // 457: cdrom.db.v1.Database.AllocateStorageObject:input_type -> cdrom.db.v1.AllocateStorageObjectRequest
-	287, // 458: cdrom.db.v1.Database.ConfirmStorageObject:input_type -> cdrom.db.v1.ConfirmStorageObjectRequest
-	288, // 459: cdrom.db.v1.Database.GetStorageObject:input_type -> cdrom.db.v1.GetStorageObjectRequest
-	289, // 460: cdrom.db.v1.Database.ListStorageObjects:input_type -> cdrom.db.v1.ListStorageObjectsRequest
-	291, // 461: cdrom.db.v1.Database.TouchStorageObject:input_type -> cdrom.db.v1.TouchStorageObjectRequest
-	292, // 462: cdrom.db.v1.Database.SyncLogSize:input_type -> cdrom.db.v1.SyncLogSizeRequest
-	293, // 463: cdrom.db.v1.Database.DeleteStorageObject:input_type -> cdrom.db.v1.DeleteStorageObjectRequest
-	294, // 464: cdrom.db.v1.Database.ResolvePackageReference:input_type -> cdrom.db.v1.ResolvePackageReferenceRequest
-	16,  // 465: cdrom.db.v1.Database.CreatePipeline:output_type -> cdrom.db.v1.Pipeline
-	16,  // 466: cdrom.db.v1.Database.GetPipeline:output_type -> cdrom.db.v1.Pipeline
-	21,  // 467: cdrom.db.v1.Database.ListPipelines:output_type -> cdrom.db.v1.ListPipelinesResponse
-	16,  // 468: cdrom.db.v1.Database.UpdatePipeline:output_type -> cdrom.db.v1.Pipeline
-	337, // 469: cdrom.db.v1.Database.DeletePipeline:output_type -> google.protobuf.Empty
-	32,  // 470: cdrom.db.v1.Database.TriggerRun:output_type -> cdrom.db.v1.TriggerRunResponse
-	30,  // 471: cdrom.db.v1.Database.CreateRun:output_type -> cdrom.db.v1.CreateRunResponse
-	24,  // 472: cdrom.db.v1.Database.GetRun:output_type -> cdrom.db.v1.PipelineRun
-	35,  // 473: cdrom.db.v1.Database.ListRuns:output_type -> cdrom.db.v1.ListRunsResponse
-	24,  // 474: cdrom.db.v1.Database.PreviousSuccessfulRun:output_type -> cdrom.db.v1.PipelineRun
-	24,  // 475: cdrom.db.v1.Database.LatestRollbackRun:output_type -> cdrom.db.v1.PipelineRun
-	28,  // 476: cdrom.db.v1.Database.RestartRun:output_type -> cdrom.db.v1.RestartRunResponse
-	24,  // 477: cdrom.db.v1.Database.UpdateRun:output_type -> cdrom.db.v1.PipelineRun
-	39,  // 478: cdrom.db.v1.Database.ListPipelineVersions:output_type -> cdrom.db.v1.ListPipelineVersionsResponse
-	37,  // 479: cdrom.db.v1.Database.GetPipelineVersion:output_type -> cdrom.db.v1.PipelineVersion
-	48,  // 480: cdrom.db.v1.Database.CreateJob:output_type -> cdrom.db.v1.Job
-	48,  // 481: cdrom.db.v1.Database.GetJob:output_type -> cdrom.db.v1.Job
-	53,  // 482: cdrom.db.v1.Database.ListJobs:output_type -> cdrom.db.v1.ListJobsResponse
-	53,  // 483: cdrom.db.v1.Database.ListRetriableJobs:output_type -> cdrom.db.v1.ListJobsResponse
-	48,  // 484: cdrom.db.v1.Database.UpdateJob:output_type -> cdrom.db.v1.Job
-	337, // 485: cdrom.db.v1.Database.DeleteJob:output_type -> google.protobuf.Empty
-	106, // 486: cdrom.db.v1.Database.ClaimJobRetry:output_type -> cdrom.db.v1.ClaimJobRetryResponse
-	48,  // 487: cdrom.db.v1.Database.RerunJob:output_type -> cdrom.db.v1.Job
-	57,  // 488: cdrom.db.v1.Database.ReapJob:output_type -> cdrom.db.v1.ReapJobResponse
-	59,  // 489: cdrom.db.v1.Database.CancelJob:output_type -> cdrom.db.v1.CancelJobResponse
-	61,  // 490: cdrom.db.v1.Database.SkipJob:output_type -> cdrom.db.v1.SkipJobResponse
-	63,  // 491: cdrom.db.v1.Database.ClaimJob:output_type -> cdrom.db.v1.ClaimJobResponse
-	53,  // 492: cdrom.db.v1.Database.ListPendingByGroup:output_type -> cdrom.db.v1.ListJobsResponse
-	68,  // 493: cdrom.db.v1.Database.StartJobExecution:output_type -> cdrom.db.v1.StartJobExecutionResponse
-	70,  // 494: cdrom.db.v1.Database.ListJobExecutions:output_type -> cdrom.db.v1.ListJobExecutionsResponse
-	65,  // 495: cdrom.db.v1.Database.UpdateJobExecution:output_type -> cdrom.db.v1.JobExecution
-	337, // 496: cdrom.db.v1.Database.AbandonAgentExecutions:output_type -> google.protobuf.Empty
-	74,  // 497: cdrom.db.v1.Database.DiscoverAgentExecutions:output_type -> cdrom.db.v1.DiscoverAgentExecutionsResponse
-	76,  // 498: cdrom.db.v1.Database.FailOrphanExecution:output_type -> cdrom.db.v1.FailOrphanExecutionResponse
-	78,  // 499: cdrom.db.v1.Database.ParkExecution:output_type -> cdrom.db.v1.ParkExecutionResponse
-	80,  // 500: cdrom.db.v1.Database.ResumeExecution:output_type -> cdrom.db.v1.ResumeExecutionResponse
-	337, // 501: cdrom.db.v1.Database.ReportStepCompletion:output_type -> google.protobuf.Empty
-	84,  // 502: cdrom.db.v1.Database.CheckStepBarrier:output_type -> cdrom.db.v1.CheckStepBarrierResponse
-	86,  // 503: cdrom.db.v1.Database.ResolveApproval:output_type -> cdrom.db.v1.ResolveApprovalResponse
-	88,  // 504: cdrom.db.v1.Database.SynthesizeLeadingEdgeGate:output_type -> cdrom.db.v1.SynthesizeLeadingEdgeGateResponse
-	96,  // 505: cdrom.db.v1.Database.PublishAssignment:output_type -> cdrom.db.v1.PublishEventResponse
-	96,  // 506: cdrom.db.v1.Database.PublishCancel:output_type -> cdrom.db.v1.PublishEventResponse
-	96,  // 507: cdrom.db.v1.Database.PublishJobStatus:output_type -> cdrom.db.v1.PublishEventResponse
-	96,  // 508: cdrom.db.v1.Database.PublishRunStatus:output_type -> cdrom.db.v1.PublishEventResponse
-	96,  // 509: cdrom.db.v1.Database.PublishAgentEvent:output_type -> cdrom.db.v1.PublishEventResponse
-	96,  // 510: cdrom.db.v1.Database.PublishLogUpdated:output_type -> cdrom.db.v1.PublishEventResponse
-	98,  // 511: cdrom.db.v1.Database.TailEvents:output_type -> cdrom.db.v1.TailEventsResponse
-	100, // 512: cdrom.db.v1.Database.AcquireLease:output_type -> cdrom.db.v1.AcquireLeaseResponse
-	337, // 513: cdrom.db.v1.Database.ReleaseLease:output_type -> google.protobuf.Empty
-	103, // 514: cdrom.db.v1.Database.GetLease:output_type -> cdrom.db.v1.Lease
-	108, // 515: cdrom.db.v1.Database.RegisterAgent:output_type -> cdrom.db.v1.Agent
-	108, // 516: cdrom.db.v1.Database.GetAgent:output_type -> cdrom.db.v1.Agent
-	112, // 517: cdrom.db.v1.Database.ListAgents:output_type -> cdrom.db.v1.ListAgentsResponse
-	108, // 518: cdrom.db.v1.Database.HeartbeatAgent:output_type -> cdrom.db.v1.Agent
-	337, // 519: cdrom.db.v1.Database.DeleteAgent:output_type -> google.protobuf.Empty
-	134, // 520: cdrom.db.v1.Database.ListIDPSigningKeys:output_type -> cdrom.db.v1.ListIDPSigningKeysResponse
-	337, // 521: cdrom.db.v1.Database.SetIDPSigningKeys:output_type -> google.protobuf.Empty
-	337, // 522: cdrom.db.v1.Database.StoreIDPAuthCode:output_type -> google.protobuf.Empty
-	136, // 523: cdrom.db.v1.Database.ConsumeIDPAuthCode:output_type -> cdrom.db.v1.IDPAuthCode
-	337, // 524: cdrom.db.v1.Database.PruneIDPAuthCodes:output_type -> google.protobuf.Empty
-	140, // 525: cdrom.db.v1.Database.CreateUser:output_type -> cdrom.db.v1.IDPUser
-	140, // 526: cdrom.db.v1.Database.GetIDPUser:output_type -> cdrom.db.v1.IDPUser
-	144, // 527: cdrom.db.v1.Database.ListIDPUsers:output_type -> cdrom.db.v1.ListIDPUsersResponse
-	144, // 528: cdrom.db.v1.Database.CountIDPUsers:output_type -> cdrom.db.v1.ListIDPUsersResponse
-	140, // 529: cdrom.db.v1.Database.UpdateIDPUser:output_type -> cdrom.db.v1.IDPUser
-	140, // 530: cdrom.db.v1.Database.ReplaceIDPUserProfile:output_type -> cdrom.db.v1.IDPUser
-	140, // 531: cdrom.db.v1.Database.DeleteIDPUser:output_type -> cdrom.db.v1.IDPUser
-	140, // 532: cdrom.db.v1.Database.ActivateIDPUser:output_type -> cdrom.db.v1.IDPUser
-	140, // 533: cdrom.db.v1.Database.DeactivateIDPUser:output_type -> cdrom.db.v1.IDPUser
-	140, // 534: cdrom.db.v1.Database.ReactivateIDPUser:output_type -> cdrom.db.v1.IDPUser
-	140, // 535: cdrom.db.v1.Database.ExpireTemporaryPassword:output_type -> cdrom.db.v1.IDPUser
-	150, // 536: cdrom.db.v1.Database.CreateAPIKey:output_type -> cdrom.db.v1.IDPAPIKey
-	150, // 537: cdrom.db.v1.Database.GetAPIKey:output_type -> cdrom.db.v1.IDPAPIKey
-	154, // 538: cdrom.db.v1.Database.ListAPIKeys:output_type -> cdrom.db.v1.ListIDPAPIKeysResponse
-	150, // 539: cdrom.db.v1.Database.UpdateAPIKey:output_type -> cdrom.db.v1.IDPAPIKey
-	150, // 540: cdrom.db.v1.Database.RotateAPIKey:output_type -> cdrom.db.v1.IDPAPIKey
-	337, // 541: cdrom.db.v1.Database.DeleteAPIKey:output_type -> google.protobuf.Empty
-	158, // 542: cdrom.db.v1.Database.CreateAgentCredential:output_type -> cdrom.db.v1.AgentCredential
-	158, // 543: cdrom.db.v1.Database.GetAgentCredential:output_type -> cdrom.db.v1.AgentCredential
-	162, // 544: cdrom.db.v1.Database.ListAgentCredentials:output_type -> cdrom.db.v1.ListAgentCredentialsResponse
-	158, // 545: cdrom.db.v1.Database.ExtendAgentCredentialExpiration:output_type -> cdrom.db.v1.AgentCredential
-	158, // 546: cdrom.db.v1.Database.RetireAgentCredential:output_type -> cdrom.db.v1.AgentCredential
-	158, // 547: cdrom.db.v1.Database.RevokeAgentCredential:output_type -> cdrom.db.v1.AgentCredential
-	337, // 548: cdrom.db.v1.Database.MarkAgentCredentialSeen:output_type -> google.protobuf.Empty
-	140, // 549: cdrom.db.v1.Database.AdjustAPIKeyLockout:output_type -> cdrom.db.v1.IDPUser
-	337, // 550: cdrom.db.v1.Database.ResetAPIKeyLockout:output_type -> google.protobuf.Empty
-	207, // 551: cdrom.db.v1.Database.CreateGroup:output_type -> cdrom.db.v1.IDPGroup
-	207, // 552: cdrom.db.v1.Database.GetGroup:output_type -> cdrom.db.v1.IDPGroup
-	211, // 553: cdrom.db.v1.Database.ListGroups:output_type -> cdrom.db.v1.ListGroupsResponse
-	207, // 554: cdrom.db.v1.Database.ReplaceGroup:output_type -> cdrom.db.v1.IDPGroup
-	207, // 555: cdrom.db.v1.Database.PatchGroupMembers:output_type -> cdrom.db.v1.IDPGroup
-	337, // 556: cdrom.db.v1.Database.DeleteGroup:output_type -> google.protobuf.Empty
-	170, // 557: cdrom.db.v1.Database.CreateServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
-	170, // 558: cdrom.db.v1.Database.GetServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
-	174, // 559: cdrom.db.v1.Database.ListServiceAccounts:output_type -> cdrom.db.v1.ListServiceAccountsResponse
-	170, // 560: cdrom.db.v1.Database.UpdateServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
-	170, // 561: cdrom.db.v1.Database.RotateServiceAccountKey:output_type -> cdrom.db.v1.ServiceAccount
-	170, // 562: cdrom.db.v1.Database.DisableServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
-	170, // 563: cdrom.db.v1.Database.EnableServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
-	170, // 564: cdrom.db.v1.Database.DeleteServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
-	170, // 565: cdrom.db.v1.Database.RecordServiceAccountKeyAttempt:output_type -> cdrom.db.v1.ServiceAccount
-	337, // 566: cdrom.db.v1.Database.ResetServiceAccountLockout:output_type -> google.protobuf.Empty
-	181, // 567: cdrom.db.v1.Database.CreateScimKey:output_type -> cdrom.db.v1.ScimKey
-	181, // 568: cdrom.db.v1.Database.GetScimKey:output_type -> cdrom.db.v1.ScimKey
-	185, // 569: cdrom.db.v1.Database.ListScimKeys:output_type -> cdrom.db.v1.ListScimKeysResponse
-	181, // 570: cdrom.db.v1.Database.UpdateScimKey:output_type -> cdrom.db.v1.ScimKey
-	181, // 571: cdrom.db.v1.Database.RevokeScimKey:output_type -> cdrom.db.v1.ScimKey
-	181, // 572: cdrom.db.v1.Database.ReinstateScimKey:output_type -> cdrom.db.v1.ScimKey
-	190, // 573: cdrom.db.v1.Database.BundleScimKeys:output_type -> cdrom.db.v1.BundleScimKeysResponse
-	337, // 574: cdrom.db.v1.Database.MarkScimKeyUsed:output_type -> google.protobuf.Empty
-	193, // 575: cdrom.db.v1.Database.PruneScimKeys:output_type -> cdrom.db.v1.PruneScimKeysResponse
-	195, // 576: cdrom.db.v1.Database.NextSecretNonce:output_type -> cdrom.db.v1.NextSecretNonceResponse
-	197, // 577: cdrom.db.v1.Database.ClaimStepOnce:output_type -> cdrom.db.v1.ClaimStepOnceResponse
-	198, // 578: cdrom.db.v1.Database.CreateRole:output_type -> cdrom.db.v1.Role
-	198, // 579: cdrom.db.v1.Database.GetRole:output_type -> cdrom.db.v1.Role
-	202, // 580: cdrom.db.v1.Database.ListRoles:output_type -> cdrom.db.v1.ListRolesResponse
-	198, // 581: cdrom.db.v1.Database.UpdateRole:output_type -> cdrom.db.v1.Role
-	337, // 582: cdrom.db.v1.Database.DeleteRole:output_type -> google.protobuf.Empty
-	205, // 583: cdrom.db.v1.Database.AddRoleBinding:output_type -> cdrom.db.v1.RoleBinding
-	216, // 584: cdrom.db.v1.Database.ListRoleBindings:output_type -> cdrom.db.v1.ListRoleBindingsResponse
-	337, // 585: cdrom.db.v1.Database.DeleteRoleBinding:output_type -> google.protobuf.Empty
-	96,  // 586: cdrom.db.v1.Database.PublishRoleChange:output_type -> cdrom.db.v1.PublishEventResponse
-	219, // 587: cdrom.db.v1.Database.CreateApprovalGroup:output_type -> cdrom.db.v1.ApprovalGroup
-	219, // 588: cdrom.db.v1.Database.GetApprovalGroup:output_type -> cdrom.db.v1.ApprovalGroup
-	223, // 589: cdrom.db.v1.Database.ListApprovalGroups:output_type -> cdrom.db.v1.ListApprovalGroupsResponse
-	219, // 590: cdrom.db.v1.Database.UpdateApprovalGroup:output_type -> cdrom.db.v1.ApprovalGroup
-	337, // 591: cdrom.db.v1.Database.DeleteApprovalGroup:output_type -> google.protobuf.Empty
-	219, // 592: cdrom.db.v1.Database.AddApprovalGroupMember:output_type -> cdrom.db.v1.ApprovalGroup
-	219, // 593: cdrom.db.v1.Database.RemoveApprovalGroupMember:output_type -> cdrom.db.v1.ApprovalGroup
-	229, // 594: cdrom.db.v1.Database.EffectiveApprovalGroupMembers:output_type -> cdrom.db.v1.EffectiveApprovalGroupMembersResponse
-	337, // 595: cdrom.db.v1.Database.RecordObservedClaim:output_type -> google.protobuf.Empty
-	232, // 596: cdrom.db.v1.Database.ObservedClaimsFor:output_type -> cdrom.db.v1.ObservedClaimsForResponse
-	235, // 597: cdrom.db.v1.Database.CastApprovalVote:output_type -> cdrom.db.v1.CastApprovalVoteResponse
-	237, // 598: cdrom.db.v1.Database.ListApprovalVotes:output_type -> cdrom.db.v1.ListApprovalVotesResponse
-	238, // 599: cdrom.db.v1.Database.AppendAuditEvent:output_type -> cdrom.db.v1.AuditEvent
-	241, // 600: cdrom.db.v1.Database.ListAuditEvents:output_type -> cdrom.db.v1.ListAuditEventsResponse
-	243, // 601: cdrom.db.v1.Database.PruneAuditEvents:output_type -> cdrom.db.v1.PruneAuditEventsResponse
-	245, // 602: cdrom.db.v1.Database.AcquireJobSlots:output_type -> cdrom.db.v1.AcquireJobSlotsResponse
-	247, // 603: cdrom.db.v1.Database.ReleaseJobSlots:output_type -> cdrom.db.v1.ReleaseJobSlotsResponse
-	254, // 604: cdrom.db.v1.Database.GetQueueStatus:output_type -> cdrom.db.v1.QueueStatus
-	250, // 605: cdrom.db.v1.Database.ReconcileConcurrency:output_type -> cdrom.db.v1.ReconcileConcurrencyResponse
-	257, // 606: cdrom.db.v1.Database.ListConcurrencyLimits:output_type -> cdrom.db.v1.ListConcurrencyLimitsResponse
-	255, // 607: cdrom.db.v1.Database.CreateConcurrencyLimit:output_type -> cdrom.db.v1.ConcurrencyLimit
-	255, // 608: cdrom.db.v1.Database.UpdateConcurrencyLimit:output_type -> cdrom.db.v1.ConcurrencyLimit
-	337, // 609: cdrom.db.v1.Database.DeleteConcurrencyLimit:output_type -> google.protobuf.Empty
-	263, // 610: cdrom.db.v1.Database.ListSSHKnownHosts:output_type -> cdrom.db.v1.ListSSHKnownHostsResponse
-	261, // 611: cdrom.db.v1.Database.CreateSSHKnownHost:output_type -> cdrom.db.v1.SSHKnownHost
-	337, // 612: cdrom.db.v1.Database.DeleteSSHKnownHost:output_type -> google.protobuf.Empty
-	269, // 613: cdrom.db.v1.Database.ListSourceCredentials:output_type -> cdrom.db.v1.ListSourceCredentialsResponse
-	267, // 614: cdrom.db.v1.Database.CreateSourceCredential:output_type -> cdrom.db.v1.SourceCredential
-	267, // 615: cdrom.db.v1.Database.GetSourceCredential:output_type -> cdrom.db.v1.SourceCredential
-	267, // 616: cdrom.db.v1.Database.UpdateSourceCredential:output_type -> cdrom.db.v1.SourceCredential
-	337, // 617: cdrom.db.v1.Database.DeleteSourceCredential:output_type -> google.protobuf.Empty
-	274, // 618: cdrom.db.v1.Database.AttachPipelineSource:output_type -> cdrom.db.v1.PipelineSource
-	274, // 619: cdrom.db.v1.Database.GetPipelineSource:output_type -> cdrom.db.v1.PipelineSource
-	279, // 620: cdrom.db.v1.Database.ListPipelineSources:output_type -> cdrom.db.v1.ListPipelineSourcesResponse
-	281, // 621: cdrom.db.v1.Database.CountSourcesByCredential:output_type -> cdrom.db.v1.CountSourcesByCredentialResponse
-	275, // 622: cdrom.db.v1.Database.SetPipelineSourceState:output_type -> cdrom.db.v1.PipelineSourceState
-	275, // 623: cdrom.db.v1.Database.GetPipelineSourceState:output_type -> cdrom.db.v1.PipelineSourceState
-	337, // 624: cdrom.db.v1.Database.DetachPipelineSource:output_type -> google.protobuf.Empty
-	115, // 625: cdrom.db.v1.Database.CreateEnvironment:output_type -> cdrom.db.v1.Environment
-	115, // 626: cdrom.db.v1.Database.GetEnvironment:output_type -> cdrom.db.v1.Environment
-	119, // 627: cdrom.db.v1.Database.ListEnvironments:output_type -> cdrom.db.v1.ListEnvironmentsResponse
-	115, // 628: cdrom.db.v1.Database.UpdateEnvironment:output_type -> cdrom.db.v1.Environment
-	337, // 629: cdrom.db.v1.Database.DeleteEnvironment:output_type -> google.protobuf.Empty
-	112, // 630: cdrom.db.v1.Database.ListAgentsByEnvironment:output_type -> cdrom.db.v1.ListAgentsResponse
-	124, // 631: cdrom.db.v1.Database.ProceedJob:output_type -> cdrom.db.v1.ProceedJobResponse
-	125, // 632: cdrom.db.v1.Database.CreateAgentGroup:output_type -> cdrom.db.v1.AgentGroup
-	125, // 633: cdrom.db.v1.Database.GetAgentGroup:output_type -> cdrom.db.v1.AgentGroup
-	129, // 634: cdrom.db.v1.Database.ListAgentGroups:output_type -> cdrom.db.v1.ListAgentGroupsResponse
-	125, // 635: cdrom.db.v1.Database.UpdateAgentGroup:output_type -> cdrom.db.v1.AgentGroup
-	337, // 636: cdrom.db.v1.Database.DeleteAgentGroup:output_type -> google.protobuf.Empty
-	285, // 637: cdrom.db.v1.Database.AllocateStorageObject:output_type -> cdrom.db.v1.StorageObject
-	285, // 638: cdrom.db.v1.Database.ConfirmStorageObject:output_type -> cdrom.db.v1.StorageObject
-	285, // 639: cdrom.db.v1.Database.GetStorageObject:output_type -> cdrom.db.v1.StorageObject
-	290, // 640: cdrom.db.v1.Database.ListStorageObjects:output_type -> cdrom.db.v1.ListStorageObjectsResponse
-	285, // 641: cdrom.db.v1.Database.TouchStorageObject:output_type -> cdrom.db.v1.StorageObject
-	285, // 642: cdrom.db.v1.Database.SyncLogSize:output_type -> cdrom.db.v1.StorageObject
-	337, // 643: cdrom.db.v1.Database.DeleteStorageObject:output_type -> google.protobuf.Empty
-	285, // 644: cdrom.db.v1.Database.ResolvePackageReference:output_type -> cdrom.db.v1.StorageObject
-	465, // [465:645] is the sub-list for method output_type
-	285, // [285:465] is the sub-list for method input_type
-	285, // [285:285] is the sub-list for extension type_name
-	285, // [285:285] is the sub-list for extension extendee
-	0,   // [0:285] is the sub-list for field type_name
+	335, // 66: cdrom.db.v1.UpdateRunRequest.started_at:type_name -> google.protobuf.Timestamp
+	335, // 67: cdrom.db.v1.UpdateRunRequest.finished_at:type_name -> google.protobuf.Timestamp
+	309, // 68: cdrom.db.v1.UpdateRunRequest.retarget_by_key:type_name -> cdrom.db.v1.UpdateRunRequest.RetargetByKeyEntry
+	6,   // 69: cdrom.db.v1.PipelineVersion.failure_mode:type_name -> cdrom.db.v1.FailureMode
+	49,  // 70: cdrom.db.v1.PipelineVersion.jobs:type_name -> cdrom.db.v1.JobDefinition
+	17,  // 71: cdrom.db.v1.PipelineVersion.triggers:type_name -> cdrom.db.v1.Trigger
+	8,   // 72: cdrom.db.v1.PipelineVersion.params:type_name -> cdrom.db.v1.Parameter
+	335, // 73: cdrom.db.v1.PipelineVersion.created_at:type_name -> google.protobuf.Timestamp
+	9,   // 74: cdrom.db.v1.PipelineVersion.secrets:type_name -> cdrom.db.v1.Secret
+	310, // 75: cdrom.db.v1.PipelineVersion.labels:type_name -> cdrom.db.v1.PipelineVersion.LabelsEntry
+	12,  // 76: cdrom.db.v1.PipelineVersion.variable_sets:type_name -> cdrom.db.v1.VariableSet
+	13,  // 77: cdrom.db.v1.PipelineVersion.secret_sources:type_name -> cdrom.db.v1.SecretSource
+	15,  // 78: cdrom.db.v1.PipelineVersion.artifacts:type_name -> cdrom.db.v1.PackageArtifact
+	37,  // 79: cdrom.db.v1.ListPipelineVersionsResponse.versions:type_name -> cdrom.db.v1.PipelineVersion
+	7,   // 80: cdrom.db.v1.StepResult.status:type_name -> cdrom.db.v1.StepStatus
+	311, // 81: cdrom.db.v1.StepResult.outputs:type_name -> cdrom.db.v1.StepResult.OutputsEntry
+	3,   // 82: cdrom.db.v1.UpstreamJob.status:type_name -> cdrom.db.v1.JobStatus
+	312, // 83: cdrom.db.v1.UpstreamJob.outputs:type_name -> cdrom.db.v1.UpstreamJob.OutputsEntry
+	3,   // 84: cdrom.db.v1.DependencyObservation.status:type_name -> cdrom.db.v1.JobStatus
+	313, // 85: cdrom.db.v1.DependencyObservation.outputs:type_name -> cdrom.db.v1.DependencyObservation.OutputsEntry
+	314, // 86: cdrom.db.v1.JobStep.env:type_name -> cdrom.db.v1.JobStep.EnvEntry
+	337, // 87: cdrom.db.v1.JobStep.timeout:type_name -> google.protobuf.Duration
+	315, // 88: cdrom.db.v1.JobStep.params:type_name -> cdrom.db.v1.JobStep.ParamsEntry
+	337, // 89: cdrom.db.v1.RetryPolicy.backoff:type_name -> google.protobuf.Duration
+	45,  // 90: cdrom.db.v1.JobSpec.steps:type_name -> cdrom.db.v1.JobStep
+	337, // 91: cdrom.db.v1.JobSpec.timeout:type_name -> google.protobuf.Duration
+	46,  // 92: cdrom.db.v1.JobSpec.retry:type_name -> cdrom.db.v1.RetryPolicy
+	6,   // 93: cdrom.db.v1.JobSpec.failure_mode:type_name -> cdrom.db.v1.FailureMode
+	3,   // 94: cdrom.db.v1.Job.status:type_name -> cdrom.db.v1.JobStatus
+	335, // 95: cdrom.db.v1.Job.started_at:type_name -> google.protobuf.Timestamp
+	335, // 96: cdrom.db.v1.Job.finished_at:type_name -> google.protobuf.Timestamp
+	335, // 97: cdrom.db.v1.Job.created_at:type_name -> google.protobuf.Timestamp
+	335, // 98: cdrom.db.v1.Job.updated_at:type_name -> google.protobuf.Timestamp
+	47,  // 99: cdrom.db.v1.Job.spec:type_name -> cdrom.db.v1.JobSpec
+	41,  // 100: cdrom.db.v1.Job.step_results:type_name -> cdrom.db.v1.StepResult
+	316, // 101: cdrom.db.v1.Job.outputs:type_name -> cdrom.db.v1.Job.OutputsEntry
+	42,  // 102: cdrom.db.v1.Job.upstream_jobs:type_name -> cdrom.db.v1.UpstreamJob
+	6,   // 103: cdrom.db.v1.Job.failure_mode:type_name -> cdrom.db.v1.FailureMode
+	336, // 104: cdrom.db.v1.Job.upstream_claims:type_name -> google.protobuf.Struct
+	317, // 105: cdrom.db.v1.Job.run_params:type_name -> cdrom.db.v1.Job.RunParamsEntry
+	9,   // 106: cdrom.db.v1.Job.secrets:type_name -> cdrom.db.v1.Secret
+	335, // 107: cdrom.db.v1.Job.approval_requested_at:type_name -> google.protobuf.Timestamp
+	335, // 108: cdrom.db.v1.Job.approval_decided_at:type_name -> google.protobuf.Timestamp
+	335, // 109: cdrom.db.v1.Job.concurrency_admitted_at:type_name -> google.protobuf.Timestamp
+	4,   // 110: cdrom.db.v1.Job.automation:type_name -> cdrom.db.v1.Automation
+	5,   // 111: cdrom.db.v1.Job.approval:type_name -> cdrom.db.v1.ApprovalPolicy
+	318, // 112: cdrom.db.v1.Job.labels:type_name -> cdrom.db.v1.Job.LabelsEntry
+	11,  // 113: cdrom.db.v1.Job.variables:type_name -> cdrom.db.v1.Variable
+	10,  // 114: cdrom.db.v1.Job.vault_imports:type_name -> cdrom.db.v1.VaultImport
+	319, // 115: cdrom.db.v1.Job.artifacts:type_name -> cdrom.db.v1.Job.ArtifactsEntry
+	43,  // 116: cdrom.db.v1.Job.dependency_observations:type_name -> cdrom.db.v1.DependencyObservation
+	47,  // 117: cdrom.db.v1.JobDefinition.spec:type_name -> cdrom.db.v1.JobSpec
+	4,   // 118: cdrom.db.v1.JobDefinition.automation:type_name -> cdrom.db.v1.Automation
+	5,   // 119: cdrom.db.v1.JobDefinition.approval:type_name -> cdrom.db.v1.ApprovalPolicy
+	320, // 120: cdrom.db.v1.JobDefinition.labels:type_name -> cdrom.db.v1.JobDefinition.LabelsEntry
+	11,  // 121: cdrom.db.v1.JobDefinition.variables:type_name -> cdrom.db.v1.Variable
+	10,  // 122: cdrom.db.v1.JobDefinition.vault_imports:type_name -> cdrom.db.v1.VaultImport
+	47,  // 123: cdrom.db.v1.CreateJobRequest.spec:type_name -> cdrom.db.v1.JobSpec
+	3,   // 124: cdrom.db.v1.ListJobsRequest.status:type_name -> cdrom.db.v1.JobStatus
+	48,  // 125: cdrom.db.v1.ListJobsResponse.jobs:type_name -> cdrom.db.v1.Job
+	3,   // 126: cdrom.db.v1.UpdateJobRequest.status:type_name -> cdrom.db.v1.JobStatus
+	335, // 127: cdrom.db.v1.UpdateJobRequest.started_at:type_name -> google.protobuf.Timestamp
+	335, // 128: cdrom.db.v1.UpdateJobRequest.finished_at:type_name -> google.protobuf.Timestamp
+	41,  // 129: cdrom.db.v1.UpdateJobRequest.step_results:type_name -> cdrom.db.v1.StepResult
+	321, // 130: cdrom.db.v1.UpdateJobRequest.outputs:type_name -> cdrom.db.v1.UpdateJobRequest.OutputsEntry
+	43,  // 131: cdrom.db.v1.UpdateJobRequest.dependency_observations:type_name -> cdrom.db.v1.DependencyObservation
+	335, // 132: cdrom.db.v1.ReapJobRequest.finished_at:type_name -> google.protobuf.Timestamp
+	335, // 133: cdrom.db.v1.CancelJobRequest.finished_at:type_name -> google.protobuf.Timestamp
+	335, // 134: cdrom.db.v1.SkipJobRequest.finished_at:type_name -> google.protobuf.Timestamp
+	335, // 135: cdrom.db.v1.ClaimJobRequest.started_at:type_name -> google.protobuf.Timestamp
+	3,   // 136: cdrom.db.v1.JobExecution.status:type_name -> cdrom.db.v1.JobStatus
+	335, // 137: cdrom.db.v1.JobExecution.started_at:type_name -> google.protobuf.Timestamp
+	335, // 138: cdrom.db.v1.JobExecution.finished_at:type_name -> google.protobuf.Timestamp
+	335, // 139: cdrom.db.v1.JobExecution.created_at:type_name -> google.protobuf.Timestamp
+	335, // 140: cdrom.db.v1.JobExecution.updated_at:type_name -> google.protobuf.Timestamp
+	41,  // 141: cdrom.db.v1.JobExecution.step_results:type_name -> cdrom.db.v1.StepResult
+	322, // 142: cdrom.db.v1.JobExecution.outputs:type_name -> cdrom.db.v1.JobExecution.OutputsEntry
+	323, // 143: cdrom.db.v1.JobExecution.labels:type_name -> cdrom.db.v1.JobExecution.LabelsEntry
+	335, // 144: cdrom.db.v1.JobExecution.parked_at:type_name -> google.protobuf.Timestamp
+	66,  // 145: cdrom.db.v1.JobExecution.park_checkpoint:type_name -> cdrom.db.v1.ParkCheckpoint
+	41,  // 146: cdrom.db.v1.ParkCheckpoint.step_results:type_name -> cdrom.db.v1.StepResult
+	337, // 147: cdrom.db.v1.ParkCheckpoint.elapsed_before_park:type_name -> google.protobuf.Duration
+	335, // 148: cdrom.db.v1.StartJobExecutionRequest.started_at:type_name -> google.protobuf.Timestamp
+	65,  // 149: cdrom.db.v1.StartJobExecutionResponse.execution:type_name -> cdrom.db.v1.JobExecution
+	65,  // 150: cdrom.db.v1.ListJobExecutionsResponse.executions:type_name -> cdrom.db.v1.JobExecution
+	3,   // 151: cdrom.db.v1.UpdateJobExecutionRequest.status:type_name -> cdrom.db.v1.JobStatus
+	335, // 152: cdrom.db.v1.UpdateJobExecutionRequest.finished_at:type_name -> google.protobuf.Timestamp
+	41,  // 153: cdrom.db.v1.UpdateJobExecutionRequest.step_results:type_name -> cdrom.db.v1.StepResult
+	324, // 154: cdrom.db.v1.UpdateJobExecutionRequest.outputs:type_name -> cdrom.db.v1.UpdateJobExecutionRequest.OutputsEntry
+	65,  // 155: cdrom.db.v1.DiscoverAgentExecutionsResponse.executions:type_name -> cdrom.db.v1.JobExecution
+	41,  // 156: cdrom.db.v1.ParkExecutionRequest.step_results:type_name -> cdrom.db.v1.StepResult
+	337, // 157: cdrom.db.v1.ParkExecutionRequest.elapsed_before_park:type_name -> google.protobuf.Duration
+	335, // 158: cdrom.db.v1.StepCompletion.created_at:type_name -> google.protobuf.Timestamp
+	335, // 159: cdrom.db.v1.StepCompletion.updated_at:type_name -> google.protobuf.Timestamp
+	335, // 160: cdrom.db.v1.ResolveApprovalRequest.decided_at:type_name -> google.protobuf.Timestamp
+	335, // 161: cdrom.db.v1.Event.created_at:type_name -> google.protobuf.Timestamp
+	3,   // 162: cdrom.db.v1.PublishJobStatusRequest.status:type_name -> cdrom.db.v1.JobStatus
+	2,   // 163: cdrom.db.v1.PublishRunStatusRequest.status:type_name -> cdrom.db.v1.RunStatus
+	89,  // 164: cdrom.db.v1.TailEventsResponse.events:type_name -> cdrom.db.v1.Event
+	337, // 165: cdrom.db.v1.AcquireLeaseRequest.ttl:type_name -> google.protobuf.Duration
+	337, // 166: cdrom.db.v1.AcquireLeaseRequest.heartbeat_ttl:type_name -> google.protobuf.Duration
+	335, // 167: cdrom.db.v1.Lease.expires_at:type_name -> google.protobuf.Timestamp
+	335, // 168: cdrom.db.v1.Lease.last_heartbeat:type_name -> google.protobuf.Timestamp
+	335, // 169: cdrom.db.v1.Agent.last_seen_at:type_name -> google.protobuf.Timestamp
+	325, // 170: cdrom.db.v1.Agent.labels:type_name -> cdrom.db.v1.Agent.LabelsEntry
+	326, // 171: cdrom.db.v1.RegisterAgentRequest.labels:type_name -> cdrom.db.v1.RegisterAgentRequest.LabelsEntry
+	108, // 172: cdrom.db.v1.ListAgentsResponse.agents:type_name -> cdrom.db.v1.Agent
+	4,   // 173: cdrom.db.v1.Environment.automation:type_name -> cdrom.db.v1.Automation
+	335, // 174: cdrom.db.v1.Environment.created_at:type_name -> google.protobuf.Timestamp
+	335, // 175: cdrom.db.v1.Environment.updated_at:type_name -> google.protobuf.Timestamp
+	327, // 176: cdrom.db.v1.Environment.labels:type_name -> cdrom.db.v1.Environment.LabelsEntry
+	4,   // 177: cdrom.db.v1.CreateEnvironmentRequest.automation:type_name -> cdrom.db.v1.Automation
+	328, // 178: cdrom.db.v1.CreateEnvironmentRequest.labels:type_name -> cdrom.db.v1.CreateEnvironmentRequest.LabelsEntry
+	115, // 179: cdrom.db.v1.ListEnvironmentsResponse.environments:type_name -> cdrom.db.v1.Environment
+	4,   // 180: cdrom.db.v1.UpdateEnvironmentRequest.automation:type_name -> cdrom.db.v1.Automation
+	329, // 181: cdrom.db.v1.UpdateEnvironmentRequest.labels:type_name -> cdrom.db.v1.UpdateEnvironmentRequest.LabelsEntry
+	330, // 182: cdrom.db.v1.AgentGroup.labels:type_name -> cdrom.db.v1.AgentGroup.LabelsEntry
+	335, // 183: cdrom.db.v1.AgentGroup.created_at:type_name -> google.protobuf.Timestamp
+	335, // 184: cdrom.db.v1.AgentGroup.updated_at:type_name -> google.protobuf.Timestamp
+	331, // 185: cdrom.db.v1.CreateAgentGroupRequest.labels:type_name -> cdrom.db.v1.CreateAgentGroupRequest.LabelsEntry
+	125, // 186: cdrom.db.v1.ListAgentGroupsResponse.groups:type_name -> cdrom.db.v1.AgentGroup
+	332, // 187: cdrom.db.v1.UpdateAgentGroupRequest.labels:type_name -> cdrom.db.v1.UpdateAgentGroupRequest.LabelsEntry
+	335, // 188: cdrom.db.v1.IDPSigningKey.not_before:type_name -> google.protobuf.Timestamp
+	335, // 189: cdrom.db.v1.IDPSigningKey.expires_at:type_name -> google.protobuf.Timestamp
+	132, // 190: cdrom.db.v1.ListIDPSigningKeysResponse.keys:type_name -> cdrom.db.v1.IDPSigningKey
+	132, // 191: cdrom.db.v1.SetIDPSigningKeysRequest.keys:type_name -> cdrom.db.v1.IDPSigningKey
+	335, // 192: cdrom.db.v1.IDPAuthCode.created_at:type_name -> google.protobuf.Timestamp
+	136, // 193: cdrom.db.v1.StoreIDPAuthCodeRequest.code:type_name -> cdrom.db.v1.IDPAuthCode
+	335, // 194: cdrom.db.v1.PruneIDPAuthCodesRequest.created_before:type_name -> google.protobuf.Timestamp
+	335, // 195: cdrom.db.v1.IDPUser.created_at:type_name -> google.protobuf.Timestamp
+	335, // 196: cdrom.db.v1.IDPUser.api_key_locked_until:type_name -> google.protobuf.Timestamp
+	335, // 197: cdrom.db.v1.IDPUser.deleted_at:type_name -> google.protobuf.Timestamp
+	335, // 198: cdrom.db.v1.IDPUser.temporary_password_valid_until:type_name -> google.protobuf.Timestamp
+	335, // 199: cdrom.db.v1.IDPUser.updated_at:type_name -> google.protobuf.Timestamp
+	140, // 200: cdrom.db.v1.CreateIDPUserRequest.user:type_name -> cdrom.db.v1.IDPUser
+	333, // 201: cdrom.db.v1.ListIDPUsersRequest.generic_predicate:type_name -> cdrom.db.v1.ListIDPUsersRequest.Predicate
+	140, // 202: cdrom.db.v1.ListIDPUsersResponse.users:type_name -> cdrom.db.v1.IDPUser
+	140, // 203: cdrom.db.v1.UpdateIDPUserRequest.user:type_name -> cdrom.db.v1.IDPUser
+	335, // 204: cdrom.db.v1.IDPAPIKey.expires_at:type_name -> google.protobuf.Timestamp
+	335, // 205: cdrom.db.v1.IDPAPIKey.created_at:type_name -> google.protobuf.Timestamp
+	335, // 206: cdrom.db.v1.IDPAPIKey.updated_at:type_name -> google.protobuf.Timestamp
+	150, // 207: cdrom.db.v1.CreateIDPAPIKeyRequest.key:type_name -> cdrom.db.v1.IDPAPIKey
+	150, // 208: cdrom.db.v1.ListIDPAPIKeysResponse.keys:type_name -> cdrom.db.v1.IDPAPIKey
+	150, // 209: cdrom.db.v1.UpdateIDPAPIKeyRequest.key:type_name -> cdrom.db.v1.IDPAPIKey
+	335, // 210: cdrom.db.v1.AgentCredential.expires_at:type_name -> google.protobuf.Timestamp
+	335, // 211: cdrom.db.v1.AgentCredential.revoked_at:type_name -> google.protobuf.Timestamp
+	335, // 212: cdrom.db.v1.AgentCredential.last_seen_at:type_name -> google.protobuf.Timestamp
+	335, // 213: cdrom.db.v1.AgentCredential.created_at:type_name -> google.protobuf.Timestamp
+	335, // 214: cdrom.db.v1.AgentCredential.updated_at:type_name -> google.protobuf.Timestamp
+	158, // 215: cdrom.db.v1.CreateAgentCredentialRequest.credential:type_name -> cdrom.db.v1.AgentCredential
+	158, // 216: cdrom.db.v1.ListAgentCredentialsResponse.credentials:type_name -> cdrom.db.v1.AgentCredential
+	335, // 217: cdrom.db.v1.ExtendAgentCredentialExpirationRequest.expires_at:type_name -> google.protobuf.Timestamp
+	335, // 218: cdrom.db.v1.AdjustAPIKeyLockoutRequest.lockout_until:type_name -> google.protobuf.Timestamp
+	335, // 219: cdrom.db.v1.ServiceAccountKey.rotated_at:type_name -> google.protobuf.Timestamp
+	335, // 220: cdrom.db.v1.ServiceAccount.deleted_at:type_name -> google.protobuf.Timestamp
+	169, // 221: cdrom.db.v1.ServiceAccount.keys:type_name -> cdrom.db.v1.ServiceAccountKey
+	335, // 222: cdrom.db.v1.ServiceAccount.created_at:type_name -> google.protobuf.Timestamp
+	335, // 223: cdrom.db.v1.ServiceAccount.updated_at:type_name -> google.protobuf.Timestamp
+	335, // 224: cdrom.db.v1.ServiceAccount.key_locked_until:type_name -> google.protobuf.Timestamp
+	170, // 225: cdrom.db.v1.CreateServiceAccountRequest.account:type_name -> cdrom.db.v1.ServiceAccount
+	169, // 226: cdrom.db.v1.CreateServiceAccountRequest.keys:type_name -> cdrom.db.v1.ServiceAccountKey
+	170, // 227: cdrom.db.v1.ListServiceAccountsResponse.accounts:type_name -> cdrom.db.v1.ServiceAccount
+	170, // 228: cdrom.db.v1.UpdateServiceAccountRequest.account:type_name -> cdrom.db.v1.ServiceAccount
+	337, // 229: cdrom.db.v1.RecordServiceAccountKeyAttemptRequest.lockout_duration:type_name -> google.protobuf.Duration
+	335, // 230: cdrom.db.v1.ScimKey.expires_at:type_name -> google.protobuf.Timestamp
+	335, // 231: cdrom.db.v1.ScimKey.last_used_at:type_name -> google.protobuf.Timestamp
+	335, // 232: cdrom.db.v1.ScimKey.revoked_at:type_name -> google.protobuf.Timestamp
+	335, // 233: cdrom.db.v1.ScimKey.created_at:type_name -> google.protobuf.Timestamp
+	335, // 234: cdrom.db.v1.ScimKey.updated_at:type_name -> google.protobuf.Timestamp
+	181, // 235: cdrom.db.v1.CreateScimKeyRequest.key:type_name -> cdrom.db.v1.ScimKey
+	181, // 236: cdrom.db.v1.ListScimKeysResponse.keys:type_name -> cdrom.db.v1.ScimKey
+	335, // 237: cdrom.db.v1.UpdateScimKeyRequest.expires_at:type_name -> google.protobuf.Timestamp
+	181, // 238: cdrom.db.v1.BundleScimKeysResponse.keys:type_name -> cdrom.db.v1.ScimKey
+	337, // 239: cdrom.db.v1.MarkScimKeyUsedRequest.throttle:type_name -> google.protobuf.Duration
+	337, // 240: cdrom.db.v1.PruneScimKeysRequest.cutoff:type_name -> google.protobuf.Duration
+	335, // 241: cdrom.db.v1.Role.created_at:type_name -> google.protobuf.Timestamp
+	335, // 242: cdrom.db.v1.Role.updated_at:type_name -> google.protobuf.Timestamp
+	198, // 243: cdrom.db.v1.ListRolesResponse.roles:type_name -> cdrom.db.v1.Role
+	335, // 244: cdrom.db.v1.RoleBinding.created_at:type_name -> google.protobuf.Timestamp
+	335, // 245: cdrom.db.v1.IDPGroup.created_at:type_name -> google.protobuf.Timestamp
+	335, // 246: cdrom.db.v1.IDPGroup.updated_at:type_name -> google.protobuf.Timestamp
+	334, // 247: cdrom.db.v1.ListGroupsRequest.generic_predicate:type_name -> cdrom.db.v1.ListGroupsRequest.Predicate
+	207, // 248: cdrom.db.v1.ListGroupsResponse.groups:type_name -> cdrom.db.v1.IDPGroup
+	205, // 249: cdrom.db.v1.ListRoleBindingsResponse.bindings:type_name -> cdrom.db.v1.RoleBinding
+	335, // 250: cdrom.db.v1.ApprovalGroup.created_at:type_name -> google.protobuf.Timestamp
+	335, // 251: cdrom.db.v1.ApprovalGroup.updated_at:type_name -> google.protobuf.Timestamp
+	219, // 252: cdrom.db.v1.ListApprovalGroupsResponse.groups:type_name -> cdrom.db.v1.ApprovalGroup
+	335, // 253: cdrom.db.v1.ApprovalVote.at:type_name -> google.protobuf.Timestamp
+	234, // 254: cdrom.db.v1.CastApprovalVoteResponse.votes:type_name -> cdrom.db.v1.ApprovalVote
+	234, // 255: cdrom.db.v1.ListApprovalVotesResponse.votes:type_name -> cdrom.db.v1.ApprovalVote
+	335, // 256: cdrom.db.v1.AuditEvent.created_at:type_name -> google.protobuf.Timestamp
+	335, // 257: cdrom.db.v1.ListAuditEventsRequest.from:type_name -> google.protobuf.Timestamp
+	335, // 258: cdrom.db.v1.ListAuditEventsRequest.to:type_name -> google.protobuf.Timestamp
+	238, // 259: cdrom.db.v1.ListAuditEventsResponse.events:type_name -> cdrom.db.v1.AuditEvent
+	335, // 260: cdrom.db.v1.PruneAuditEventsRequest.created_before:type_name -> google.protobuf.Timestamp
+	335, // 261: cdrom.db.v1.QueuePendingJob.created_at:type_name -> google.protobuf.Timestamp
+	251, // 262: cdrom.db.v1.QueueStatus.pending:type_name -> cdrom.db.v1.QueuePendingJob
+	252, // 263: cdrom.db.v1.QueueStatus.groups:type_name -> cdrom.db.v1.QueueGroupLoad
+	253, // 264: cdrom.db.v1.QueueStatus.keys:type_name -> cdrom.db.v1.QueueKeyLoad
+	335, // 265: cdrom.db.v1.ConcurrencyLimit.created_at:type_name -> google.protobuf.Timestamp
+	335, // 266: cdrom.db.v1.ConcurrencyLimit.updated_at:type_name -> google.protobuf.Timestamp
+	255, // 267: cdrom.db.v1.ListConcurrencyLimitsResponse.limits:type_name -> cdrom.db.v1.ConcurrencyLimit
+	335, // 268: cdrom.db.v1.SSHKnownHost.created_at:type_name -> google.protobuf.Timestamp
+	335, // 269: cdrom.db.v1.SSHKnownHost.updated_at:type_name -> google.protobuf.Timestamp
+	261, // 270: cdrom.db.v1.ListSSHKnownHostsResponse.hosts:type_name -> cdrom.db.v1.SSHKnownHost
+	266, // 271: cdrom.db.v1.SourceCredential.headers:type_name -> cdrom.db.v1.HTTPHeader
+	335, // 272: cdrom.db.v1.SourceCredential.created_at:type_name -> google.protobuf.Timestamp
+	335, // 273: cdrom.db.v1.SourceCredential.updated_at:type_name -> google.protobuf.Timestamp
+	267, // 274: cdrom.db.v1.ListSourceCredentialsResponse.credentials:type_name -> cdrom.db.v1.SourceCredential
+	266, // 275: cdrom.db.v1.CreateSourceCredentialRequest.headers:type_name -> cdrom.db.v1.HTTPHeader
+	266, // 276: cdrom.db.v1.UpdateSourceCredentialRequest.headers:type_name -> cdrom.db.v1.HTTPHeader
+	335, // 277: cdrom.db.v1.PipelineSource.created_at:type_name -> google.protobuf.Timestamp
+	335, // 278: cdrom.db.v1.PipelineSource.updated_at:type_name -> google.protobuf.Timestamp
+	335, // 279: cdrom.db.v1.PipelineSourceState.last_synced_at:type_name -> google.protobuf.Timestamp
+	274, // 280: cdrom.db.v1.ListPipelineSourcesResponse.sources:type_name -> cdrom.db.v1.PipelineSource
+	335, // 281: cdrom.db.v1.SetPipelineSourceStateRequest.last_synced_at:type_name -> google.protobuf.Timestamp
+	335, // 282: cdrom.db.v1.StorageObject.created_at:type_name -> google.protobuf.Timestamp
+	335, // 283: cdrom.db.v1.StorageObject.last_downloaded_at:type_name -> google.protobuf.Timestamp
+	285, // 284: cdrom.db.v1.ListStorageObjectsResponse.objects:type_name -> cdrom.db.v1.StorageObject
+	44,  // 285: cdrom.db.v1.JobStep.ParamsEntry.value:type_name -> cdrom.db.v1.ParamValue
+	18,  // 286: cdrom.db.v1.Database.CreatePipeline:input_type -> cdrom.db.v1.CreatePipelineRequest
+	19,  // 287: cdrom.db.v1.Database.GetPipeline:input_type -> cdrom.db.v1.GetPipelineRequest
+	20,  // 288: cdrom.db.v1.Database.ListPipelines:input_type -> cdrom.db.v1.ListPipelinesRequest
+	22,  // 289: cdrom.db.v1.Database.UpdatePipeline:input_type -> cdrom.db.v1.UpdatePipelineRequest
+	23,  // 290: cdrom.db.v1.Database.DeletePipeline:input_type -> cdrom.db.v1.DeletePipelineRequest
+	31,  // 291: cdrom.db.v1.Database.TriggerRun:input_type -> cdrom.db.v1.TriggerRunRequest
+	29,  // 292: cdrom.db.v1.Database.CreateRun:input_type -> cdrom.db.v1.CreateRunRequest
+	33,  // 293: cdrom.db.v1.Database.GetRun:input_type -> cdrom.db.v1.GetRunRequest
+	34,  // 294: cdrom.db.v1.Database.ListRuns:input_type -> cdrom.db.v1.ListRunsRequest
+	25,  // 295: cdrom.db.v1.Database.PreviousSuccessfulRun:input_type -> cdrom.db.v1.PreviousSuccessfulRunRequest
+	26,  // 296: cdrom.db.v1.Database.LatestRollbackRun:input_type -> cdrom.db.v1.LatestRollbackRunRequest
+	27,  // 297: cdrom.db.v1.Database.RestartRun:input_type -> cdrom.db.v1.RestartRunRequest
+	36,  // 298: cdrom.db.v1.Database.UpdateRun:input_type -> cdrom.db.v1.UpdateRunRequest
+	38,  // 299: cdrom.db.v1.Database.ListPipelineVersions:input_type -> cdrom.db.v1.ListPipelineVersionsRequest
+	40,  // 300: cdrom.db.v1.Database.GetPipelineVersion:input_type -> cdrom.db.v1.GetPipelineVersionRequest
+	50,  // 301: cdrom.db.v1.Database.CreateJob:input_type -> cdrom.db.v1.CreateJobRequest
+	51,  // 302: cdrom.db.v1.Database.GetJob:input_type -> cdrom.db.v1.GetJobRequest
+	52,  // 303: cdrom.db.v1.Database.ListJobs:input_type -> cdrom.db.v1.ListJobsRequest
+	54,  // 304: cdrom.db.v1.Database.ListRetriableJobs:input_type -> cdrom.db.v1.ListRetriableJobsRequest
+	55,  // 305: cdrom.db.v1.Database.UpdateJob:input_type -> cdrom.db.v1.UpdateJobRequest
+	107, // 306: cdrom.db.v1.Database.DeleteJob:input_type -> cdrom.db.v1.DeleteJobRequest
+	104, // 307: cdrom.db.v1.Database.ClaimJobRetry:input_type -> cdrom.db.v1.ClaimJobRetryRequest
+	105, // 308: cdrom.db.v1.Database.RerunJob:input_type -> cdrom.db.v1.RerunJobRequest
+	56,  // 309: cdrom.db.v1.Database.ReapJob:input_type -> cdrom.db.v1.ReapJobRequest
+	58,  // 310: cdrom.db.v1.Database.CancelJob:input_type -> cdrom.db.v1.CancelJobRequest
+	60,  // 311: cdrom.db.v1.Database.SkipJob:input_type -> cdrom.db.v1.SkipJobRequest
+	62,  // 312: cdrom.db.v1.Database.ClaimJob:input_type -> cdrom.db.v1.ClaimJobRequest
+	64,  // 313: cdrom.db.v1.Database.ListPendingByGroup:input_type -> cdrom.db.v1.ListPendingByGroupRequest
+	67,  // 314: cdrom.db.v1.Database.StartJobExecution:input_type -> cdrom.db.v1.StartJobExecutionRequest
+	69,  // 315: cdrom.db.v1.Database.ListJobExecutions:input_type -> cdrom.db.v1.ListJobExecutionsRequest
+	71,  // 316: cdrom.db.v1.Database.UpdateJobExecution:input_type -> cdrom.db.v1.UpdateJobExecutionRequest
+	72,  // 317: cdrom.db.v1.Database.AbandonAgentExecutions:input_type -> cdrom.db.v1.AbandonAgentExecutionsRequest
+	73,  // 318: cdrom.db.v1.Database.DiscoverAgentExecutions:input_type -> cdrom.db.v1.DiscoverAgentExecutionsRequest
+	75,  // 319: cdrom.db.v1.Database.FailOrphanExecution:input_type -> cdrom.db.v1.FailOrphanExecutionRequest
+	77,  // 320: cdrom.db.v1.Database.ParkExecution:input_type -> cdrom.db.v1.ParkExecutionRequest
+	79,  // 321: cdrom.db.v1.Database.ResumeExecution:input_type -> cdrom.db.v1.ResumeExecutionRequest
+	82,  // 322: cdrom.db.v1.Database.ReportStepCompletion:input_type -> cdrom.db.v1.ReportStepCompletionRequest
+	83,  // 323: cdrom.db.v1.Database.CheckStepBarrier:input_type -> cdrom.db.v1.CheckStepBarrierRequest
+	85,  // 324: cdrom.db.v1.Database.ResolveApproval:input_type -> cdrom.db.v1.ResolveApprovalRequest
+	87,  // 325: cdrom.db.v1.Database.SynthesizeLeadingEdgeGate:input_type -> cdrom.db.v1.SynthesizeLeadingEdgeGateRequest
+	90,  // 326: cdrom.db.v1.Database.PublishAssignment:input_type -> cdrom.db.v1.PublishAssignmentRequest
+	91,  // 327: cdrom.db.v1.Database.PublishCancel:input_type -> cdrom.db.v1.PublishCancelRequest
+	92,  // 328: cdrom.db.v1.Database.PublishJobStatus:input_type -> cdrom.db.v1.PublishJobStatusRequest
+	93,  // 329: cdrom.db.v1.Database.PublishRunStatus:input_type -> cdrom.db.v1.PublishRunStatusRequest
+	94,  // 330: cdrom.db.v1.Database.PublishAgentEvent:input_type -> cdrom.db.v1.PublishAgentEventRequest
+	95,  // 331: cdrom.db.v1.Database.PublishLogUpdated:input_type -> cdrom.db.v1.PublishLogUpdatedRequest
+	97,  // 332: cdrom.db.v1.Database.TailEvents:input_type -> cdrom.db.v1.TailEventsRequest
+	99,  // 333: cdrom.db.v1.Database.AcquireLease:input_type -> cdrom.db.v1.AcquireLeaseRequest
+	101, // 334: cdrom.db.v1.Database.ReleaseLease:input_type -> cdrom.db.v1.ReleaseLeaseRequest
+	102, // 335: cdrom.db.v1.Database.GetLease:input_type -> cdrom.db.v1.GetLeaseRequest
+	109, // 336: cdrom.db.v1.Database.RegisterAgent:input_type -> cdrom.db.v1.RegisterAgentRequest
+	110, // 337: cdrom.db.v1.Database.GetAgent:input_type -> cdrom.db.v1.GetAgentRequest
+	111, // 338: cdrom.db.v1.Database.ListAgents:input_type -> cdrom.db.v1.ListAgentsRequest
+	113, // 339: cdrom.db.v1.Database.HeartbeatAgent:input_type -> cdrom.db.v1.HeartbeatAgentRequest
+	114, // 340: cdrom.db.v1.Database.DeleteAgent:input_type -> cdrom.db.v1.DeleteAgentRequest
+	133, // 341: cdrom.db.v1.Database.ListIDPSigningKeys:input_type -> cdrom.db.v1.ListIDPSigningKeysRequest
+	135, // 342: cdrom.db.v1.Database.SetIDPSigningKeys:input_type -> cdrom.db.v1.SetIDPSigningKeysRequest
+	137, // 343: cdrom.db.v1.Database.StoreIDPAuthCode:input_type -> cdrom.db.v1.StoreIDPAuthCodeRequest
+	138, // 344: cdrom.db.v1.Database.ConsumeIDPAuthCode:input_type -> cdrom.db.v1.ConsumeIDPAuthCodeRequest
+	139, // 345: cdrom.db.v1.Database.PruneIDPAuthCodes:input_type -> cdrom.db.v1.PruneIDPAuthCodesRequest
+	141, // 346: cdrom.db.v1.Database.CreateUser:input_type -> cdrom.db.v1.CreateIDPUserRequest
+	142, // 347: cdrom.db.v1.Database.GetIDPUser:input_type -> cdrom.db.v1.GetIDPUserRequest
+	143, // 348: cdrom.db.v1.Database.ListIDPUsers:input_type -> cdrom.db.v1.ListIDPUsersRequest
+	143, // 349: cdrom.db.v1.Database.CountIDPUsers:input_type -> cdrom.db.v1.ListIDPUsersRequest
+	145, // 350: cdrom.db.v1.Database.UpdateIDPUser:input_type -> cdrom.db.v1.UpdateIDPUserRequest
+	146, // 351: cdrom.db.v1.Database.ReplaceIDPUserProfile:input_type -> cdrom.db.v1.ReplaceIDPUserProfileRequest
+	147, // 352: cdrom.db.v1.Database.DeleteIDPUser:input_type -> cdrom.db.v1.DeleteIDPUserRequest
+	148, // 353: cdrom.db.v1.Database.ActivateIDPUser:input_type -> cdrom.db.v1.UserStateChangeRequest
+	148, // 354: cdrom.db.v1.Database.DeactivateIDPUser:input_type -> cdrom.db.v1.UserStateChangeRequest
+	148, // 355: cdrom.db.v1.Database.ReactivateIDPUser:input_type -> cdrom.db.v1.UserStateChangeRequest
+	149, // 356: cdrom.db.v1.Database.ExpireTemporaryPassword:input_type -> cdrom.db.v1.ExpireTemporaryPasswordRequest
+	151, // 357: cdrom.db.v1.Database.CreateAPIKey:input_type -> cdrom.db.v1.CreateIDPAPIKeyRequest
+	152, // 358: cdrom.db.v1.Database.GetAPIKey:input_type -> cdrom.db.v1.GetIDPAPIKeyRequest
+	153, // 359: cdrom.db.v1.Database.ListAPIKeys:input_type -> cdrom.db.v1.ListIDPAPIKeysRequest
+	155, // 360: cdrom.db.v1.Database.UpdateAPIKey:input_type -> cdrom.db.v1.UpdateIDPAPIKeyRequest
+	156, // 361: cdrom.db.v1.Database.RotateAPIKey:input_type -> cdrom.db.v1.RotateIDPAPIKeyRequest
+	157, // 362: cdrom.db.v1.Database.DeleteAPIKey:input_type -> cdrom.db.v1.DeleteIDPAPIKeyRequest
+	159, // 363: cdrom.db.v1.Database.CreateAgentCredential:input_type -> cdrom.db.v1.CreateAgentCredentialRequest
+	160, // 364: cdrom.db.v1.Database.GetAgentCredential:input_type -> cdrom.db.v1.GetAgentCredentialRequest
+	161, // 365: cdrom.db.v1.Database.ListAgentCredentials:input_type -> cdrom.db.v1.ListAgentCredentialsRequest
+	163, // 366: cdrom.db.v1.Database.ExtendAgentCredentialExpiration:input_type -> cdrom.db.v1.ExtendAgentCredentialExpirationRequest
+	164, // 367: cdrom.db.v1.Database.RetireAgentCredential:input_type -> cdrom.db.v1.RetireAgentCredentialRequest
+	165, // 368: cdrom.db.v1.Database.RevokeAgentCredential:input_type -> cdrom.db.v1.RevokeAgentCredentialRequest
+	166, // 369: cdrom.db.v1.Database.MarkAgentCredentialSeen:input_type -> cdrom.db.v1.MarkAgentCredentialSeenRequest
+	167, // 370: cdrom.db.v1.Database.AdjustAPIKeyLockout:input_type -> cdrom.db.v1.AdjustAPIKeyLockoutRequest
+	168, // 371: cdrom.db.v1.Database.ResetAPIKeyLockout:input_type -> cdrom.db.v1.ResetIDPAPIKeyLockoutRequest
+	208, // 372: cdrom.db.v1.Database.CreateGroup:input_type -> cdrom.db.v1.CreateGroupRequest
+	209, // 373: cdrom.db.v1.Database.GetGroup:input_type -> cdrom.db.v1.GetGroupRequest
+	210, // 374: cdrom.db.v1.Database.ListGroups:input_type -> cdrom.db.v1.ListGroupsRequest
+	212, // 375: cdrom.db.v1.Database.ReplaceGroup:input_type -> cdrom.db.v1.ReplaceGroupRequest
+	213, // 376: cdrom.db.v1.Database.PatchGroupMembers:input_type -> cdrom.db.v1.PatchGroupMembersRequest
+	214, // 377: cdrom.db.v1.Database.DeleteGroup:input_type -> cdrom.db.v1.DeleteGroupRequest
+	171, // 378: cdrom.db.v1.Database.CreateServiceAccount:input_type -> cdrom.db.v1.CreateServiceAccountRequest
+	172, // 379: cdrom.db.v1.Database.GetServiceAccount:input_type -> cdrom.db.v1.GetServiceAccountRequest
+	173, // 380: cdrom.db.v1.Database.ListServiceAccounts:input_type -> cdrom.db.v1.ListServiceAccountsRequest
+	175, // 381: cdrom.db.v1.Database.UpdateServiceAccount:input_type -> cdrom.db.v1.UpdateServiceAccountRequest
+	176, // 382: cdrom.db.v1.Database.RotateServiceAccountKey:input_type -> cdrom.db.v1.RotateServiceAccountKeyRequest
+	177, // 383: cdrom.db.v1.Database.DisableServiceAccount:input_type -> cdrom.db.v1.ServiceAccountStateRequest
+	177, // 384: cdrom.db.v1.Database.EnableServiceAccount:input_type -> cdrom.db.v1.ServiceAccountStateRequest
+	178, // 385: cdrom.db.v1.Database.DeleteServiceAccount:input_type -> cdrom.db.v1.DeleteServiceAccountRequest
+	179, // 386: cdrom.db.v1.Database.RecordServiceAccountKeyAttempt:input_type -> cdrom.db.v1.RecordServiceAccountKeyAttemptRequest
+	180, // 387: cdrom.db.v1.Database.ResetServiceAccountLockout:input_type -> cdrom.db.v1.ResetServiceAccountLockoutRequest
+	182, // 388: cdrom.db.v1.Database.CreateScimKey:input_type -> cdrom.db.v1.CreateScimKeyRequest
+	183, // 389: cdrom.db.v1.Database.GetScimKey:input_type -> cdrom.db.v1.GetScimKeyRequest
+	184, // 390: cdrom.db.v1.Database.ListScimKeys:input_type -> cdrom.db.v1.ListScimKeysRequest
+	186, // 391: cdrom.db.v1.Database.UpdateScimKey:input_type -> cdrom.db.v1.UpdateScimKeyRequest
+	187, // 392: cdrom.db.v1.Database.RevokeScimKey:input_type -> cdrom.db.v1.RevokeScimKeyRequest
+	188, // 393: cdrom.db.v1.Database.ReinstateScimKey:input_type -> cdrom.db.v1.ReinstateScimKeyRequest
+	189, // 394: cdrom.db.v1.Database.BundleScimKeys:input_type -> cdrom.db.v1.BundleScimKeysRequest
+	191, // 395: cdrom.db.v1.Database.MarkScimKeyUsed:input_type -> cdrom.db.v1.MarkScimKeyUsedRequest
+	192, // 396: cdrom.db.v1.Database.PruneScimKeys:input_type -> cdrom.db.v1.PruneScimKeysRequest
+	194, // 397: cdrom.db.v1.Database.NextSecretNonce:input_type -> cdrom.db.v1.NextSecretNonceRequest
+	196, // 398: cdrom.db.v1.Database.ClaimStepOnce:input_type -> cdrom.db.v1.ClaimStepOnceRequest
+	199, // 399: cdrom.db.v1.Database.CreateRole:input_type -> cdrom.db.v1.CreateRoleRequest
+	200, // 400: cdrom.db.v1.Database.GetRole:input_type -> cdrom.db.v1.GetRoleRequest
+	201, // 401: cdrom.db.v1.Database.ListRoles:input_type -> cdrom.db.v1.ListRolesRequest
+	203, // 402: cdrom.db.v1.Database.UpdateRole:input_type -> cdrom.db.v1.UpdateRoleRequest
+	204, // 403: cdrom.db.v1.Database.DeleteRole:input_type -> cdrom.db.v1.DeleteRoleRequest
+	206, // 404: cdrom.db.v1.Database.AddRoleBinding:input_type -> cdrom.db.v1.AddRoleBindingRequest
+	215, // 405: cdrom.db.v1.Database.ListRoleBindings:input_type -> cdrom.db.v1.ListRoleBindingsRequest
+	217, // 406: cdrom.db.v1.Database.DeleteRoleBinding:input_type -> cdrom.db.v1.DeleteRoleBindingRequest
+	218, // 407: cdrom.db.v1.Database.PublishRoleChange:input_type -> cdrom.db.v1.PublishRoleChangeRequest
+	220, // 408: cdrom.db.v1.Database.CreateApprovalGroup:input_type -> cdrom.db.v1.CreateApprovalGroupRequest
+	221, // 409: cdrom.db.v1.Database.GetApprovalGroup:input_type -> cdrom.db.v1.GetApprovalGroupRequest
+	222, // 410: cdrom.db.v1.Database.ListApprovalGroups:input_type -> cdrom.db.v1.ListApprovalGroupsRequest
+	224, // 411: cdrom.db.v1.Database.UpdateApprovalGroup:input_type -> cdrom.db.v1.UpdateApprovalGroupRequest
+	225, // 412: cdrom.db.v1.Database.DeleteApprovalGroup:input_type -> cdrom.db.v1.DeleteApprovalGroupRequest
+	226, // 413: cdrom.db.v1.Database.AddApprovalGroupMember:input_type -> cdrom.db.v1.AddApprovalGroupMemberRequest
+	227, // 414: cdrom.db.v1.Database.RemoveApprovalGroupMember:input_type -> cdrom.db.v1.RemoveApprovalGroupMemberRequest
+	228, // 415: cdrom.db.v1.Database.EffectiveApprovalGroupMembers:input_type -> cdrom.db.v1.EffectiveApprovalGroupMembersRequest
+	230, // 416: cdrom.db.v1.Database.RecordObservedClaim:input_type -> cdrom.db.v1.RecordObservedClaimRequest
+	231, // 417: cdrom.db.v1.Database.ObservedClaimsFor:input_type -> cdrom.db.v1.ObservedClaimsForRequest
+	233, // 418: cdrom.db.v1.Database.CastApprovalVote:input_type -> cdrom.db.v1.CastApprovalVoteRequest
+	236, // 419: cdrom.db.v1.Database.ListApprovalVotes:input_type -> cdrom.db.v1.ListApprovalVotesRequest
+	239, // 420: cdrom.db.v1.Database.AppendAuditEvent:input_type -> cdrom.db.v1.AppendAuditEventRequest
+	240, // 421: cdrom.db.v1.Database.ListAuditEvents:input_type -> cdrom.db.v1.ListAuditEventsRequest
+	242, // 422: cdrom.db.v1.Database.PruneAuditEvents:input_type -> cdrom.db.v1.PruneAuditEventsRequest
+	244, // 423: cdrom.db.v1.Database.AcquireJobSlots:input_type -> cdrom.db.v1.AcquireJobSlotsRequest
+	246, // 424: cdrom.db.v1.Database.ReleaseJobSlots:input_type -> cdrom.db.v1.ReleaseJobSlotsRequest
+	248, // 425: cdrom.db.v1.Database.GetQueueStatus:input_type -> cdrom.db.v1.GetQueueStatusRequest
+	249, // 426: cdrom.db.v1.Database.ReconcileConcurrency:input_type -> cdrom.db.v1.ReconcileConcurrencyRequest
+	256, // 427: cdrom.db.v1.Database.ListConcurrencyLimits:input_type -> cdrom.db.v1.ListConcurrencyLimitsRequest
+	258, // 428: cdrom.db.v1.Database.CreateConcurrencyLimit:input_type -> cdrom.db.v1.CreateConcurrencyLimitRequest
+	259, // 429: cdrom.db.v1.Database.UpdateConcurrencyLimit:input_type -> cdrom.db.v1.UpdateConcurrencyLimitRequest
+	260, // 430: cdrom.db.v1.Database.DeleteConcurrencyLimit:input_type -> cdrom.db.v1.DeleteConcurrencyLimitRequest
+	262, // 431: cdrom.db.v1.Database.ListSSHKnownHosts:input_type -> cdrom.db.v1.ListSSHKnownHostsRequest
+	264, // 432: cdrom.db.v1.Database.CreateSSHKnownHost:input_type -> cdrom.db.v1.CreateSSHKnownHostRequest
+	265, // 433: cdrom.db.v1.Database.DeleteSSHKnownHost:input_type -> cdrom.db.v1.DeleteSSHKnownHostRequest
+	268, // 434: cdrom.db.v1.Database.ListSourceCredentials:input_type -> cdrom.db.v1.ListSourceCredentialsRequest
+	270, // 435: cdrom.db.v1.Database.CreateSourceCredential:input_type -> cdrom.db.v1.CreateSourceCredentialRequest
+	271, // 436: cdrom.db.v1.Database.GetSourceCredential:input_type -> cdrom.db.v1.GetSourceCredentialRequest
+	272, // 437: cdrom.db.v1.Database.UpdateSourceCredential:input_type -> cdrom.db.v1.UpdateSourceCredentialRequest
+	273, // 438: cdrom.db.v1.Database.DeleteSourceCredential:input_type -> cdrom.db.v1.DeleteSourceCredentialRequest
+	276, // 439: cdrom.db.v1.Database.AttachPipelineSource:input_type -> cdrom.db.v1.AttachPipelineSourceRequest
+	277, // 440: cdrom.db.v1.Database.GetPipelineSource:input_type -> cdrom.db.v1.GetPipelineSourceRequest
+	278, // 441: cdrom.db.v1.Database.ListPipelineSources:input_type -> cdrom.db.v1.ListPipelineSourcesRequest
+	280, // 442: cdrom.db.v1.Database.CountSourcesByCredential:input_type -> cdrom.db.v1.CountSourcesByCredentialRequest
+	284, // 443: cdrom.db.v1.Database.SetPipelineSourceState:input_type -> cdrom.db.v1.SetPipelineSourceStateRequest
+	282, // 444: cdrom.db.v1.Database.GetPipelineSourceState:input_type -> cdrom.db.v1.GetPipelineSourceStateRequest
+	283, // 445: cdrom.db.v1.Database.DetachPipelineSource:input_type -> cdrom.db.v1.DetachPipelineSourceRequest
+	116, // 446: cdrom.db.v1.Database.CreateEnvironment:input_type -> cdrom.db.v1.CreateEnvironmentRequest
+	117, // 447: cdrom.db.v1.Database.GetEnvironment:input_type -> cdrom.db.v1.GetEnvironmentRequest
+	118, // 448: cdrom.db.v1.Database.ListEnvironments:input_type -> cdrom.db.v1.ListEnvironmentsRequest
+	120, // 449: cdrom.db.v1.Database.UpdateEnvironment:input_type -> cdrom.db.v1.UpdateEnvironmentRequest
+	121, // 450: cdrom.db.v1.Database.DeleteEnvironment:input_type -> cdrom.db.v1.DeleteEnvironmentRequest
+	122, // 451: cdrom.db.v1.Database.ListAgentsByEnvironment:input_type -> cdrom.db.v1.ListAgentsByEnvironmentRequest
+	123, // 452: cdrom.db.v1.Database.ProceedJob:input_type -> cdrom.db.v1.ProceedJobRequest
+	126, // 453: cdrom.db.v1.Database.CreateAgentGroup:input_type -> cdrom.db.v1.CreateAgentGroupRequest
+	127, // 454: cdrom.db.v1.Database.GetAgentGroup:input_type -> cdrom.db.v1.GetAgentGroupRequest
+	128, // 455: cdrom.db.v1.Database.ListAgentGroups:input_type -> cdrom.db.v1.ListAgentGroupsRequest
+	130, // 456: cdrom.db.v1.Database.UpdateAgentGroup:input_type -> cdrom.db.v1.UpdateAgentGroupRequest
+	131, // 457: cdrom.db.v1.Database.DeleteAgentGroup:input_type -> cdrom.db.v1.DeleteAgentGroupRequest
+	286, // 458: cdrom.db.v1.Database.AllocateStorageObject:input_type -> cdrom.db.v1.AllocateStorageObjectRequest
+	287, // 459: cdrom.db.v1.Database.ConfirmStorageObject:input_type -> cdrom.db.v1.ConfirmStorageObjectRequest
+	288, // 460: cdrom.db.v1.Database.GetStorageObject:input_type -> cdrom.db.v1.GetStorageObjectRequest
+	289, // 461: cdrom.db.v1.Database.ListStorageObjects:input_type -> cdrom.db.v1.ListStorageObjectsRequest
+	291, // 462: cdrom.db.v1.Database.TouchStorageObject:input_type -> cdrom.db.v1.TouchStorageObjectRequest
+	292, // 463: cdrom.db.v1.Database.SyncLogSize:input_type -> cdrom.db.v1.SyncLogSizeRequest
+	293, // 464: cdrom.db.v1.Database.DeleteStorageObject:input_type -> cdrom.db.v1.DeleteStorageObjectRequest
+	294, // 465: cdrom.db.v1.Database.ResolvePackageReference:input_type -> cdrom.db.v1.ResolvePackageReferenceRequest
+	16,  // 466: cdrom.db.v1.Database.CreatePipeline:output_type -> cdrom.db.v1.Pipeline
+	16,  // 467: cdrom.db.v1.Database.GetPipeline:output_type -> cdrom.db.v1.Pipeline
+	21,  // 468: cdrom.db.v1.Database.ListPipelines:output_type -> cdrom.db.v1.ListPipelinesResponse
+	16,  // 469: cdrom.db.v1.Database.UpdatePipeline:output_type -> cdrom.db.v1.Pipeline
+	338, // 470: cdrom.db.v1.Database.DeletePipeline:output_type -> google.protobuf.Empty
+	32,  // 471: cdrom.db.v1.Database.TriggerRun:output_type -> cdrom.db.v1.TriggerRunResponse
+	30,  // 472: cdrom.db.v1.Database.CreateRun:output_type -> cdrom.db.v1.CreateRunResponse
+	24,  // 473: cdrom.db.v1.Database.GetRun:output_type -> cdrom.db.v1.PipelineRun
+	35,  // 474: cdrom.db.v1.Database.ListRuns:output_type -> cdrom.db.v1.ListRunsResponse
+	24,  // 475: cdrom.db.v1.Database.PreviousSuccessfulRun:output_type -> cdrom.db.v1.PipelineRun
+	24,  // 476: cdrom.db.v1.Database.LatestRollbackRun:output_type -> cdrom.db.v1.PipelineRun
+	28,  // 477: cdrom.db.v1.Database.RestartRun:output_type -> cdrom.db.v1.RestartRunResponse
+	24,  // 478: cdrom.db.v1.Database.UpdateRun:output_type -> cdrom.db.v1.PipelineRun
+	39,  // 479: cdrom.db.v1.Database.ListPipelineVersions:output_type -> cdrom.db.v1.ListPipelineVersionsResponse
+	37,  // 480: cdrom.db.v1.Database.GetPipelineVersion:output_type -> cdrom.db.v1.PipelineVersion
+	48,  // 481: cdrom.db.v1.Database.CreateJob:output_type -> cdrom.db.v1.Job
+	48,  // 482: cdrom.db.v1.Database.GetJob:output_type -> cdrom.db.v1.Job
+	53,  // 483: cdrom.db.v1.Database.ListJobs:output_type -> cdrom.db.v1.ListJobsResponse
+	53,  // 484: cdrom.db.v1.Database.ListRetriableJobs:output_type -> cdrom.db.v1.ListJobsResponse
+	48,  // 485: cdrom.db.v1.Database.UpdateJob:output_type -> cdrom.db.v1.Job
+	338, // 486: cdrom.db.v1.Database.DeleteJob:output_type -> google.protobuf.Empty
+	106, // 487: cdrom.db.v1.Database.ClaimJobRetry:output_type -> cdrom.db.v1.ClaimJobRetryResponse
+	48,  // 488: cdrom.db.v1.Database.RerunJob:output_type -> cdrom.db.v1.Job
+	57,  // 489: cdrom.db.v1.Database.ReapJob:output_type -> cdrom.db.v1.ReapJobResponse
+	59,  // 490: cdrom.db.v1.Database.CancelJob:output_type -> cdrom.db.v1.CancelJobResponse
+	61,  // 491: cdrom.db.v1.Database.SkipJob:output_type -> cdrom.db.v1.SkipJobResponse
+	63,  // 492: cdrom.db.v1.Database.ClaimJob:output_type -> cdrom.db.v1.ClaimJobResponse
+	53,  // 493: cdrom.db.v1.Database.ListPendingByGroup:output_type -> cdrom.db.v1.ListJobsResponse
+	68,  // 494: cdrom.db.v1.Database.StartJobExecution:output_type -> cdrom.db.v1.StartJobExecutionResponse
+	70,  // 495: cdrom.db.v1.Database.ListJobExecutions:output_type -> cdrom.db.v1.ListJobExecutionsResponse
+	65,  // 496: cdrom.db.v1.Database.UpdateJobExecution:output_type -> cdrom.db.v1.JobExecution
+	338, // 497: cdrom.db.v1.Database.AbandonAgentExecutions:output_type -> google.protobuf.Empty
+	74,  // 498: cdrom.db.v1.Database.DiscoverAgentExecutions:output_type -> cdrom.db.v1.DiscoverAgentExecutionsResponse
+	76,  // 499: cdrom.db.v1.Database.FailOrphanExecution:output_type -> cdrom.db.v1.FailOrphanExecutionResponse
+	78,  // 500: cdrom.db.v1.Database.ParkExecution:output_type -> cdrom.db.v1.ParkExecutionResponse
+	80,  // 501: cdrom.db.v1.Database.ResumeExecution:output_type -> cdrom.db.v1.ResumeExecutionResponse
+	338, // 502: cdrom.db.v1.Database.ReportStepCompletion:output_type -> google.protobuf.Empty
+	84,  // 503: cdrom.db.v1.Database.CheckStepBarrier:output_type -> cdrom.db.v1.CheckStepBarrierResponse
+	86,  // 504: cdrom.db.v1.Database.ResolveApproval:output_type -> cdrom.db.v1.ResolveApprovalResponse
+	88,  // 505: cdrom.db.v1.Database.SynthesizeLeadingEdgeGate:output_type -> cdrom.db.v1.SynthesizeLeadingEdgeGateResponse
+	96,  // 506: cdrom.db.v1.Database.PublishAssignment:output_type -> cdrom.db.v1.PublishEventResponse
+	96,  // 507: cdrom.db.v1.Database.PublishCancel:output_type -> cdrom.db.v1.PublishEventResponse
+	96,  // 508: cdrom.db.v1.Database.PublishJobStatus:output_type -> cdrom.db.v1.PublishEventResponse
+	96,  // 509: cdrom.db.v1.Database.PublishRunStatus:output_type -> cdrom.db.v1.PublishEventResponse
+	96,  // 510: cdrom.db.v1.Database.PublishAgentEvent:output_type -> cdrom.db.v1.PublishEventResponse
+	96,  // 511: cdrom.db.v1.Database.PublishLogUpdated:output_type -> cdrom.db.v1.PublishEventResponse
+	98,  // 512: cdrom.db.v1.Database.TailEvents:output_type -> cdrom.db.v1.TailEventsResponse
+	100, // 513: cdrom.db.v1.Database.AcquireLease:output_type -> cdrom.db.v1.AcquireLeaseResponse
+	338, // 514: cdrom.db.v1.Database.ReleaseLease:output_type -> google.protobuf.Empty
+	103, // 515: cdrom.db.v1.Database.GetLease:output_type -> cdrom.db.v1.Lease
+	108, // 516: cdrom.db.v1.Database.RegisterAgent:output_type -> cdrom.db.v1.Agent
+	108, // 517: cdrom.db.v1.Database.GetAgent:output_type -> cdrom.db.v1.Agent
+	112, // 518: cdrom.db.v1.Database.ListAgents:output_type -> cdrom.db.v1.ListAgentsResponse
+	108, // 519: cdrom.db.v1.Database.HeartbeatAgent:output_type -> cdrom.db.v1.Agent
+	338, // 520: cdrom.db.v1.Database.DeleteAgent:output_type -> google.protobuf.Empty
+	134, // 521: cdrom.db.v1.Database.ListIDPSigningKeys:output_type -> cdrom.db.v1.ListIDPSigningKeysResponse
+	338, // 522: cdrom.db.v1.Database.SetIDPSigningKeys:output_type -> google.protobuf.Empty
+	338, // 523: cdrom.db.v1.Database.StoreIDPAuthCode:output_type -> google.protobuf.Empty
+	136, // 524: cdrom.db.v1.Database.ConsumeIDPAuthCode:output_type -> cdrom.db.v1.IDPAuthCode
+	338, // 525: cdrom.db.v1.Database.PruneIDPAuthCodes:output_type -> google.protobuf.Empty
+	140, // 526: cdrom.db.v1.Database.CreateUser:output_type -> cdrom.db.v1.IDPUser
+	140, // 527: cdrom.db.v1.Database.GetIDPUser:output_type -> cdrom.db.v1.IDPUser
+	144, // 528: cdrom.db.v1.Database.ListIDPUsers:output_type -> cdrom.db.v1.ListIDPUsersResponse
+	144, // 529: cdrom.db.v1.Database.CountIDPUsers:output_type -> cdrom.db.v1.ListIDPUsersResponse
+	140, // 530: cdrom.db.v1.Database.UpdateIDPUser:output_type -> cdrom.db.v1.IDPUser
+	140, // 531: cdrom.db.v1.Database.ReplaceIDPUserProfile:output_type -> cdrom.db.v1.IDPUser
+	140, // 532: cdrom.db.v1.Database.DeleteIDPUser:output_type -> cdrom.db.v1.IDPUser
+	140, // 533: cdrom.db.v1.Database.ActivateIDPUser:output_type -> cdrom.db.v1.IDPUser
+	140, // 534: cdrom.db.v1.Database.DeactivateIDPUser:output_type -> cdrom.db.v1.IDPUser
+	140, // 535: cdrom.db.v1.Database.ReactivateIDPUser:output_type -> cdrom.db.v1.IDPUser
+	140, // 536: cdrom.db.v1.Database.ExpireTemporaryPassword:output_type -> cdrom.db.v1.IDPUser
+	150, // 537: cdrom.db.v1.Database.CreateAPIKey:output_type -> cdrom.db.v1.IDPAPIKey
+	150, // 538: cdrom.db.v1.Database.GetAPIKey:output_type -> cdrom.db.v1.IDPAPIKey
+	154, // 539: cdrom.db.v1.Database.ListAPIKeys:output_type -> cdrom.db.v1.ListIDPAPIKeysResponse
+	150, // 540: cdrom.db.v1.Database.UpdateAPIKey:output_type -> cdrom.db.v1.IDPAPIKey
+	150, // 541: cdrom.db.v1.Database.RotateAPIKey:output_type -> cdrom.db.v1.IDPAPIKey
+	338, // 542: cdrom.db.v1.Database.DeleteAPIKey:output_type -> google.protobuf.Empty
+	158, // 543: cdrom.db.v1.Database.CreateAgentCredential:output_type -> cdrom.db.v1.AgentCredential
+	158, // 544: cdrom.db.v1.Database.GetAgentCredential:output_type -> cdrom.db.v1.AgentCredential
+	162, // 545: cdrom.db.v1.Database.ListAgentCredentials:output_type -> cdrom.db.v1.ListAgentCredentialsResponse
+	158, // 546: cdrom.db.v1.Database.ExtendAgentCredentialExpiration:output_type -> cdrom.db.v1.AgentCredential
+	158, // 547: cdrom.db.v1.Database.RetireAgentCredential:output_type -> cdrom.db.v1.AgentCredential
+	158, // 548: cdrom.db.v1.Database.RevokeAgentCredential:output_type -> cdrom.db.v1.AgentCredential
+	338, // 549: cdrom.db.v1.Database.MarkAgentCredentialSeen:output_type -> google.protobuf.Empty
+	140, // 550: cdrom.db.v1.Database.AdjustAPIKeyLockout:output_type -> cdrom.db.v1.IDPUser
+	338, // 551: cdrom.db.v1.Database.ResetAPIKeyLockout:output_type -> google.protobuf.Empty
+	207, // 552: cdrom.db.v1.Database.CreateGroup:output_type -> cdrom.db.v1.IDPGroup
+	207, // 553: cdrom.db.v1.Database.GetGroup:output_type -> cdrom.db.v1.IDPGroup
+	211, // 554: cdrom.db.v1.Database.ListGroups:output_type -> cdrom.db.v1.ListGroupsResponse
+	207, // 555: cdrom.db.v1.Database.ReplaceGroup:output_type -> cdrom.db.v1.IDPGroup
+	207, // 556: cdrom.db.v1.Database.PatchGroupMembers:output_type -> cdrom.db.v1.IDPGroup
+	338, // 557: cdrom.db.v1.Database.DeleteGroup:output_type -> google.protobuf.Empty
+	170, // 558: cdrom.db.v1.Database.CreateServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
+	170, // 559: cdrom.db.v1.Database.GetServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
+	174, // 560: cdrom.db.v1.Database.ListServiceAccounts:output_type -> cdrom.db.v1.ListServiceAccountsResponse
+	170, // 561: cdrom.db.v1.Database.UpdateServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
+	170, // 562: cdrom.db.v1.Database.RotateServiceAccountKey:output_type -> cdrom.db.v1.ServiceAccount
+	170, // 563: cdrom.db.v1.Database.DisableServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
+	170, // 564: cdrom.db.v1.Database.EnableServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
+	170, // 565: cdrom.db.v1.Database.DeleteServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
+	170, // 566: cdrom.db.v1.Database.RecordServiceAccountKeyAttempt:output_type -> cdrom.db.v1.ServiceAccount
+	338, // 567: cdrom.db.v1.Database.ResetServiceAccountLockout:output_type -> google.protobuf.Empty
+	181, // 568: cdrom.db.v1.Database.CreateScimKey:output_type -> cdrom.db.v1.ScimKey
+	181, // 569: cdrom.db.v1.Database.GetScimKey:output_type -> cdrom.db.v1.ScimKey
+	185, // 570: cdrom.db.v1.Database.ListScimKeys:output_type -> cdrom.db.v1.ListScimKeysResponse
+	181, // 571: cdrom.db.v1.Database.UpdateScimKey:output_type -> cdrom.db.v1.ScimKey
+	181, // 572: cdrom.db.v1.Database.RevokeScimKey:output_type -> cdrom.db.v1.ScimKey
+	181, // 573: cdrom.db.v1.Database.ReinstateScimKey:output_type -> cdrom.db.v1.ScimKey
+	190, // 574: cdrom.db.v1.Database.BundleScimKeys:output_type -> cdrom.db.v1.BundleScimKeysResponse
+	338, // 575: cdrom.db.v1.Database.MarkScimKeyUsed:output_type -> google.protobuf.Empty
+	193, // 576: cdrom.db.v1.Database.PruneScimKeys:output_type -> cdrom.db.v1.PruneScimKeysResponse
+	195, // 577: cdrom.db.v1.Database.NextSecretNonce:output_type -> cdrom.db.v1.NextSecretNonceResponse
+	197, // 578: cdrom.db.v1.Database.ClaimStepOnce:output_type -> cdrom.db.v1.ClaimStepOnceResponse
+	198, // 579: cdrom.db.v1.Database.CreateRole:output_type -> cdrom.db.v1.Role
+	198, // 580: cdrom.db.v1.Database.GetRole:output_type -> cdrom.db.v1.Role
+	202, // 581: cdrom.db.v1.Database.ListRoles:output_type -> cdrom.db.v1.ListRolesResponse
+	198, // 582: cdrom.db.v1.Database.UpdateRole:output_type -> cdrom.db.v1.Role
+	338, // 583: cdrom.db.v1.Database.DeleteRole:output_type -> google.protobuf.Empty
+	205, // 584: cdrom.db.v1.Database.AddRoleBinding:output_type -> cdrom.db.v1.RoleBinding
+	216, // 585: cdrom.db.v1.Database.ListRoleBindings:output_type -> cdrom.db.v1.ListRoleBindingsResponse
+	338, // 586: cdrom.db.v1.Database.DeleteRoleBinding:output_type -> google.protobuf.Empty
+	96,  // 587: cdrom.db.v1.Database.PublishRoleChange:output_type -> cdrom.db.v1.PublishEventResponse
+	219, // 588: cdrom.db.v1.Database.CreateApprovalGroup:output_type -> cdrom.db.v1.ApprovalGroup
+	219, // 589: cdrom.db.v1.Database.GetApprovalGroup:output_type -> cdrom.db.v1.ApprovalGroup
+	223, // 590: cdrom.db.v1.Database.ListApprovalGroups:output_type -> cdrom.db.v1.ListApprovalGroupsResponse
+	219, // 591: cdrom.db.v1.Database.UpdateApprovalGroup:output_type -> cdrom.db.v1.ApprovalGroup
+	338, // 592: cdrom.db.v1.Database.DeleteApprovalGroup:output_type -> google.protobuf.Empty
+	219, // 593: cdrom.db.v1.Database.AddApprovalGroupMember:output_type -> cdrom.db.v1.ApprovalGroup
+	219, // 594: cdrom.db.v1.Database.RemoveApprovalGroupMember:output_type -> cdrom.db.v1.ApprovalGroup
+	229, // 595: cdrom.db.v1.Database.EffectiveApprovalGroupMembers:output_type -> cdrom.db.v1.EffectiveApprovalGroupMembersResponse
+	338, // 596: cdrom.db.v1.Database.RecordObservedClaim:output_type -> google.protobuf.Empty
+	232, // 597: cdrom.db.v1.Database.ObservedClaimsFor:output_type -> cdrom.db.v1.ObservedClaimsForResponse
+	235, // 598: cdrom.db.v1.Database.CastApprovalVote:output_type -> cdrom.db.v1.CastApprovalVoteResponse
+	237, // 599: cdrom.db.v1.Database.ListApprovalVotes:output_type -> cdrom.db.v1.ListApprovalVotesResponse
+	238, // 600: cdrom.db.v1.Database.AppendAuditEvent:output_type -> cdrom.db.v1.AuditEvent
+	241, // 601: cdrom.db.v1.Database.ListAuditEvents:output_type -> cdrom.db.v1.ListAuditEventsResponse
+	243, // 602: cdrom.db.v1.Database.PruneAuditEvents:output_type -> cdrom.db.v1.PruneAuditEventsResponse
+	245, // 603: cdrom.db.v1.Database.AcquireJobSlots:output_type -> cdrom.db.v1.AcquireJobSlotsResponse
+	247, // 604: cdrom.db.v1.Database.ReleaseJobSlots:output_type -> cdrom.db.v1.ReleaseJobSlotsResponse
+	254, // 605: cdrom.db.v1.Database.GetQueueStatus:output_type -> cdrom.db.v1.QueueStatus
+	250, // 606: cdrom.db.v1.Database.ReconcileConcurrency:output_type -> cdrom.db.v1.ReconcileConcurrencyResponse
+	257, // 607: cdrom.db.v1.Database.ListConcurrencyLimits:output_type -> cdrom.db.v1.ListConcurrencyLimitsResponse
+	255, // 608: cdrom.db.v1.Database.CreateConcurrencyLimit:output_type -> cdrom.db.v1.ConcurrencyLimit
+	255, // 609: cdrom.db.v1.Database.UpdateConcurrencyLimit:output_type -> cdrom.db.v1.ConcurrencyLimit
+	338, // 610: cdrom.db.v1.Database.DeleteConcurrencyLimit:output_type -> google.protobuf.Empty
+	263, // 611: cdrom.db.v1.Database.ListSSHKnownHosts:output_type -> cdrom.db.v1.ListSSHKnownHostsResponse
+	261, // 612: cdrom.db.v1.Database.CreateSSHKnownHost:output_type -> cdrom.db.v1.SSHKnownHost
+	338, // 613: cdrom.db.v1.Database.DeleteSSHKnownHost:output_type -> google.protobuf.Empty
+	269, // 614: cdrom.db.v1.Database.ListSourceCredentials:output_type -> cdrom.db.v1.ListSourceCredentialsResponse
+	267, // 615: cdrom.db.v1.Database.CreateSourceCredential:output_type -> cdrom.db.v1.SourceCredential
+	267, // 616: cdrom.db.v1.Database.GetSourceCredential:output_type -> cdrom.db.v1.SourceCredential
+	267, // 617: cdrom.db.v1.Database.UpdateSourceCredential:output_type -> cdrom.db.v1.SourceCredential
+	338, // 618: cdrom.db.v1.Database.DeleteSourceCredential:output_type -> google.protobuf.Empty
+	274, // 619: cdrom.db.v1.Database.AttachPipelineSource:output_type -> cdrom.db.v1.PipelineSource
+	274, // 620: cdrom.db.v1.Database.GetPipelineSource:output_type -> cdrom.db.v1.PipelineSource
+	279, // 621: cdrom.db.v1.Database.ListPipelineSources:output_type -> cdrom.db.v1.ListPipelineSourcesResponse
+	281, // 622: cdrom.db.v1.Database.CountSourcesByCredential:output_type -> cdrom.db.v1.CountSourcesByCredentialResponse
+	275, // 623: cdrom.db.v1.Database.SetPipelineSourceState:output_type -> cdrom.db.v1.PipelineSourceState
+	275, // 624: cdrom.db.v1.Database.GetPipelineSourceState:output_type -> cdrom.db.v1.PipelineSourceState
+	338, // 625: cdrom.db.v1.Database.DetachPipelineSource:output_type -> google.protobuf.Empty
+	115, // 626: cdrom.db.v1.Database.CreateEnvironment:output_type -> cdrom.db.v1.Environment
+	115, // 627: cdrom.db.v1.Database.GetEnvironment:output_type -> cdrom.db.v1.Environment
+	119, // 628: cdrom.db.v1.Database.ListEnvironments:output_type -> cdrom.db.v1.ListEnvironmentsResponse
+	115, // 629: cdrom.db.v1.Database.UpdateEnvironment:output_type -> cdrom.db.v1.Environment
+	338, // 630: cdrom.db.v1.Database.DeleteEnvironment:output_type -> google.protobuf.Empty
+	112, // 631: cdrom.db.v1.Database.ListAgentsByEnvironment:output_type -> cdrom.db.v1.ListAgentsResponse
+	124, // 632: cdrom.db.v1.Database.ProceedJob:output_type -> cdrom.db.v1.ProceedJobResponse
+	125, // 633: cdrom.db.v1.Database.CreateAgentGroup:output_type -> cdrom.db.v1.AgentGroup
+	125, // 634: cdrom.db.v1.Database.GetAgentGroup:output_type -> cdrom.db.v1.AgentGroup
+	129, // 635: cdrom.db.v1.Database.ListAgentGroups:output_type -> cdrom.db.v1.ListAgentGroupsResponse
+	125, // 636: cdrom.db.v1.Database.UpdateAgentGroup:output_type -> cdrom.db.v1.AgentGroup
+	338, // 637: cdrom.db.v1.Database.DeleteAgentGroup:output_type -> google.protobuf.Empty
+	285, // 638: cdrom.db.v1.Database.AllocateStorageObject:output_type -> cdrom.db.v1.StorageObject
+	285, // 639: cdrom.db.v1.Database.ConfirmStorageObject:output_type -> cdrom.db.v1.StorageObject
+	285, // 640: cdrom.db.v1.Database.GetStorageObject:output_type -> cdrom.db.v1.StorageObject
+	290, // 641: cdrom.db.v1.Database.ListStorageObjects:output_type -> cdrom.db.v1.ListStorageObjectsResponse
+	285, // 642: cdrom.db.v1.Database.TouchStorageObject:output_type -> cdrom.db.v1.StorageObject
+	285, // 643: cdrom.db.v1.Database.SyncLogSize:output_type -> cdrom.db.v1.StorageObject
+	338, // 644: cdrom.db.v1.Database.DeleteStorageObject:output_type -> google.protobuf.Empty
+	285, // 645: cdrom.db.v1.Database.ResolvePackageReference:output_type -> cdrom.db.v1.StorageObject
+	466, // [466:646] is the sub-list for method output_type
+	286, // [286:466] is the sub-list for method input_type
+	286, // [286:286] is the sub-list for extension type_name
+	286, // [286:286] is the sub-list for extension extendee
+	0,   // [0:286] is the sub-list for field type_name
 }
 
 func init() { file_cdrom_db_v1_db_proto_init() }
@@ -24118,7 +24189,7 @@ func file_cdrom_db_v1_db_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cdrom_db_v1_db_proto_rawDesc), len(file_cdrom_db_v1_db_proto_rawDesc)),
 			NumEnums:      8,
-			NumMessages:   326,
+			NumMessages:   327,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

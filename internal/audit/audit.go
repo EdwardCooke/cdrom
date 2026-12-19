@@ -202,6 +202,11 @@ const (
 	// ActionRunProceed is a user's excuplicit proceed call that releases a run
 	// (or job) held by a `manual` environment (F-17).
 	ActionRunProceed = "run.proceed"
+	// ActionRunRetarget moves a run's PENDING job instances to a named
+	// environment (a repair knob: a run created against a version snapshot
+	// that predates a job gaining its environment strands its jobs unrouted;
+	// retargeting puts them on the agents' pull path).
+	ActionRunRetarget = "run.retarget"
 	// ActionRunRestore is the initiation of a RESUMPTION of a pipeline (F-22):
 	// spawning a run that re-executes the suffix of the pipeline's latest
 	// successful run from a named cut point. Recorded for BOTH the manual door
@@ -219,9 +224,9 @@ const (
 	ActionAgentCredentialRenew  = "agent-credential.renew"
 	ActionAgentCredentialRotate = "agent-credential.rotate"
 	ActionAgentCredentialRevoke = "agent-credential.revoke"
-	ActionAgentGroupCreate = "agent-group.create"
-	ActionAgentGroupUpdate = "agent-group.update"
-	ActionAgentGroupDelete = "agent-group.delete"
+	ActionAgentGroupCreate      = "agent-group.create"
+	ActionAgentGroupUpdate      = "agent-group.update"
+	ActionAgentGroupDelete      = "agent-group.delete"
 	// ActionSSHKnownHost* are the SSH known-host management actions
 	// (F-21.2.4.1): adding or removing a runtime-managed SSH host key the
 	// source-fetcher uses to verify a git-ssh server's host key.
@@ -247,8 +252,8 @@ const (
 	ActionApprovalGroupRemoveMember = "approval-group.remove-member"
 	ActionLogin                     = "auth.login"
 	ActionRegister                  = "auth.register"
-	ActionAgentRegister            = "agent.register"
-	ActionAgentDeregister          = "agent.deregister"
+	ActionAgentRegister             = "agent.register"
+	ActionAgentDeregister           = "agent.deregister"
 	// ActionJobStatus is a job status report from an execution target (a
 	// agent or agent) to the API: the target's account of the job's progress
 	// (its status, step results, and outputs).
@@ -268,7 +273,7 @@ const (
 	TargetRoleBinding    = "role-binding"
 	TargetUser           = "user"
 	TargetSecret         = "secret"
-	TargetAgent         = "agent"
+	TargetAgent          = "agent"
 	TargetLogin          = "login"
 	TargetAPIKey         = "api-key"
 	TargetServiceAccount = "service-account"
@@ -284,7 +289,7 @@ const (
 	// group of long-lived agents that carries tags.
 	// TargetAgentCredential is the target kind of an agent credential (F-30.2).
 	TargetAgentCredential = "agent-credential"
-	TargetAgentGroup = "agent-group"
+	TargetAgentGroup      = "agent-group"
 	// TargetSSHKnownHost is the target kind of a runtime-managed SSH host key
 	// (F-21.2.4.1).
 	TargetSSHKnownHost = "ssh-known-host"
@@ -314,7 +319,7 @@ const (
 const (
 	ActorKindUser           = "user"
 	ActorKindServiceAccount = "service-account"
-	ActorKindAgent         = "agent"
+	ActorKindAgent          = "agent"
 	ActorKindSystem         = "system"
 )
 

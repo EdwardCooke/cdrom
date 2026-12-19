@@ -141,8 +141,6 @@ func (a *JobTokenAuth) Claims(ctx context.Context, token string) (map[string]int
 	return extra, nil
 }
 
-
-
 // Mint requests the main job token for job from the IdP. The API
 // authenticates to the IdP with its mTLS client certificate (when the IdP
 // serves TLS). The token carries the IdP's default job-token audiences, the

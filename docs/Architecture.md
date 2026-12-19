@@ -479,7 +479,36 @@ reference it rather than redefining it.
     and `ignore_failed`, and is bound to the new run. Each instance's
     `depends_on` is **remapped from the definition job ids to the new
     instance ids**, so two runs of the same pipeline are fully independent
-    (a dependency in run A never points at a job in run B).
+    (a dependency in run A never points at a job in run B). The request may
+    carry a `release_name` — the run's free-form human label (the "release
+    name"), recorded verbatim on the run row. It is an ANNOTATION, not an
+    identity: not unique, not validated (beyond the API trimming it), and the
+    run's real identity stays its autoincrement id. The UI shows it as the
+    run's prominent title (unnamed runs read "Unnamed run"); triggers and
+    re-runs produce unnamed runs.
+  - *Routability guard (F-11 × F-17).* Two hazards strand a run's jobs
+    pending forever: (a) a version snapshot may predate a job gaining its
+    environment / target group (definitions evolve; the snapshot froze the
+    older shape), and (b) the snapshot → definition conversion must carry
+    EVERY authoring field — dropping `Environment` (or automation / approval /
+    variables / vault imports) silently misroutes the instance. Either way a
+    job can instantiate with NEITHER routing target, and the dispatcher would
+    queue it for an ephemeral worker — a target a deployment may not have.
+    Guards: the conversion is field-for-field (mirrors
+    `pseudoJobFromDefinition`, pinned by a fidelity test), and a run against a
+    version whose job has NEITHER target is REJECTED at creation
+    (InvalidArgument, the transaction rolls back) — the operator picks a
+    routable version. Runs stranded before the guards can be repaired with
+    `PUT /api/runs/{id}`: `{"retarget_environment": "<name>"}` moves the run's
+    job instances to one environment (run-wide), while
+    `{"retarget_by_key": {"<job-key>": "<name>", ...}}` addresses them
+    INDIVIDUALLY (restores a run-wide-flattened run to its intended per-job
+    topology; unknown keys match nothing, unknown environments are rejected).
+    Pending instances join the agents' pull path; for TERMINAL runs the knob
+    doubles as a bookkeeping correction — the runs list derives each run's
+    Environments column from the instances' environment, so retargeting
+    restores the intended topology even after the run finished (audited
+    `run.retarget`).
   - *The scheduler drives the instances.* `Scheduler.CreateRun` calls
     `Database.CreateRun` and then drives each instance: a job with a
     `target_group` is dispatched to the API (which fans it out to the live

@@ -413,6 +413,7 @@ func (s *Server) CreateRun(ctx context.Context, req *schedpb.CreateRunRequest) (
 		Trigger:         req.GetTrigger(),
 		Params:          req.GetParams(),
 		PipelineVersion: req.GetPipelineVersion(),
+		ReleaseName:     req.GetReleaseName(),
 	})
 	if err != nil {
 		return nil, err
@@ -812,5 +813,6 @@ func toProtoRun(run *dbpb.PipelineRun) *schedpb.Run {
 		SourceRunId:     run.GetSourceRunId(),
 		PipelineVersion: run.GetPipelineVersion(),
 		RestoresRunId:   run.GetRestoresRunId(),
+		ReleaseName:     run.GetReleaseName(),
 	}
 }

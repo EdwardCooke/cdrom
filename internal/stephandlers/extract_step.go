@@ -20,7 +20,7 @@ const TypeExtract = executor.TypeExtract
 
 // Param keys the extract handler reads from a step's Params map.
 const (
-	ParamArchive        = "archive"
+	ParamArchive         = "archive"
 	ParamStripComponents = "stripComponents"
 )
 

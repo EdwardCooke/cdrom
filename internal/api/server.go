@@ -305,6 +305,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/pipelines/{id}/runs", s.createRun)
 	mux.HandleFunc("GET /api/pipelines/{id}/runs", s.listRuns)
 	mux.HandleFunc("GET /api/runs/{id}", s.getRun)
+	mux.HandleFunc("PUT /api/runs/{id}", s.updateRun)
 	// Restoration (F-22): the MANUAL door — a user re-executes the suffix of
 	// the pipeline's latest successful run from a named cut point.
 	mux.HandleFunc("POST /api/pipelines/{id}/restart", s.restartPipeline)
@@ -1240,11 +1241,14 @@ func (s *Server) listPipelines(w http.ResponseWriter, r *http.Request) {
 // run was started (e.g. "manual"); Params are the run's parameters (F-10);
 // PipelineVersion, when set (> 0), is the specific version of the pipeline to
 // execute (F-11) — a re-run of an old run against its original version. When
-// 0 the run executes the pipeline's current version.
+// 0 the run executes the pipeline's current version. ReleaseName is the run's
+// free-form human label (the "release name"): recorded verbatim on the run
+// when provided (an annotation, not an identity — not unique, not validated).
 type runRequest struct {
 	Trigger         string            `json:"trigger,omitempty"`
 	Params          map[string]string `json:"params,omitempty"`
 	PipelineVersion int32             `json:"pipeline_version,omitempty"`
+	ReleaseName     string            `json:"release_name,omitempty"`
 }
 
 // createRun triggers a new execution of a pipeline (F-07): it asks the
@@ -1280,6 +1284,7 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 		Trigger:         req.Trigger,
 		Params:          req.Params,
 		PipelineVersion: req.PipelineVersion,
+		ReleaseName:     strings.TrimSpace(req.ReleaseName),
 	})
 	if err != nil {
 		grpcError(w, err)
@@ -1296,7 +1301,7 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 		PipelineID: pipelineID,
 		RunID:      run.GetId(),
 		Outcome:    audit.OutcomeSuccess,
-		Details:    auditJSON(map[string]any{"trigger": trigger, "params": req.Params, "pipeline_version": req.PipelineVersion}),
+		Details:    auditJSON(map[string]any{"trigger": trigger, "params": req.Params, "pipeline_version": req.PipelineVersion, "release_name": req.ReleaseName}),
 	})
 	s.publish(Event{Type: EventRunStatus, RunID: run.GetId(), Status: runStatusName(run.GetStatus())})
 	writeJSON(w, http.StatusCreated, run)
@@ -1437,6 +1442,69 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 		grpcError(w, err)
 		return
 	}
+	writeJSON(w, http.StatusOK, run)
+}
+
+// updateRunRequest is the body of PUT /api/runs/{id}. It carries the retarget
+// knobs (moving the run's PENDING jobs to real environments); the
+// status/timestamp fields of the Database RPC are driven by the scheduler, not
+// by hand. Exactly one granularity is honored per call: retarget_by_key
+// (individual, per job key) WINS when both are present; otherwise
+// retarget_environment (run-wide).
+type updateRunRequest struct {
+	RetargetEnvironment string            `json:"retarget_environment,omitempty"`
+	RetargetByKey       map[string]string `json:"retarget_by_key,omitempty"`
+}
+
+// updateRun patches a run (F-07). The operative knobs are the retarget pair:
+// a run created against a version snapshot that predates a job gaining its
+// environment instantiates jobs with NO routing target (no environment, no
+// target group) — the dispatcher queues them for an ephemeral worker and no
+// target claims them, stranding them pending forever. Retargeting the run's
+// instances at real environments puts the pending ones on the agents' pull
+// path (ListPendingByGroup matches environment OR group); for TERMINAL runs
+// the knob doubles as a bookkeeping correction (the runs list derives each
+// run's Environments column from the instances' environment).
+// retarget_by_key repairs jobs INDIVIDUALLY (restores a run-wide-flattened
+// run to its intended per-job topology); retarget_environment moves ALL
+// instances at once. Audited like the other mutating run endpoints.
+func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
+	runID, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	if !s.requirePermission(w, r, authz.PermRunsTrigger, authz.Resource{}) {
+		return
+	}
+	var req updateRunRequest
+	if r.Body != nil {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+			httpError(w, http.StatusBadRequest, "invalid body: %v", err)
+			return
+		}
+	}
+	if req.RetargetEnvironment == "" && len(req.RetargetByKey) == 0 {
+		httpError(w, http.StatusBadRequest, "retarget_environment or retarget_by_key is required")
+		return
+	}
+	run, err := s.clients.Database.UpdateRun(r.Context(), &dbpb.UpdateRunRequest{
+		Id:                  runID,
+		RetargetEnvironment: req.RetargetEnvironment,
+		RetargetByKey:       req.RetargetByKey,
+	})
+	if err != nil {
+		grpcError(w, err)
+		return
+	}
+	s.recordAudit(r, audit.Event{
+		Action:     audit.ActionRunRetarget,
+		TargetKind: audit.TargetRun,
+		TargetID:   strconv.FormatInt(runID, 10),
+		RunID:      runID,
+		Outcome:    audit.OutcomeSuccess,
+		Details:    auditJSON(map[string]any{"retarget_environment": req.RetargetEnvironment, "retarget_by_key": req.RetargetByKey}),
+	})
+	s.publish(Event{Type: EventRunStatus, RunID: run.GetId(), Status: runStatusName(run.GetStatus())})
 	writeJSON(w, http.StatusOK, run)
 }
 

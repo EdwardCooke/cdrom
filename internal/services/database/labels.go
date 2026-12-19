@@ -445,7 +445,7 @@ func toProtoAgentGroup(group *models.AgentGroup) *dbpb.AgentGroup {
 		Id:          int64(group.ID),
 		Name:        group.Name,
 		Description: group.Description,
-		Labels:        group.Labels,
+		Labels:      group.Labels,
 		CreatedAt:   timestamppb.New(group.CreatedAt),
 		UpdatedAt:   timestamppb.New(group.UpdatedAt),
 	}

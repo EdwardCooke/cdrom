@@ -686,6 +686,10 @@ func (s *Server) CreateRun(ctx context.Context, req *dbpb.CreateRunRequest) (*db
 			Trigger:         req.GetTrigger(),
 			TriggerName:     req.GetTrigger(),
 			Params:          req.GetParams(),
+			// The run's free-form release label (verbatim; an annotation,
+			// not an identity — no uniqueness, no validation beyond the
+			// caller's own trimming).
+			ReleaseName: req.GetReleaseName(),
 		}
 		// The version the run's job instances are created from (F-11): the
 		// specific version requested (a re-run of an old run reproduces that
@@ -1163,6 +1167,22 @@ func (s *Server) createRunAndInstances(ctx context.Context, tx *gorm.DB, pipelin
 	defToInstance := make(map[uint]uint, len(def.jobs))
 	for i := range def.jobs {
 		jobDef := &def.jobs[i]
+		// ROUTABILITY GUARD (F-11 × F-17): a version snapshot may predate a
+		// job gaining its environment / target group (definitions evolve; the
+		// snapshot froze the OLDER shape). Such a job instantiates with NEITHER
+		// routing target, and the dispatcher would queue it for an ephemeral
+		// worker — a target this deployment may not have — stranding it pending
+		// forever with no consumer. Fail the run CREATION loudly instead (the
+		// transaction rolls back; nothing is stranded): the operator picks a
+		// routable version or renames the pipeline. Guarded to VERSION-bound
+		// runs: a current-version run's definitions are the live ones (edited
+		// through the validating paths), so the guard never fires there.
+		if requestedVersion > 0 && jobDef.Environment == "" && jobDef.TargetGroup == "" {
+			return nil, nil, status.Errorf(codes.InvalidArgument,
+				"version %d of pipeline %d is not routable: job %q has no environment or target group "+
+					"(choose a version whose jobs target an environment or agent group)",
+				requestedVersion, pipelineID, jobDef.Key)
+		}
 		job := &models.Job{
 			PipelineID:  &pipelineID,
 			RunID:       &run.ID,
@@ -1352,6 +1372,15 @@ func (s *Server) runDefinitionFor(tx *gorm.DB, pipeline *models.Pipeline, reques
 			Name:        snapshot.Name,
 			TargetGroup: snapshot.TargetGroup,
 			Spec:        snapshot.Spec,
+			// EVERY authoring field participates in the conversion — losing any
+			// of them here silently strands the instantiated job (e.g. a
+			// dropped Environment queues the job for an ephemeral worker that
+			// may not exist, F-11 × F-17). Mirrors pseudoJobFromDefinition.
+			Environment:  snapshot.Environment,
+			Automation:   snapshot.Automation,
+			Approval:     snapshot.Approval,
+			Variables:    snapshot.Variables,
+			VaultImports: snapshot.VaultImports,
 			// The job's labels (F-29) are captured from the snapshot so a run
 			// bound to this version combines the labels that were active when it
 			// started.
@@ -1685,10 +1714,70 @@ func (s *Server) UpdateRun(ctx context.Context, req *dbpb.UpdateRunRequest) (*db
 			return nil, grpcErr(err)
 		}
 	}
+	// RETARGET (repair knobs): move the run's job instances to real
+	// environments. A run created against a version snapshot that predates a
+	// job gaining its environment instantiates jobs with NO routing target (no
+	// environment, no target group): the dispatcher queues them for an ephemeral
+	// worker and no target claims them — they strand pending forever.
+	// Re-pointing the instances at real environments puts them on the agents'
+	// pull path (ListPendingByGroup matches environment OR group). ALSO a
+	// BOOKKEEPING correction for TERMINAL runs: a run-wide retarget collapses
+	// every instance onto one environment, and the runs list derives each
+	// run's Environments column from the instances' environment — so
+	// restoring the intended per-job topology (retarget_by_key) fixes the
+	// display for runs that already FINISHED. Applies to instances in ANY
+	// status (routing only matters while pending; for terminal runs it is a
+	// truthful-record repair); every environment named must EXIST (typo
+	// protection). Two granularities: retarget_environment moves ALL instances
+	// to one environment (run-wide); retarget_by_key addresses them INDIVIDUALLY
+	// by job key (restores a flattened run to its intended per-job topology).
+	// Individual WINS when both are set.
+	if byKey := req.GetRetargetByKey(); len(byKey) > 0 {
+		names := make([]string, 0, len(byKey))
+		for _, env := range byKey {
+			names = append(names, env)
+		}
+		if err := s.requireEnvironmentsExist(ctx, names); err != nil {
+			return nil, err
+		}
+		for key, env := range byKey {
+			if err := s.db.WithContext(ctx).Model(&models.Job{}).
+				Where("run_id = ? AND key = ?", req.GetId(), key).
+				Update("environment", env).Error; err != nil {
+				return nil, grpcErr(err)
+			}
+		}
+	} else if env := req.GetRetargetEnvironment(); env != "" {
+		if err := s.requireEnvironmentsExist(ctx, []string{env}); err != nil {
+			return nil, err
+		}
+		if err := s.db.WithContext(ctx).Model(&models.Job{}).
+			Where("run_id = ?", req.GetId()).
+			Update("environment", env).Error; err != nil {
+			return nil, grpcErr(err)
+		}
+	}
 	if err := s.db.WithContext(ctx).First(&run, req.GetId()).Error; err != nil {
 		return nil, grpcErr(err)
 	}
 	return toProtoRun(&run), nil
+}
+
+// requireEnvironmentsExist validates that every named environment EXISTS
+// (typo protection for the retarget knobs): the first missing name aborts with
+// InvalidArgument naming it.
+func (s *Server) requireEnvironmentsExist(ctx context.Context, names []string) error {
+	for _, name := range names {
+		var count int64
+		if err := s.db.WithContext(ctx).Model(&models.Environment{}).
+			Where("name = ?", name).Count(&count).Error; err != nil {
+			return grpcErr(err)
+		}
+		if count == 0 {
+			return status.Errorf(codes.InvalidArgument, "unknown environment %q", name)
+		}
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------------------
@@ -7306,6 +7395,7 @@ func toProtoRun(run *models.PipelineRun) *dbpb.PipelineRun {
 		SourceVersion:   run.SourceVersion,
 		SourceFileHash:  run.SourceFileHash,
 		Artifacts:       run.Artifacts,
+		ReleaseName:     run.ReleaseName,
 	}
 	if run.Pipeline != nil {
 		// The pipeline's name (F-09): the scheduler's event loop matches a

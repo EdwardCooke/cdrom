@@ -7,7 +7,7 @@ import {createRoot} from 'react-dom/client';
 // ThemeProvider via data-color-mode) resolves.
 import '@primer/primitives/dist/css/functional/themes/light.css';
 import '@primer/primitives/dist/css/functional/themes/dark.css';
-import {BaseStyles, Banner, Button, Select, ThemeProvider, UnderlineNav, VisuallyHidden} from '@primer/react';
+import {BaseStyles, Banner, Button, Select, TextInput, ThemeProvider, UnderlineNav, VisuallyHidden} from '@primer/react';
 import {GitBranchIcon, KeyIcon, LockIcon, OrganizationIcon, PackageIcon, PersonIcon, PlusIcon, PlayIcon, RocketIcon, ShieldIcon, ShieldLockIcon, SyncIcon} from '@primer/octicons-react';
 import Auth from './auth';
 import CreatePipeline from './create-pipeline';
@@ -387,10 +387,20 @@ function PipelineRuns({pipelineId}) {
   const [releasing, setReleasing] = useState(false);
   const [releaseError, setReleaseError] = useState('');
   const [releasedRun, setReleasedRun] = useState(null);
-  // The active sort column + direction. Defaults to the natural order (run
-  // id, descending — newest first) so the list always has a visible sort
-  // order; clicking a header toggles it.
-  const [sort, setSort] = useState({column: 'id', direction: 'desc'});
+  // The release name typed into the panel: the run's free-form human label
+  // (shown as the run's title in the list). Trimmed before sending; empty =
+  // an unnamed run.
+  const [releaseName, setReleaseName] = useState('');
+  // Whether the release panel is expanded. Collapsed by default so the
+  // common "ship the latest" flow stays one click. Releases ALWAYS execute
+  // the pipeline's CURRENT (latest) version — the version picker was
+  // deliberately removed; re-executing an old snapshot happens via the API
+  // (pipeline_version), not the UI.
+  const [releasePanelOpen, setReleasePanelOpen] = useState(false);
+  // The active sort column + direction. Defaults to Created descending
+  // (newest first) so the list always has a visible sort order; clicking a
+  // header toggles it.
+  const [sort, setSort] = useState({column: 'created', direction: 'desc'});
 
   function changeSort(column, direction) {
     setSort({column, direction});
@@ -439,17 +449,24 @@ function PipelineRuns({pipelineId}) {
     return () => controller.abort();
   }, [pipelineId, revision]);
 
-  // Kick off a run of the pipeline's current version (a "release"). The run
-  // appears in the list once the revision bumps and the list re-fetches.
+  // Kick off a run (a "release"): it ALWAYS executes the pipeline's CURRENT
+  // (latest) version — the version picker was deliberately removed, so the
+  // body carries no pipeline_version. The run appears in the list once the
+  // revision bumps and the list re-fetches.
   async function createRelease() {
     setReleasing(true);
     setReleaseError('');
     setReleasedRun(null);
+    const body = {trigger: 'manual'};
+    // The release name (trimmed): the run's free-form human label. Omitted
+    // when empty (the run is unnamed).
+    const trimmedName = releaseName.trim();
+    if (trimmedName) body.release_name = trimmedName;
     try {
       const response = await fetch(`/api/pipelines/${pipelineId}/runs`, {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({trigger: 'manual'}),
+        body: JSON.stringify(body),
       });
       if (!response.ok) {
         const detail = await response.json().catch(() => null);
@@ -458,6 +475,9 @@ function PipelineRuns({pipelineId}) {
       const run = await response.json();
       setReleasedRun(run);
       setRevision(value => value + 1);
+      // Reset the panel for the next release: clear the name and collapse.
+      setReleaseName('');
+      setReleasePanelOpen(false);
     } catch (reason) {
       setReleaseError(reason.message);
     } finally {
@@ -564,10 +584,10 @@ function PipelineRuns({pipelineId}) {
   // Sort accessors for the runs list (one per column header). Numbers sort
   // numerically, strings alphabetically (sortItems' contract); the Created
   // accessor reduces the protobuf Timestamp to epoch millis so dates sort
-  // chronologically. Missing values sort last in both directions.
+  // chronologically. Missing values sort last in both directions. The Release
+  // accessor sorts by the run's name; unnamed runs ('') cluster together.
   const RUN_SORT_ACCESSORS = {
-    id: run => parseInt(field(run, 'id', 'Id'), 10) || 0,
-    version: run => field(run, 'pipeline_version', 'PipelineVersion'),
+    release: run => field(run, 'release_name', 'ReleaseName') || '',
     status: run => RUN_STATUS_LABELS[field(run, 'status', 'Status')] || '',
     environments: run => (environmentsByRun.get(String(field(run, 'id', 'Id'))) || [])
       .map(({environment}) => environment).join(', '),
@@ -584,17 +604,61 @@ function PipelineRuns({pipelineId}) {
         <h2>Runs</h2>
         {status === 'ready' && <span className="count">{runs.length}</span>}
         <div className="heading-actions">
-          <Button leadingVisual={RocketIcon} size="small" variant="primary" onClick={createRelease} disabled={releasing}>
-            {releasing ? 'Releasing…' : 'Create release'}
+          <Button
+            leadingVisual={RocketIcon}
+            size="small"
+            variant="primary"
+            onClick={() => setReleasePanelOpen(open => !open)}
+            aria-expanded={releasePanelOpen}
+            disabled={status === 'loading'}
+          >
+            Create release
           </Button>
           <Button leadingVisual={SyncIcon} size="small" onClick={() => setRevision(value => value + 1)} disabled={status === 'loading'}>
             Refresh
           </Button>
         </div>
       </div>
+      {/* The release panel: expanding "Create release" reveals the release
+          name (the run's free-form human label — the prominent title in the
+          runs list). A release ALWAYS ships the pipeline's latest version;
+          the version picker was deliberately removed (re-executing an old
+          snapshot happens via the API, not the UI). */}
+      {releasePanelOpen && (
+        <div className="release-panel">
+          <div className="field">
+            <label htmlFor="release-name">Release name <span className="optional">(optional)</span></label>
+            <TextInput
+              id="release-name"
+              value={releaseName}
+              onChange={event => setReleaseName(event.target.value)}
+              placeholder="e.g. Q4-hardening, hotfix-12-19"
+              maxLength={255}
+              disabled={releasing}
+            />
+            <span className="field-hint">
+              Names this release. Shown as the run&apos;s title; leave empty to
+              run unnamed. Free-form — duplicates are allowed.
+            </span>
+          </div>
+          <div className="release-panel-actions">
+            <Button
+              size="small"
+              variant="primary"
+              onClick={createRelease}
+              disabled={releasing}
+            >
+              {releasing ? 'Releasing…' : 'Release'}
+            </Button>
+            <Button size="small" onClick={() => setReleasePanelOpen(false)} disabled={releasing}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
       {releaseError && <Banner variant="critical" title={releaseError} onDismiss={() => setReleaseError('')}/>}
       {releasedRun && (
-        <Banner variant="success" title={`Release kicked off — run #${field(releasedRun, 'id', 'Id')}`}>
+        <Banner variant="success" title={`Release kicked off — ${field(releasedRun, 'release_name', 'ReleaseName') || 'unnamed run'}`}>
           The run is starting; it will appear in the list below.
         </Banner>
       )}
@@ -639,8 +703,7 @@ function PipelineRuns({pipelineId}) {
         {status === 'ready' && runs.length > 0 && (
           <div className="list-header-row run-header-row">
             <span className="list-header-spacer" aria-hidden="true" />
-            <SortableHeader label="Run" column="id" sort={sort} onSort={changeSort} />
-            <SortableHeader label="Version" column="version" sort={sort} onSort={changeSort} />
+            <SortableHeader label="Release" column="release" sort={sort} onSort={changeSort} />
             <SortableHeader label="Status" column="status" sort={sort} onSort={changeSort} />
             <SortableHeader label="Environments" column="environments" sort={sort} onSort={changeSort} />
             <SortableHeader label="Created" column="created" sort={sort} onSort={changeSort} />
@@ -662,7 +725,12 @@ function PipelineRuns({pipelineId}) {
           // number; fall back to the raw value for an unknown status.
           const runStatus = field(run, 'status', 'Status');
           const statusLabel = RUN_STATUS_LABELS[runStatus] || String(runStatus ?? '');
-          const version = field(run, 'pipeline_version', 'PipelineVersion');
+          // The run's PROMINENT title is its release name (the free-form human
+          // label set at release time). Unnamed runs fall back to a muted
+          // "Unnamed run" (the run's identity stays its id — used for the link
+          // and the DOM key, never displayed).
+          const releaseName = field(run, 'release_name', 'ReleaseName');
+          const title = releaseName || 'Unnamed run';
           // The environments this run's jobs touch, EACH tagged with its
           // deployment state (deployed / in flight / gated / not started) —
           // the chip paints accordingly (green = landed, amber = rolling out
@@ -689,10 +757,9 @@ function PipelineRuns({pipelineId}) {
                     navigate({page: 'pipelines', view: 'run', id: String(pipelineId), runId: String(runId)});
                   }}
                 >
-                  <strong>Run #{runId}</strong>
+                  <strong className={releaseName ? undefined : 'run-title-unnamed'}>{title}</strong>
                 </a>
               </div>
-              <div className="run-cell run-cell-version">v{version}</div>
               <div className="run-cell run-cell-status">
                 <span className={`kind-chip run-status-${runStatus}`}>
                   {statusLabel}

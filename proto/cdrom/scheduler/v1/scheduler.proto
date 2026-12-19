@@ -313,6 +313,11 @@ message Run {
   // previous successful run whose snapshot it re-executes. 0 for an ordinary
   // run. Mirrored from cdrom.db.v1.PipelineRun.restores_run_id.
   int64 restores_run_id = 13;
+  // release_name is the run's free-form human label (the "release name"):
+  // what the operator calls this shipment. An annotation, not an identity —
+  // mirrored from cdrom.db.v1.PipelineRun.release_name. Empty for runs
+  // started without one.
+  string release_name = 14;
 }
 
 message CreateRunRequest {
@@ -329,6 +334,10 @@ message CreateRunRequest {
   // original version (a re-run of an old run reproduces the old definition).
   // When 0 the run executes the pipeline's current version.
   int32 pipeline_version = 4;
+  // release_name is the run's free-form human label (the "release name"):
+  // recorded verbatim on the run when provided. An annotation, not an
+  // identity — not unique, not validated beyond trimming.
+  string release_name = 5;
 }
 
 // TriggerRunRequest is the request for the scheduler's TriggerRun RPC (F-09):

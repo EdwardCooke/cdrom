@@ -669,6 +669,13 @@ type PipelineRun struct {
 	SourceRunID *uint `gorm:"index" json:"source_run_id,omitempty"`
 	// Params are the run's parameters (F-10); empty until parameters land.
 	Params map[string]string `gorm:"type:text;serializer:json" json:"params,omitempty"`
+	// ReleaseName is the run's free-form human label (the "release name"):
+	// what the operator calls this shipment ("Q4-hardening", "hotfix-12-19").
+	// It is an ANNOTATION, not an identity — not unique, not enforced, and
+	// the run's real identity stays its autoincrement ID. Set at run creation
+	// (the release panel's name field); empty for runs started without one
+	// (triggers, re-runs, REST callers that omit it).
+	ReleaseName string `gorm:"column:release_name;size:255" json:"release_name,omitempty"`
 	// UpstreamClaims are the claims of the OIDC token a webhook caller
 	// presented to start this run (F-09); empty for a run not started by a
 	// webhook. They are the token's full claims as a JSON object, so a claim

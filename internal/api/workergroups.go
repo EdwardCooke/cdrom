@@ -73,7 +73,7 @@ func (s *Server) createAgentGroup(w http.ResponseWriter, r *http.Request) {
 	group, err := s.clients.Database.CreateAgentGroup(r.Context(), &dbpb.CreateAgentGroupRequest{
 		Name:        req.Name,
 		Description: req.Description,
-		Labels:        req.Labels,
+		Labels:      req.Labels,
 	})
 	if err != nil {
 		grpcError(w, err)
@@ -128,7 +128,7 @@ func (s *Server) updateAgentGroup(w http.ResponseWriter, r *http.Request) {
 	group, err := s.clients.Database.UpdateAgentGroup(r.Context(), &dbpb.UpdateAgentGroupRequest{
 		Name:        name,
 		Description: req.Description,
-		Labels:        req.Labels,
+		Labels:      req.Labels,
 	})
 	if err != nil {
 		grpcError(w, err)
@@ -178,6 +178,6 @@ func auditAgentGroupValue(group *dbpb.AgentGroup) string {
 	return auditJSON(map[string]any{
 		"name":        group.GetName(),
 		"description": group.GetDescription(),
-		"labels":        group.GetLabels(),
+		"labels":      group.GetLabels(),
 	})
 }

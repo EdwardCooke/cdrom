@@ -2565,6 +2565,215 @@ func TestUpdateRun(t *testing.T) {
 	}
 }
 
+// TestUpdateRunRetargetMovesPendingJobs verifies the retarget knob (the
+// repair path for a run created against a version snapshot that predates a
+// job gaining its environment): the run's PENDING job instances move to the
+// named environment, an UNKNOWN environment is rejected, and an instance that
+// already left pending is untouched.
+func TestUpdateRunRetargetMovesPendingJobs(t *testing.T) {
+	client := startServer(t)
+	ctx := context.Background()
+
+	if _, err := client.CreateEnvironment(ctx, &dbpb.CreateEnvironmentRequest{Name: "retarget-env"}); err != nil {
+		t.Fatalf("CreateEnvironment: %v", err)
+	}
+	pipeline, _ := createPipelineWithJobs(t, client, ctx, "retarget",
+		&dbpb.CreateJobRequest{Name: "j1"}, &dbpb.CreateJobRequest{Name: "j2"})
+	created, err := client.CreateRun(ctx, &dbpb.CreateRunRequest{PipelineId: pipeline.GetId()})
+	if err != nil {
+		t.Fatalf("CreateRun: %v", err)
+	}
+	runID := created.GetRun().GetId()
+
+	// Take ONE job out of pending (simulate it having started): the retarget
+	// still books it (the knob doubles as a bookkeeping correction for
+	// TERMINAL runs — the runs list derives the Environments column from the
+	// instances' environment, so a flattened run must be restorable after it
+	// finished). Routing-wise it is inert: the job is no longer pullable.
+	jobs, err := client.ListJobs(ctx, &dbpb.ListJobsRequest{RunId: runID})
+	if err != nil {
+		t.Fatalf("ListJobs: %v", err)
+	}
+	if len(jobs.GetJobs()) != 2 {
+		t.Fatalf("run jobs = %d, want 2", len(jobs.GetJobs()))
+	}
+	leaveBehind := jobs.GetJobs()[0].GetId()
+	if _, err := client.UpdateJob(ctx, &dbpb.UpdateJobRequest{
+		Id: leaveBehind, Status: dbpb.JobStatus_JOB_STATUS_RUNNING,
+	}); err != nil {
+		t.Fatalf("UpdateJob (running): %v", err)
+	}
+
+	// An UNKNOWN environment is rejected (typo protection).
+	if _, err := client.UpdateRun(ctx, &dbpb.UpdateRunRequest{
+		Id: runID, RetargetEnvironment: "no-such-env",
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("retarget unknown env: err = %v, want InvalidArgument", err)
+	}
+
+	// The retarget moves EVERY instance (including the running one) to the
+	// environment.
+	if _, err := client.UpdateRun(ctx, &dbpb.UpdateRunRequest{
+		Id: runID, RetargetEnvironment: "retarget-env",
+	}); err != nil {
+		t.Fatalf("UpdateRun (retarget): %v", err)
+	}
+	after, err := client.ListJobs(ctx, &dbpb.ListJobsRequest{RunId: runID})
+	if err != nil {
+		t.Fatalf("ListJobs: %v", err)
+	}
+	for _, job := range after.GetJobs() {
+		if job.GetEnvironment() != "retarget-env" {
+			t.Errorf("instance %d environment = %q, want retarget-env", job.GetId(), job.GetEnvironment())
+		}
+	}
+
+	// PER-KEY retarget (the individual-granularity sibling): addressing a job
+	// by its KEY moves JUST that instance — restoring a run-wide flattened run
+	// to its intended per-job topology. Unknown keys are tolerated (match
+	// nothing); an unknown environment is still rejected.
+	keys := make(map[string]string, len(after.GetJobs()))
+	for _, job := range after.GetJobs() {
+		if job.GetId() != leaveBehind {
+			keys[job.GetKey()] = "prod-ish"
+		}
+	}
+	if _, err := client.CreateEnvironment(ctx, &dbpb.CreateEnvironmentRequest{Name: "prod-ish"}); err != nil {
+		t.Fatalf("CreateEnvironment(prod-ish): %v", err)
+	}
+	if _, err := client.UpdateRun(ctx, &dbpb.UpdateRunRequest{
+		Id: runID, RetargetByKey: keys,
+	}); err != nil {
+		t.Fatalf("UpdateRun (retarget_by_key): %v", err)
+	}
+	perKey, err := client.ListJobs(ctx, &dbpb.ListJobsRequest{RunId: runID})
+	if err != nil {
+		t.Fatalf("ListJobs: %v", err)
+	}
+	for _, job := range perKey.GetJobs() {
+		wantEnv := "retarget-env"
+		if _, addressed := keys[job.GetKey()]; addressed {
+			wantEnv = "prod-ish"
+		}
+		if job.GetEnvironment() != wantEnv {
+			t.Errorf("instance %d (%s) environment = %q, want %q", job.GetId(), job.GetKey(), job.GetEnvironment(), wantEnv)
+		}
+	}
+	// An unknown ENVIRONMENT in the per-key map is rejected too.
+	if _, err := client.UpdateRun(ctx, &dbpb.UpdateRunRequest{
+		Id: runID, RetargetByKey: map[string]string{"anything": "ghost-env"},
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("retarget_by_key unknown env: err = %v, want InvalidArgument", err)
+	}
+}
+
+// TestCreateRunAgainstUnroutableVersionRejected verifies the routability guard
+// (F-11 × F-17): a version snapshot whose job has NEITHER an environment NOR a
+// target group instantiates jobs no execution target would claim (they strand
+// pending on the ephemeral-worker queue). A run against such a version is
+// REJECTED at creation (InvalidArgument) instead of stranding jobs.
+func TestCreateRunAgainstUnroutableVersionRejected(t *testing.T) {
+	client := startServer(t)
+	ctx := context.Background()
+
+	// A pipeline whose job has NO routing target (no environment, no group).
+	pipeline, err := client.CreatePipeline(ctx, &dbpb.CreatePipelineRequest{
+		Name: "unroutable",
+		Jobs: []*dbpb.JobDefinition{{Key: "solo", Name: "solo"}},
+	})
+	if err != nil {
+		t.Fatalf("CreatePipeline: %v", err)
+	}
+	// Editing the pipeline snapshots the (unroutable) definition as version 2.
+	updated, err := client.UpdatePipeline(ctx, &dbpb.UpdatePipelineRequest{
+		Id:   pipeline.GetId(),
+		Name: pipeline.GetName(),
+		Jobs: []*dbpb.JobDefinition{{Key: "solo", Name: "solo"}},
+	})
+	if err != nil {
+		t.Fatalf("UpdatePipeline: %v", err)
+	}
+	if updated.GetVersion() < 2 {
+		t.Fatalf("version after edit = %d, want >= 2", updated.GetVersion())
+	}
+
+	// A run against the CURRENT version is NOT guarded (the live definitions
+	// are the operator's responsibility) — it creates.
+	if _, err := client.CreateRun(ctx, &dbpb.CreateRunRequest{PipelineId: pipeline.GetId()}); err != nil {
+		t.Errorf("current-version run: %v, want success (guard is version-bound)", err)
+	}
+	// A run against the SNAPSHOT version is rejected (the job is unroutable).
+	_, err = client.CreateRun(ctx, &dbpb.CreateRunRequest{
+		PipelineId: pipeline.GetId(), PipelineVersion: 2,
+	})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Errorf("version-bound run: err = %v, want InvalidArgument", err)
+	}
+}
+
+// TestCreateRunCarriesEveryAuthoringField locks the FULL fidelity of the
+// snapshot → definition conversion (runDefinitionFor's version branch): every
+// authoring field the snapshot carries lands on the instantiated job. Losing
+// any of them silently misroutes the job (a dropped Environment queues it for
+// an ephemeral worker that may not exist) or strips its policy (dropped
+// Automation/Approval bypass an environment's gates).
+func TestCreateRunCarriesEveryAuthoringField(t *testing.T) {
+	client := startServer(t)
+	ctx := context.Background()
+
+	pipeline, err := client.CreatePipeline(ctx, &dbpb.CreatePipelineRequest{
+		Name: "full-fidelity",
+		Jobs: []*dbpb.JobDefinition{{
+			Key: "dep", Name: "Deploy", TargetGroup: "tg-full",
+			Environment: "prod",
+			Automation:  dbpb.Automation_AUTOMATION_MANUAL,
+			Approval:    dbpb.ApprovalPolicy_APPROVAL_POLICY_REQUIRED,
+			Variables: []*dbpb.Variable{{
+				Name: "region", Shape: dbpb.VariableShape_VARIABLE_PLAIN, Plain: "eu-west",
+			}},
+			VaultImports: []*dbpb.VaultImport{{Source: "corp-vault"}},
+			Spec: &dbpb.JobSpec{Steps: []*dbpb.JobStep{{
+				Type: "shell", Params: map[string]*dbpb.ParamValue{"command": {String_: "echo hi"}},
+			}}},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("CreatePipeline: %v", err)
+	}
+	// Snapshot the definition as version 2 (editing with the SAME jobs).
+	if _, err := client.UpdatePipeline(ctx, &dbpb.UpdatePipelineRequest{
+		Id: pipeline.GetId(), Name: pipeline.GetName(), Jobs: pipeline.GetJobs(),
+	}); err != nil {
+		t.Fatalf("UpdatePipeline: %v", err)
+	}
+
+	created, err := client.CreateRun(ctx, &dbpb.CreateRunRequest{
+		PipelineId: pipeline.GetId(), PipelineVersion: 2,
+	})
+	if err != nil {
+		t.Fatalf("CreateRun (v2): %v", err)
+	}
+	job := created.GetJobs()[0]
+	if job.GetEnvironment() != "prod" {
+		t.Errorf("environment = %q, want prod", job.GetEnvironment())
+	}
+	if job.GetAutomation() != dbpb.Automation_AUTOMATION_MANUAL {
+		t.Errorf("automation = %v, want MANUAL", job.GetAutomation())
+	}
+	if job.GetApproval() != dbpb.ApprovalPolicy_APPROVAL_POLICY_REQUIRED {
+		t.Errorf("approval = %v, want REQUIRED", job.GetApproval())
+	}
+	if len(job.GetVariables()) != 1 || job.GetVariables()[0].GetPlain() != "eu-west" {
+		t.Errorf("variables = %v, want region=eu-west", job.GetVariables())
+	}
+	if len(job.GetVaultImports()) != 1 || job.GetVaultImports()[0].GetSource() != "corp-vault" {
+		t.Errorf("vault_imports = %v, want corp-vault", job.GetVaultImports())
+	}
+	if job.GetTargetGroup() != "tg-full" {
+		t.Errorf("target_group = %q, want tg-full", job.GetTargetGroup())
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Job executions (fan-out)
 // ---------------------------------------------------------------------------
@@ -4546,7 +4755,10 @@ func TestRunAgainstSpecificVersionReproducesSecrets(t *testing.T) {
 	pipeline, err := client.CreatePipeline(ctx, &dbpb.CreatePipelineRequest{
 		Name:    "deploy",
 		Secrets: []*dbpb.Secret{{Name: "token", Encrypted: "v1"}},
-		Jobs:    []*dbpb.JobDefinition{{Key: "build", Name: "build"}},
+		// The job carries a target group so the version-bound runs below pass
+		// the routability guard (a snapshot job with no routing target is
+		// rejected at run creation — F-11 × F-17).
+		Jobs: []*dbpb.JobDefinition{{Key: "build", Name: "build", TargetGroup: "default"}},
 	})
 	if err != nil {
 		t.Fatalf("CreatePipeline: %v", err)

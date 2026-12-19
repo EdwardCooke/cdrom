@@ -32,8 +32,8 @@ const (
 	argon2Variant = "argon2id"
 	argon2Version = 19
 
-	passwordParamMemKiB = 19456 // 19 MiB (OWASP minimum)
-	passwordParamTime   = 2
+	passwordParamMemKiB  = 19456 // 19 MiB (OWASP minimum)
+	passwordParamTime    = 2
 	passwordParamThreads = 1
 
 	// Machine keys (API keys, service-account keys, SCIM keys) are HIGH-ENTROPY
@@ -56,9 +56,9 @@ const (
 
 // kdfParams is one Argon2ID parameter profile.
 type kdfParams struct {
-	memKiB   int32
-	time     int32
-	threads  int32
+	memKiB  int32
+	time    int32
+	threads int32
 }
 
 // kdfKind selects a parameter profile.

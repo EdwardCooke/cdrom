@@ -66,9 +66,9 @@ func TestDeriveJobStatus(t *testing.T) {
 func TestAliveAgents(t *testing.T) {
 	now := time.Now()
 	cases := []struct {
-		name    string
+		name   string
 		agents []*dbpb.Agent
-		want    map[string]bool
+		want   map[string]bool
 	}{
 		{"no agents", nil, map[string]bool{}},
 		{"alive agent", []*dbpb.Agent{{Name: "w1", LastSeenAt: timestamppb.New(now)}}, map[string]bool{"w1": true}},
@@ -144,7 +144,7 @@ type fakeJobStatusDB struct {
 	dbpb.DatabaseClient // nil
 	jobs                []*dbpb.Job
 	executions          []*dbpb.JobExecution
-	agents             []*dbpb.Agent
+	agents              []*dbpb.Agent
 	updated             []*dbpb.UpdateJobRequest
 }
 

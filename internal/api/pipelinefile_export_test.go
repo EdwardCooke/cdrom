@@ -74,7 +74,7 @@ func TestExportPipelineRoundTrip(t *testing.T) {
 				Environment: "prod",
 				Automation:  dbpb.Automation_AUTOMATION_MANUAL,
 				Approval:    dbpb.ApprovalPolicy_APPROVAL_POLICY_REQUIRED,
-				Labels:        map[string]string{"team": "platform"},
+				Labels:      map[string]string{"team": "platform"},
 				Variables: []*dbpb.Variable{
 					{Name: "region", Shape: dbpb.VariableShape_VARIABLE_PLAIN, Plain: "eu-west-1"},
 					{Name: "db_password", Shape: dbpb.VariableShape_VARIABLE_ENCRYPTED, Encrypted: "enc-1"},
@@ -193,7 +193,7 @@ type canonicalJob struct {
 	Environment string
 	Automation  string
 	Approval    string
-	Labels        map[string]string
+	Labels      map[string]string
 	Variables   map[string]canonicalVariable
 	Spec        canonicalSpec
 }
@@ -297,7 +297,7 @@ func canonicalizeJob(job *dbpb.JobDefinition) canonicalJob {
 		Environment: job.GetEnvironment(),
 		Automation:  automationName(job.GetAutomation()),
 		Approval:    approvalPolicyExportName(job.GetApproval()),
-		Labels:        job.GetLabels(),
+		Labels:      job.GetLabels(),
 		Variables:   map[string]canonicalVariable{},
 	}
 	for _, v := range job.GetVariables() {

@@ -1550,6 +1550,12 @@ message PipelineRun {
   // runs are excluded from anchor selection (a rollback never rolls back to a
   // rollback) and are exempt from a manual environment's proceed hold (F-22).
   int64 restores_run_id = 20;
+  // release_name is the run's free-form human label (the "release name"):
+  // what the operator calls this shipment ("Q4-hardening", "hotfix-12-19").
+  // An ANNOTATION, not an identity — not unique, not enforced; the run's
+  // real identity stays its id. Empty for runs started without one
+  // (triggers, re-runs, REST callers that omit it).
+  string release_name = 21;
 }
 
 // PreviousSuccessfulRunRequest names the pipeline whose latest successful,
@@ -1605,6 +1611,10 @@ message CreateRunRequest {
   // original version (a re-run of an old run reproduces the old definition).
   // When 0 the run executes the pipeline's current version.
   int32 pipeline_version = 4;
+  // release_name is the run's free-form human label (the "release name"):
+  // recorded verbatim on the run when provided. An annotation, not an
+  // identity — not unique, not validated beyond trimming.
+  string release_name = 5;
 }
 
 // CreateRunResponse is the result of CreateRun: the created run plus the job
@@ -1699,6 +1709,30 @@ message UpdateRunRequest {
   google.protobuf.Timestamp started_at = 3;
   // finished_at, when set, records when the run finished.
   google.protobuf.Timestamp finished_at = 4;
+  // retarget_environment, when set, MOVES the run's job instances to this
+  // environment (repair/bookkeeping knob): a run created against a version
+  // snapshot that predates a job gaining its environment instantiates jobs
+  // with no routing target, which no execution target claims (they strand
+  // pending) — pointing them at a real environment puts the pending ones on
+  // the agents' pull path. It doubles as a BOOKKEEPING correction for
+  // TERMINAL runs: a run-wide retarget collapses every instance onto one
+  // environment, and the runs list derives each run's Environments column
+  // from the instances' environment — so retargeting restores the intended
+  // topology even after the run finished (routing only acts on pending
+  // instances; for terminal ones it corrects the record). An UNKNOWN
+  // environment is rejected (InvalidArgument). Empty leaves the routing
+  // unchanged.
+  string retarget_environment = 5;
+  // retarget_by_key, when non-empty, retargets INDIVIDUALLY: each entry
+  // re-points the run's job instance with the matching job key to the mapped
+  // environment (validation identical to retarget_environment — the
+  // environment must exist; any status is eligible). This restores a
+  // FLATTENED run (a run-wide retarget collapsed every instance onto one
+  // environment) to its INTENDED per-job topology, and lets a stranded run be
+  // repaired job-by-job instead of run-wide. Takes precedence over
+  // retarget_environment when both are set. Unknown KEYS are tolerated (a
+  // typo simply matches nothing); an unknown ENVIRONMENT is rejected.
+  map<string, string> retarget_by_key = 6;
 }
 
 // PipelineVersion is an immutable snapshot of a pipeline's definition at one

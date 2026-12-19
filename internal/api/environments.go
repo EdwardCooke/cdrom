@@ -88,7 +88,7 @@ func (s *Server) createEnvironment(w http.ResponseWriter, r *http.Request) {
 		TargetGroup:      req.TargetGroup,
 		RequiresApproval: req.RequiresApproval,
 		Automation:       automationFromName(req.Automation),
-		Labels:             req.Labels,
+		Labels:           req.Labels,
 	})
 	if err != nil {
 		grpcError(w, err)
@@ -148,7 +148,7 @@ func (s *Server) updateEnvironment(w http.ResponseWriter, r *http.Request) {
 		TargetGroup:      req.TargetGroup,
 		RequiresApproval: req.RequiresApproval,
 		Automation:       automationFromName(req.Automation),
-		Labels:             req.Labels,
+		Labels:           req.Labels,
 	})
 	if err != nil {
 		grpcError(w, err)

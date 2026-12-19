@@ -109,4 +109,3 @@ func (s *MemoryAgentCredentialStore) Revoke(_ context.Context, id, reason string
 	}
 	return cloneRow(r), nil
 }
-

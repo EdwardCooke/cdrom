@@ -1006,6 +1006,11 @@ type Run struct {
 	// previous successful run whose snapshot it re-executes. 0 for an ordinary
 	// run. Mirrored from cdrom.db.v1.PipelineRun.restores_run_id.
 	RestoresRunId int64 `protobuf:"varint,13,opt,name=restores_run_id,json=restoresRunId,proto3" json:"restores_run_id,omitempty"`
+	// release_name is the run's free-form human label (the "release name"):
+	// what the operator calls this shipment. An annotation, not an identity —
+	// mirrored from cdrom.db.v1.PipelineRun.release_name. Empty for runs
+	// started without one.
+	ReleaseName   string `protobuf:"bytes,14,opt,name=release_name,json=releaseName,proto3" json:"release_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1131,6 +1136,13 @@ func (x *Run) GetRestoresRunId() int64 {
 	return 0
 }
 
+func (x *Run) GetReleaseName() string {
+	if x != nil {
+		return x.ReleaseName
+	}
+	return ""
+}
+
 type CreateRunRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// pipeline_id is the pipeline to execute.
@@ -1146,8 +1158,12 @@ type CreateRunRequest struct {
 	// original version (a re-run of an old run reproduces the old definition).
 	// When 0 the run executes the pipeline's current version.
 	PipelineVersion int32 `protobuf:"varint,4,opt,name=pipeline_version,json=pipelineVersion,proto3" json:"pipeline_version,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// release_name is the run's free-form human label (the "release name"):
+	// recorded verbatim on the run when provided. An annotation, not an
+	// identity — not unique, not validated beyond trimming.
+	ReleaseName   string `protobuf:"bytes,5,opt,name=release_name,json=releaseName,proto3" json:"release_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CreateRunRequest) Reset() {
@@ -1206,6 +1222,13 @@ func (x *CreateRunRequest) GetPipelineVersion() int32 {
 		return x.PipelineVersion
 	}
 	return 0
+}
+
+func (x *CreateRunRequest) GetReleaseName() string {
+	if x != nil {
+		return x.ReleaseName
+	}
+	return ""
 }
 
 // TriggerRunRequest is the request for the scheduler's TriggerRun RPC (F-09):
@@ -1462,7 +1485,7 @@ const file_cdrom_scheduler_v1_scheduler_proto_rawDesc = "" +
 	"\tproceeded\x18\x02 \x01(\x05R\tproceeded\"9\n" +
 	"\x11ProceedJobRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x14\n" +
-	"\x05actor\x18\x02 \x01(\tR\x05actor\"\x80\x05\n" +
+	"\x05actor\x18\x02 \x01(\tR\x05actor\"\xa3\x05\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1f\n" +
 	"\vpipeline_id\x18\x02 \x01(\x03R\n" +
@@ -1482,16 +1505,18 @@ const file_cdrom_scheduler_v1_scheduler_proto_rawDesc = "" +
 	" \x01(\tR\vtriggerName\x12\"\n" +
 	"\rsource_run_id\x18\v \x01(\x03R\vsourceRunId\x12)\n" +
 	"\x10pipeline_version\x18\f \x01(\x05R\x0fpipelineVersion\x12&\n" +
-	"\x0frestores_run_id\x18\r \x01(\x03R\rrestoresRunId\x1a9\n" +
+	"\x0frestores_run_id\x18\r \x01(\x03R\rrestoresRunId\x12!\n" +
+	"\frelease_name\x18\x0e \x01(\tR\vreleaseName\x1a9\n" +
 	"\vParamsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xfd\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa0\x02\n" +
 	"\x10CreateRunRequest\x12\x1f\n" +
 	"\vpipeline_id\x18\x01 \x01(\x03R\n" +
 	"pipelineId\x12\x18\n" +
 	"\atrigger\x18\x02 \x01(\tR\atrigger\x12H\n" +
 	"\x06params\x18\x03 \x03(\v20.cdrom.scheduler.v1.CreateRunRequest.ParamsEntryR\x06params\x12)\n" +
-	"\x10pipeline_version\x18\x04 \x01(\x05R\x0fpipelineVersion\x1a9\n" +
+	"\x10pipeline_version\x18\x04 \x01(\x05R\x0fpipelineVersion\x12!\n" +
+	"\frelease_name\x18\x05 \x01(\tR\vreleaseName\x1a9\n" +
 	"\vParamsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x9a\x03\n" +

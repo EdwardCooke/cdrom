@@ -398,10 +398,15 @@ export default function RunDetail({pipelineId, runId, onBack}) {
       <div className="page-heading">
         <div>
           <div className="eyebrow">WORKSPACE / PIPELINES / RUN</div>
-          <h1>Run #{runId}</h1>
+          {/* The run's PROMINENT title is its release name (the free-form
+              human label set at release time); unnamed runs fall back to a
+              muted "Unnamed run". The run's id is never displayed. */}
+          <h1 className={run && field(run, 'release_name', 'ReleaseName') ? undefined : 'run-title-unnamed'}>
+            {run ? (field(run, 'release_name', 'ReleaseName') || 'Unnamed run') : 'Run'}
+          </h1>
           <p className="subtitle">
             {run
-              ? `Version ${field(run, 'pipeline_version', 'PipelineVersion') ?? '—'} · triggered by ${field(run, 'trigger', 'Trigger') || 'unknown'} · created ${formatTimestamp(field(run, 'created_at', 'CreatedAt'))}`
+              ? `Triggered by ${field(run, 'trigger', 'Trigger') || 'unknown'} · created ${formatTimestamp(field(run, 'created_at', 'CreatedAt'))}`
               : 'Loading…'}
           </p>
         </div>

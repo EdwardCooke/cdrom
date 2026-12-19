@@ -38,7 +38,7 @@ type approvalGroupRequest struct {
 	// MembersReplace signals (on update) that Members should REPLACE the
 	// group's member list (an empty list with MembersReplace true empties the
 	// group's manual members). Absent/false leaves the list unchanged.
-	MembersReplace bool `json:"members_replace,omitempty"`
+	MembersReplace bool   `json:"members_replace,omitempty"`
 	ClaimName      string `json:"claim_name,omitempty"`
 	ClaimValue     string `json:"claim_value,omitempty"`
 }
@@ -291,10 +291,10 @@ func (s *Server) publishApprovalGroupsChanged(ctx context.Context) {
 // for an audit event's new value (F-15).
 func auditApprovalGroupValue(group *dbpb.ApprovalGroup) string {
 	return auditJSON(map[string]any{
-		"name":         group.GetName(),
-		"description":  group.GetDescription(),
-		"members":      group.GetMembers(),
-		"claim_name":   group.GetClaimName(),
-		"claim_value":  group.GetClaimValue(),
+		"name":        group.GetName(),
+		"description": group.GetDescription(),
+		"members":     group.GetMembers(),
+		"claim_name":  group.GetClaimName(),
+		"claim_value": group.GetClaimValue(),
 	})
 }

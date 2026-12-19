@@ -101,6 +101,13 @@ h1 { margin: 0; font-size: 30px; line-height: 1.2; }
    section headings (which carry no actions) are untouched. */
 .runs-heading { margin-top: 16px; }
 .runs-heading .heading-actions { margin-left: auto; }
+/* The release panel (F-11): the version picker disclosed by "Create release".
+   A bordered card sitting between the heading and the runs list; the version
+   Select is sized to comfortably show "v<N> (current)" labels, and the action
+   buttons sit to its right on wide screens (wrapping below on narrow ones). */
+.release-panel { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; padding: 14px 16px; margin-bottom: 14px; border: 1px solid var(--app-border); border-radius: 6px; background: var(--app-surface); }
+.release-panel .field { flex: 1; min-width: 240px; max-width: 420px; margin-bottom: 0; }
+.release-panel-actions { display: flex; align-items: center; gap: 8px; padding-bottom: 2px; }
 h2 { font-size: 16px; margin: 0; }
 /* The list toolbar: search on the left, the pager right-aligned. Rendered
    above AND below the list so the pager is reachable at the bottom of a long
@@ -171,16 +178,18 @@ h2 { font-size: 16px; margin: 0; }
 .user-row, .role-row, .binding-row, .sa-row, .list-header-row { --list-cols: 160px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); --list-actions: 130px; display: grid; grid-template-columns: 16px var(--list-cols) var(--list-actions); align-items: center; gap: 14px; }
 .list-header-row .list-header { width: 100%; }
 .source-actions { justify-content: flex-end; }
-/* The pipeline runs list: Run / Version / Status / Environments / Created
-   columns. The runs list has no trailing actions column, so the grid is just
-   the icon column plus the five data columns. */
-.run-row { --list-cols: 100px 80px 110px minmax(0, 1fr) 170px; display: grid; grid-template-columns: 16px var(--list-cols); align-items: center; gap: 14px; }
+/* The pipeline runs list: Release / Status / Environments / Created columns.
+   The RELEASE column is the prominent title (the run's free-form name; the
+   run's id is never displayed) and takes the flexible share. The runs list
+   has no trailing actions column, so the grid is just the icon column plus
+   the four data columns. */
+.run-row { --list-cols: minmax(0, 1.2fr) 110px minmax(0, 1fr) 170px; display: grid; grid-template-columns: 16px var(--list-cols); align-items: center; gap: 14px; }
 /* The runs list's HEADER row shares .run-row's column template (icon gutter +
-   the five data columns; no trailing actions column), so the header labels
+   the four data columns; no trailing actions column), so the header labels
    sit exactly over their columns. Declared with the same specificity trick as
    the other header overrides: the class combo beats the generic
    .list-header-row template. */
-.run-header-row { --list-cols: 100px 80px 110px minmax(0, 1fr) 170px; display: grid; grid-template-columns: 16px var(--list-cols); align-items: center; gap: 14px; }
+.run-header-row { --list-cols: minmax(0, 1.2fr) 110px minmax(0, 1fr) 170px; display: grid; grid-template-columns: 16px var(--list-cols); align-items: center; gap: 14px; }
 /* Linked rows (the runs tab + the pipelines list): the row's TITLE anchor is
    stretched over the whole row (::after overlay — see .stretch-link), so the
    POINTER target is the entire row while the ACCESSIBLE target stays the one
@@ -188,7 +197,9 @@ h2 { font-size: 16px; margin: 0; }
    context for the overlay lives on .row-linked. */
 .run-cell { min-width: 0; overflow-wrap: anywhere; }
 .run-cell-id { display: flex; align-items: center; gap: 8px; }
-.run-cell-version { color: var(--app-text-muted); font-weight: 600; }
+/* An unnamed run's title ("Unnamed run") reads as a PLACEHOLDER, not content:
+   muted + lighter weight so a named release pops against it. */
+.run-title-unnamed { color: var(--app-text-muted); font-weight: 500; }
 .run-cell-environments { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .run-cell-created { color: var(--app-text-faint); font-size: 12px; }
 .run-cell-empty { color: var(--app-text-faint); }

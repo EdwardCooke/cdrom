@@ -66,8 +66,8 @@ const (
 // jobObjectBasicLimitInfo mirrors JOBOBJECT_BASIC_LIMIT_INFORMATION (layout
 // above).
 type jobObjectBasicLimitInfo struct {
-	perProcessUserTimeLimit int64 // LARGE_INTEGER
-	perJobUserTimeLimit     int64 // LARGE_INTEGER
+	perProcessUserTimeLimit int64  // LARGE_INTEGER
+	perJobUserTimeLimit     int64  // LARGE_INTEGER
 	limitFlags              uint32 // DWORD (+16, 8-strided)
 	minimumWorkingSetSize   uint64 // SIZE_T
 	maximumWorkingSetSize   uint64 // SIZE_T

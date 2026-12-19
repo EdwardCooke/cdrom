@@ -297,7 +297,7 @@ func TestPipelineSourceDetachReattachSync(t *testing.T) {
 		t.Fatalf("AttachPipelineSource: %v", err)
 	}
 	if _, err := client.SetPipelineSourceState(ctx, &dbpb.SetPipelineSourceStateRequest{
-		PipelineId: pipe.GetId(),
+		PipelineId:  pipe.GetId(),
 		LastVersion: "v1",
 	}); err != nil {
 		t.Fatalf("SetPipelineSourceState (first): %v", err)

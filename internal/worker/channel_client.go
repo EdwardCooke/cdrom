@@ -117,13 +117,13 @@ type SupervisorClient struct {
 // for concurrent Send: the recorder ENQUEUEs; one goroutine SENDS; the
 // sentinel drains the pump before the final CloseSend).
 type link struct {
-	sc    *SupervisorClient
-	cc    *grpc.ClientConn
-	cli   supervisionpb.SupervisorClient
-	tel   grpc.ClientStreamingClient[supervisionpb.Sample, supervisionpb.FlushAck]
-	out   chan *sampleEnvelope
-	down  chan struct{} // closed when the pump retires (flush barrier)
-	dead  chan struct{} // closed when the link is torn (kick/shutdown)
+	sc       *SupervisorClient
+	cc       *grpc.ClientConn
+	cli      supervisionpb.SupervisorClient
+	tel      grpc.ClientStreamingClient[supervisionpb.Sample, supervisionpb.FlushAck]
+	out      chan *sampleEnvelope
+	down     chan struct{} // closed when the pump retires (flush barrier)
+	dead     chan struct{} // closed when the link is torn (kick/shutdown)
 	deadOnce sync.Once
 }
 

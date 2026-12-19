@@ -496,6 +496,52 @@ func TestCreateRunForwardsPipelineVersion(t *testing.T) {
 	}
 }
 
+// TestCreateRunForwardsReleaseName verifies that a run request carrying a
+// release_name is forwarded to the scheduler (TRIMMED — the handler strips
+// surrounding whitespace so the stored label is clean), and that an omitted
+// release_name forwards empty (an unnamed run).
+func TestCreateRunForwardsReleaseName(t *testing.T) {
+	fake := &fakeScheduler{}
+	srv := New(Clients{Scheduler: fake}, nil)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	body := `{"trigger": "manual", "release_name": "  Q4-hardening  "}`
+	resp, err := http.Post(ts.URL+"/api/pipelines/3/runs", "application/json", bytes.NewBufferString(body))
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		data, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d, want 201 (body %s)", resp.StatusCode, data)
+	}
+	if fake.created == nil {
+		t.Fatal("scheduler.CreateRun was not called")
+	}
+	if got := fake.created.GetReleaseName(); got != "Q4-hardening" {
+		t.Errorf("release_name = %q, want trimmed %q", got, "Q4-hardening")
+	}
+
+	// An omitted release_name forwards empty (the run is unnamed).
+	fake2 := &fakeScheduler{}
+	srv2 := New(Clients{Scheduler: fake2}, nil)
+	ts2 := httptest.NewServer(srv2.Handler())
+	defer ts2.Close()
+	resp2, err := http.Post(ts2.URL+"/api/pipelines/3/runs", "application/json", bytes.NewBufferString(`{"trigger": "manual"}`))
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	defer resp2.Body.Close()
+	if resp2.StatusCode != http.StatusCreated {
+		data, _ := io.ReadAll(resp2.Body)
+		t.Fatalf("status = %d, want 201 (body %s)", resp2.StatusCode, data)
+	}
+	if got := fake2.created.GetReleaseName(); got != "" {
+		t.Errorf("release_name = %q, want empty (unnamed run)", got)
+	}
+}
+
 // TestListPipelineVersions verifies that GET /api/pipelines/{id}/versions
 // returns the pipeline's version history (F-11).
 func TestListPipelineVersions(t *testing.T) {

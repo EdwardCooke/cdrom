@@ -333,7 +333,7 @@ func (s *GRPCServer) handleEvent(ctx context.Context, event *dbpb.Event) {
 		}
 		s.publish(Event{
 			Type:   EventAgent,
-			Agent: p.Name,
+			Agent:  p.Name,
 			Group:  event.GetAgentGroup(),
 			Action: p.Action,
 		})
