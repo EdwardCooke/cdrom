@@ -1,5 +1,7 @@
 ---
+applyTo: "**"
 description: "Operational conduct rules for the AI agent working in this repo: terminal-command timeout handling, search-result discipline, and session/context hygiene. Apply when running terminal commands, issuing searches, or managing long/heavy chat sessions."
+name: Agent Behavior
 ---
 
 # Agent Behavior
@@ -33,6 +35,3 @@ live in `AGENTS.md` and `docs/`).
   widens the window where an interleaved user message cancels in-flight work.
   Recommend starting a fresh session (or `/compact`) when beginning a new,
   unrelated workstream.
-- "Requests keep dying" is usually cancellation-by-interleaving (plus
-  self-inflicted micro-timeouts), NOT server overload, rate limiting, or quota —
-  don't chase phantom capacity problems; check for these two causes first.
