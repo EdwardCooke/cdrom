@@ -80,6 +80,46 @@ const maxLogChunkSize = 4 << 20 // 4 MiB
 // of every step's output, in order). Per-step logs are named step-<n>.log.
 const jobLogName = "job.log"
 
+// sanitizeLogSegment reduces an arbitrary string (an agent name, a step name)
+// to a safe log-file NAME SEGMENT: letters, digits, '.', '_', '-' only (other
+// runes become '_'), capped in length. Log names feed the storage_records
+// unique coordinate and the UI's file tabs, so they must stay predictable and
+// free of path/hostile characters.
+func sanitizeLogSegment(s string) string {
+	const maxLen = 64
+	if len(s) > maxLen {
+		s = s[:maxLen]
+	}
+	out := []byte(s)
+	for i, c := range out {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9',
+			c == '.', c == '_', c == '-':
+		default:
+			out[i] = '_'
+		}
+	}
+	return string(out)
+}
+
+// agentScopedLogNames returns the (combined, per-step) log NAMES a chunk from
+// the named agent is persisted under (F-02 log separation): a fan-out job
+// runs on every agent of its group, and each agent's output gets its OWN
+// records so the per-agent output stays separable instead of blending into
+// one undifferentiated torrent — the combined log is "<job>.log.<agent>" and
+// the step log "<step>.<agent>.log". An EMPTY agent name (a legacy target,
+// or an anonymous producer) falls back to the job-level names ("job.log",
+// "<step>.log") exactly as before. The archive-on-rerun mechanism (F-04 log
+// history) seals and suffixes these names like any other log record, so
+// per-agent logs participate in the attempt history for free.
+func agentScopedLogNames(agentName, stepName string) (combined string, step string) {
+	if agentName == "" {
+		return jobLogName, stepName + ".log"
+	}
+	segment := sanitizeLogSegment(agentName)
+	return jobLogName + "." + segment, stepName + "." + segment + ".log"
+}
+
 // appendLogAttempts and appendLogRetryDelay bound how long the API keeps
 // retrying a single log chunk against the artifacts service before giving up
 // (and dropping the chunk). The gRPC channel to the artifacts service
@@ -1349,13 +1389,20 @@ func (s *GRPCServer) handleLogChunk(ctx context.Context, jobID int64, metadata *
 	}
 	stepName := "step-0"
 	streamName := JobLogStreamStdout
+	agentName := ""
 	if metadata != nil {
 		if name := metadata.GetStepName(); name != "" {
 			stepName = name
 		}
 		streamName = jobLogStreamName(metadata.GetStream())
+		agentName = metadata.GetAgentName()
 	}
 	jobIDStr := strconv.FormatInt(jobID, 10)
+	// The log NAMES this chunk is persisted under (F-02 log separation): an
+	// agent-stamped chunk goes to the agent's OWN records (combined
+	// "<job>.log.<agent>", per-step "<step>.<agent>.log"); an unstamped chunk
+	// falls back to the job-level names ("job.log", "<step>.log").
+	combinedName, stepLogName := agentScopedLogNames(agentName, stepName)
 	// Persist to the artifacts service: one file per step plus the combined
 	// job log. A nil artifacts client (e.g. in tests) skips persistence but
 	// still fans the output out to the UI. A failure to persist (the artifacts
@@ -1373,24 +1420,25 @@ func (s *GRPCServer) handleLogChunk(ctx context.Context, jobID int64, metadata *
 	// producing stream is already gone.
 	if s.artifacts != nil {
 		durCtx := context.Background()
-		stepLogName := stepName + ".log"
 		// Persist the per-step log first. If it cannot be persisted (the
 		// artifacts service is down and the retry budget is exhausted) the
-		// chunk is dropped and the combined job log is skipped too — both
-		// files live in the same (unreachable) store, so retrying the second
-		// would only double the time spent blocked on a down service.
+		// chunk is dropped and the combined log is skipped too — both files
+		// live in the same (unreachable) store, so retrying the second would
+		// only double the time spent blocked on a down service.
 		if _, err := s.appendLogWithRetry(durCtx, jobIDStr, stepLogName, data); err != nil {
 			s.logger.Warn("api: dropping log chunk (artifacts unreachable)",
 				"job", jobID, "step", stepName, "err", err)
-		} else if size, err := s.appendLogWithRetry(durCtx, jobIDStr, jobLogName, data); err != nil {
+		} else if size, err := s.appendLogWithRetry(durCtx, jobIDStr, combinedName, data); err != nil {
 			s.logger.Warn("api: dropping job log chunk (artifacts unreachable)",
-				"job", jobID, "log", jobLogName, "err", err)
+				"job", jobID, "log", combinedName, "err", err)
 		} else {
 			// The combined log grew to size bytes. Feed the coalescer (F-23):
-			// at most one job_log_updated event per (job, job.log) per window
-			// is published by the tail loop, carrying the latest size, so other
-			// API pods can range-read the delta from the shared artifacts store.
-			s.coalescer.record(jobID, jobLogName, stepName, streamName, size)
+			// at most one job_log_updated event per (job, log) per window is
+			// published by the tail loop, carrying the latest size, so other
+			// API pods can range-read the delta from the shared artifacts
+			// store. The coalescer keys on the ACTUAL log name, so each
+			// agent's combined log coalesces independently.
+			s.coalescer.record(jobID, combinedName, stepName, streamName, agentName, size)
 		}
 	}
 	*received += int64(len(data))
@@ -1402,6 +1450,8 @@ func (s *GRPCServer) handleLogChunk(ctx context.Context, jobID int64, metadata *
 		JobID:    jobID,
 		StepName: stepName,
 		Stream:   streamName,
+		Agent:    agentName,
+		Log:      combinedName,
 		Data:     string(data),
 	})
 	return nil
@@ -2463,10 +2513,10 @@ func (s *GRPCServer) publishAgentEvent(ctx context.Context, name, group, action 
 
 // publishLogUpdated appends a "job_log_updated" pointer event to the shared
 // event log (F-23): it carries only the job id, log name, step name, stream,
-// and the current byte size — never the log bytes. Every API pod tails the
-// log and, when it has UI clients watching the job, range-reads the new bytes
-// from the shared artifacts store and fans them out.
-func (s *GRPCServer) publishLogUpdated(ctx context.Context, jobID int64, log string, stepName string, stream string, size int64) {
+// producing agent, and the current byte size — never the log bytes. Every API
+// pod tails the log and, when it has UI clients watching the job, range-reads
+// the new bytes from the shared artifacts store and fans them out.
+func (s *GRPCServer) publishLogUpdated(ctx context.Context, jobID int64, log string, stepName string, stream string, agent string, size int64) {
 	if s.db == nil {
 		return
 	}
@@ -2475,6 +2525,7 @@ func (s *GRPCServer) publishLogUpdated(ctx context.Context, jobID int64, log str
 		Log:      log,
 		StepName: stepName,
 		Stream:   stream,
+		Agent:    agent,
 		Size:     size,
 	})
 	if err != nil {

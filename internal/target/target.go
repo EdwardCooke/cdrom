@@ -70,7 +70,7 @@ func RunJob(ctx context.Context, tc *Context, job *apipb.Job, collector *executo
 	if logger == nil {
 		logger = slog.Default()
 	}
-	sink, err := logstream.NewSink(tc.API, ctx, job.GetId(), tc.Token, logger)
+	sink, err := logstream.NewSink(tc.API, ctx, job.GetId(), tc.Token, tc.AgentName, logger)
 	if err != nil {
 		logger.Warn("target: open log stream; continuing without streaming", "job", job.GetId(), "err", err)
 	}

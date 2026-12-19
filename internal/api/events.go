@@ -23,6 +23,13 @@ type Event struct {
 	// Stream is the output stream a job_log event came from ("stdout" or
 	// "stderr").
 	Stream string `json:"stream,omitempty"`
+	// A job_log event's Agent (the field above) names the execution target
+	// that PRODUCED the output (F-02 log separation); empty means unstamped
+	// (job-level log). The UI uses it to attribute live output to an agent.
+	// Log is the log FILE NAME a job_log event's output was persisted under
+	// (F-02 log separation: "job.log" or an agent-scoped "job.log.<agent>");
+	// empty means the job-level combined log.
+	Log string `json:"log,omitempty"`
 	// Data is the log text a job_log event carries.
 	Data string `json:"data,omitempty"`
 	// Attempt is the 1-based attempt number of a job_status event (F-04); 0

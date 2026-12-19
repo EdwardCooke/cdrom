@@ -3048,6 +3048,11 @@ message PublishLogUpdatedRequest {
   // size is the log's total size (in bytes) after the append; the consumer
   // range-reads [cursor, size) from the artifacts store.
   int64 size = 5;
+  // agent is the execution target that PRODUCED the log's output (F-02 log
+  // separation); empty means unstamped (the job-level combined log). Carried
+  // on the pointer event so consuming pods can attribute the range-read
+  // bytes to an agent when they fan them out.
+  string agent = 6;
 }
 
 message PublishEventResponse {

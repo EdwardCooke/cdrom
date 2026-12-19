@@ -169,7 +169,7 @@ func TestSinkStreamsToAPI(t *testing.T) {
 	apiClient := startAPIServer(t, db, artifacts)
 	ctx, cancel := context.WithCancel(context.Background())
 
-	sink, err := NewSink(apiClient, ctx, 7, "", nil)
+	sink, err := NewSink(apiClient, ctx, 7, "", "", nil)
 	if err != nil {
 		t.Fatalf("NewSink: %v", err)
 	}
@@ -185,10 +185,32 @@ func TestSinkStreamsToAPI(t *testing.T) {
 	waitForLog(t, apiClient, "7", "job.log", "step0 out\nstep0 err\nstep1 out\n")
 }
 
+// TestSinkStreamsAgentStamped verifies that an agent-STAMPED sink (F-02 log
+// separation) persists its output under the AGENT-SCOPED names: the combined
+// log "job.log.<agent>" and the per-step "<step>.<agent>.log" — the job-level
+// names stay untouched, so a fan-out job's agents never blend into one file.
+func TestSinkStreamsAgentStamped(t *testing.T) {
+	artifacts := startArtifactsServer(t)
+	db := startDBServer(t)
+	apiClient := startAPIServer(t, db, artifacts)
+	ctx, cancel := context.WithCancel(context.Background())
+
+	sink, err := NewSink(apiClient, ctx, 8, "", "alpha-1", nil)
+	if err != nil {
+		t.Fatalf("NewSink: %v", err)
+	}
+	sink.WriteStepOutput("step0", "stdout", []byte("from alpha-1\n"))
+	sink.Close()
+	cancel()
+
+	waitForLog(t, apiClient, "8", "step0.alpha-1.log", "from alpha-1\n")
+	waitForLog(t, apiClient, "8", "job.log.alpha-1", "from alpha-1\n")
+}
+
 // TestSinkNilAPI verifies that a sink with a nil API is a no-op (streaming
 // disabled) and never panics.
 func TestSinkNilAPI(t *testing.T) {
-	sink, err := NewSink(nil, context.Background(), 1, "", nil)
+	sink, err := NewSink(nil, context.Background(), 1, "", "", nil)
 	if err != nil {
 		t.Fatalf("NewSink(nil): %v", err)
 	}
@@ -336,7 +358,7 @@ func TestSinkReconnectsAfterAPIRestart(t *testing.T) {
 	api := &fakeAPIClient{}
 	ctx := context.Background()
 
-	sink, err := NewSink(api, ctx, 9, "", nil)
+	sink, err := NewSink(api, ctx, 9, "", "", nil)
 	if err != nil {
 		t.Fatalf("NewSink: %v", err)
 	}

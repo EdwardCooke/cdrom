@@ -6264,6 +6264,7 @@ func (s *Server) PublishLogUpdated(ctx context.Context, req *dbpb.PublishLogUpda
 		"step_name": req.GetStepName(),
 		"stream":    req.GetStream(),
 		"size":      req.GetSize(),
+		"agent":     req.GetAgent(),
 	})
 	if err != nil {
 		return nil, err

@@ -84,6 +84,22 @@ local to the agent/worker and there is no central view.
 - **Fan-out:** the API publishes a `job_log` event (job id, step name,
   stream, data) on the `EventHub` for each chunk, so the UI can tail a
   running job's logs over the existing `/api/ws` WebSocket.
+- **Per-agent separation:** a fan-out job runs on EVERY agent of its group,
+  and each agent's output is persisted under its OWN records instead of
+  blending into one undifferentiated torrent: the target stamps the producing
+  agent's name on every chunk (`JobLogMetadata.agent_name`, sourced from the
+  target context), and the API routes an agent-stamped chunk to the
+  agent-scoped names — combined `job.log.<agent>`, per-step
+  `<step>.<agent>.log` (`agentScopedLogNames` + `sanitizeLogSegment` in
+  `internal/api/grpc.go`). An UNSTAMPED chunk (legacy target, anonymous
+  producer) falls back to the job-level names (`job.log`, `<step>.log`)
+  exactly as before. The `job_log` / `job_log_updated` events carry the
+  agent + log name so live viewers attribute output correctly, and the
+  archive-on-rerun mechanism (F-04 log history) seals and suffixes the
+  agent-scoped names like any other record — per-agent logs participate in
+  the attempt history for free. The UI's log pane parses the agent segment
+  out of the record names and offers an **Agent** picker (alongside the
+  Attempt picker) plus per-agent file tabs.
 - **Retrieval:** `GET /api/jobs/{id}/logs` lists a job's log files and
   `GET /api/jobs/{id}/logs/{name}` streams one (a step's output or the
   combined `job.log`) — both proxied through the artifacts service.

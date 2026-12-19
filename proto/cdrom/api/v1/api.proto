@@ -830,6 +830,15 @@ message JobLogMetadata {
   string step_name = 2;
   // stream is which output (stdout or stderr) the data came from.
   JobLogStream stream = 3;
+  // agent_name is the execution target that PRODUCED the chunk (F-02 log
+  // separation): a fan-out job runs on every agent of its group, and each
+  // agent's output is persisted into its OWN log records ("<step>.<agent>.log"
+  // plus the agent's combined "<job>.log.<agent>") so the per-agent output
+  // stays separable instead of blending into one undifferentiated torrent.
+  // EMPTY means unstamped (a legacy target, or an anonymous producer): the
+  // chunk falls back to the job-level combined log ("job.log" / "<step>.log")
+  // exactly as before.
+  string agent_name = 4;
 }
 
 // JobLogChunk is a single unit of streamed job output. The first chunk of a

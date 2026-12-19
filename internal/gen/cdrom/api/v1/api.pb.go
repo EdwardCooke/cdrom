@@ -2723,7 +2723,16 @@ type JobLogMetadata struct {
 	// step_name is the step's name (its identity in the job's spec).
 	StepName string `protobuf:"bytes,2,opt,name=step_name,json=stepName,proto3" json:"step_name,omitempty"`
 	// stream is which output (stdout or stderr) the data came from.
-	Stream        JobLogStream `protobuf:"varint,3,opt,name=stream,proto3,enum=cdrom.api.v1.JobLogStream" json:"stream,omitempty"`
+	Stream JobLogStream `protobuf:"varint,3,opt,name=stream,proto3,enum=cdrom.api.v1.JobLogStream" json:"stream,omitempty"`
+	// agent_name is the execution target that PRODUCED the chunk (F-02 log
+	// separation): a fan-out job runs on every agent of its group, and each
+	// agent's output is persisted into its OWN log records ("<step>.<agent>.log"
+	// plus the agent's combined "<job>.log.<agent>") so the per-agent output
+	// stays separable instead of blending into one undifferentiated torrent.
+	// EMPTY means unstamped (a legacy target, or an anonymous producer): the
+	// chunk falls back to the job-level combined log ("job.log" / "<step>.log")
+	// exactly as before.
+	AgentName     string `protobuf:"bytes,4,opt,name=agent_name,json=agentName,proto3" json:"agent_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2777,6 +2786,13 @@ func (x *JobLogMetadata) GetStream() JobLogStream {
 		return x.Stream
 	}
 	return JobLogStream_JOB_LOG_STREAM_UNSPECIFIED
+}
+
+func (x *JobLogMetadata) GetAgentName() string {
+	if x != nil {
+		return x.AgentName
+	}
+	return ""
 }
 
 // JobLogChunk is a single unit of streamed job output. The first chunk of a
@@ -4037,11 +4053,13 @@ const file_cdrom_api_v1_api_proto_rawDesc = "" +
 	"\bdecision\x18\x02 \x01(\tR\bdecision\x12\x1c\n" +
 	"\tcancelled\x18\x03 \x01(\bR\tcancelled\x12\x16\n" +
 	"\x06quorum\x18\x04 \x01(\x05R\x06quorum\x12'\n" +
-	"\x0fvotes_collected\x18\x05 \x01(\x05R\x0evotesCollected\"x\n" +
+	"\x0fvotes_collected\x18\x05 \x01(\x05R\x0evotesCollected\"\x97\x01\n" +
 	"\x0eJobLogMetadata\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\x03R\x05jobId\x12\x1b\n" +
 	"\tstep_name\x18\x02 \x01(\tR\bstepName\x122\n" +
-	"\x06stream\x18\x03 \x01(\x0e2\x1a.cdrom.api.v1.JobLogStreamR\x06stream\"[\n" +
+	"\x06stream\x18\x03 \x01(\x0e2\x1a.cdrom.api.v1.JobLogStreamR\x06stream\x12\x1d\n" +
+	"\n" +
+	"agent_name\x18\x04 \x01(\tR\tagentName\"[\n" +
 	"\vJobLogChunk\x128\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1c.cdrom.api.v1.JobLogMetadataR\bmetadata\x12\x12\n" +
 	"\x04data\x18\x02 \x01(\fR\x04data\"3\n" +

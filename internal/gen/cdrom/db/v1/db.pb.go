@@ -8215,7 +8215,12 @@ type PublishLogUpdatedRequest struct {
 	Stream string `protobuf:"bytes,4,opt,name=stream,proto3" json:"stream,omitempty"`
 	// size is the log's total size (in bytes) after the append; the consumer
 	// range-reads [cursor, size) from the artifacts store.
-	Size          int64 `protobuf:"varint,5,opt,name=size,proto3" json:"size,omitempty"`
+	Size int64 `protobuf:"varint,5,opt,name=size,proto3" json:"size,omitempty"`
+	// agent is the execution target that PRODUCED the log's output (F-02 log
+	// separation); empty means unstamped (the job-level combined log). Carried
+	// on the pointer event so consuming pods can attribute the range-read
+	// bytes to an agent when they fan them out.
+	Agent         string `protobuf:"bytes,6,opt,name=agent,proto3" json:"agent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8283,6 +8288,13 @@ func (x *PublishLogUpdatedRequest) GetSize() int64 {
 		return x.Size
 	}
 	return 0
+}
+
+func (x *PublishLogUpdatedRequest) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
 }
 
 type PublishEventResponse struct {
@@ -22015,13 +22027,14 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\x18PublishAgentEventRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05group\x18\x02 \x01(\tR\x05group\x12\x16\n" +
-	"\x06action\x18\x03 \x01(\tR\x06action\"\x8c\x01\n" +
+	"\x06action\x18\x03 \x01(\tR\x06action\"\xa2\x01\n" +
 	"\x18PublishLogUpdatedRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\x03R\x05jobId\x12\x10\n" +
 	"\x03log\x18\x02 \x01(\tR\x03log\x12\x1b\n" +
 	"\tstep_name\x18\x03 \x01(\tR\bstepName\x12\x16\n" +
 	"\x06stream\x18\x04 \x01(\tR\x06stream\x12\x12\n" +
-	"\x04size\x18\x05 \x01(\x03R\x04size\"&\n" +
+	"\x04size\x18\x05 \x01(\x03R\x04size\x12\x14\n" +
+	"\x05agent\x18\x06 \x01(\tR\x05agent\"&\n" +
 	"\x14PublishEventResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\"A\n" +
 	"\x11TailEventsRequest\x12\x16\n" +

@@ -46,11 +46,12 @@ const sinkReconnectDelay = 500 * time.Millisecond
 // concurrent use (a step's stdout and stderr are written from different
 // goroutines).
 type Sink struct {
-	api    apipb.APIClient
-	jobID  int64
-	token  string
-	ctx    context.Context
-	logger *slog.Logger
+	api       apipb.APIClient
+	jobID     int64
+	agentName string
+	token     string
+	ctx       context.Context
+	logger    *slog.Logger
 
 	queue  chan *apipb.JobLogChunk
 	done   chan struct{} // closed when the drain goroutine exits
@@ -62,9 +63,11 @@ type Sink struct {
 // NewSink opens a StreamJobLogs client stream to the API for jobID and
 // returns a Sink that sends the job's output over it. token is the job token
 // the target presents to the API (empty when job-token auth is disabled);
-// logger is used for reconnection diagnostics (nil → slog.Default). It
-// returns (nil, nil) when api is nil (streaming disabled).
-func NewSink(api apipb.APIClient, ctx context.Context, jobID int64, token string, logger *slog.Logger) (*Sink, error) {
+// agentName is the PRODUCING target's name (empty when unknown — the API then
+// falls the chunks back to the job-level combined log); logger is used for
+// reconnection diagnostics (nil → slog.Default). It returns (nil, nil) when
+// api is nil (streaming disabled).
+func NewSink(api apipb.APIClient, ctx context.Context, jobID int64, token string, agentName string, logger *slog.Logger) (*Sink, error) {
 	if api == nil {
 		return nil, nil
 	}
@@ -72,13 +75,14 @@ func NewSink(api apipb.APIClient, ctx context.Context, jobID int64, token string
 		logger = slog.Default()
 	}
 	s := &Sink{
-		api:    api,
-		jobID:  jobID,
-		token:  token,
-		ctx:    ctx,
-		logger: logger,
-		queue:  make(chan *apipb.JobLogChunk, sinkQueueSize),
-		done:   make(chan struct{}),
+		api:       api,
+		jobID:     jobID,
+		agentName: agentName,
+		token:     token,
+		ctx:       ctx,
+		logger:    logger,
+		queue:     make(chan *apipb.JobLogChunk, sinkQueueSize),
+		done:      make(chan struct{}),
 	}
 	go s.drain()
 	return s, nil
@@ -96,9 +100,10 @@ func (s *Sink) WriteStepOutput(stepName string, stream string, data []byte) {
 	}
 	chunk := &apipb.JobLogChunk{
 		Metadata: &apipb.JobLogMetadata{
-			JobId:    s.jobID,
-			StepName: stepName,
-			Stream:   streamToEnum(stream),
+			JobId:     s.jobID,
+			StepName:  stepName,
+			Stream:    streamToEnum(stream),
+			AgentName: s.agentName,
 		},
 		Data: data,
 	}

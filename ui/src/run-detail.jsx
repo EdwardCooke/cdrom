@@ -109,14 +109,58 @@ function field(object, ...names) {
 // buttons appropriate to its state.
 // Archived log-record names carry a "#<gen>" suffix (F-04 log history): a
 // re-run or automatic retry seals the outgoing attempt's records and frees
-// the canonical names for the fresh attempt. Splitting the suffix lets the
-// log pane offer a per-attempt picker; generation 0 is the CURRENT attempt.
+// the canonical names for the fresh attempt. Fan-out jobs additionally
+// persist each agent's output under AGENT-SCOPED names (F-02 log
+// separation): the combined log "job.log.<agent>" and per-step
+// "<step>.<agent>.log". Parsing BOTH dimensions lets the log pane offer an
+// Attempt picker AND an Agent picker; generation 0 is the CURRENT attempt,
+// and an empty agent is the job-level (blended) log.
 function logBaseName(name) {
   const idx = name.lastIndexOf('#');
-  if (idx <= 0 || idx === name.length - 1) return {base: name, gen: 0};
+  if (idx <= 0 || idx === name.length - 1) return {stem: name, gen: 0};
   const gen = Number.parseInt(name.slice(idx + 1), 10);
-  if (!Number.isInteger(gen) || gen < 0) return {base: name, gen: 0};
-  return {base: name.slice(0, idx), gen};
+  if (!Number.isInteger(gen) || gen < 0) return {stem: name, gen: 0};
+  return {stem: name.slice(0, idx), gen};
+}
+
+// splitLogName decomposes a log record's name into its dimensions: the
+// attempt generation ("#N" suffix, F-04), the producing agent (the trailing
+// ".<segment>" of a combined log, F-02 log separation; '' = job-level),
+// whether the record is a COMBINED log (vs a per-step log), and the STEM
+// (the name minus the generation suffix — what the file tabs display).
+//
+// Shapes (mirror the API's agentScopedLogNames): a COMBINED log is
+// "job.log" or "job.log.<agent>" (the ".log" is EMBEDDED, not trailing);
+// a PER-STEP log is "<step>.log" or "<step>.<agent>.log" (trailing ".log",
+// agent segment before it). Discriminate on the embedded/trailing ".log".
+const COMBINED_BASE = 'job.log'; // mirrors the API's jobLogName constant
+
+function splitLogName(name) {
+  const {stem, gen} = logBaseName(name);
+  if (stem === COMBINED_BASE) return {gen, agent: '', combined: true, stem};
+  if (stem.startsWith(COMBINED_BASE + '.')) {
+    return {gen, agent: stem.slice(COMBINED_BASE.length + 1), combined: true, stem};
+  }
+  if (stem.endsWith('.log')) {
+    // Per-step: "<step>[.<agent>].log". Strip the ".log", then peel a
+    // trailing agent segment if more than one dot remains.
+    const body = stem.slice(0, -4);
+    const dot = body.lastIndexOf('.');
+    if (dot > 0) return {gen, agent: body.slice(dot + 1), combined: false, stem};
+    return {gen, agent: '', combined: false, stem};
+  }
+  return {gen, agent: '', combined: false, stem};
+}
+
+// normalizeAgent picks the agent the pane should show: the user's preference
+// when the listing still offers it, else the job-level ('') view when the
+// listing has one, else the alphabetically first agent (a fan-out job's
+// records are ALL agent-scoped — there may be no blended view at all, and a
+// select whose value matches no option renders blank).
+function normalizeAgent(agents, preferred) {
+  if (agents.includes(preferred)) return preferred;
+  if (agents.includes('')) return '';
+  return [...agents].sort()[0] || '';
 }
 
 function RunJobRow({job, onChanged}) {
@@ -134,6 +178,11 @@ function RunJobRow({job, onChanged}) {
   // would re-trigger it on every picker change; the ref does not).
   const logGenRef = useRef(0);
   logGenRef.current = logGen;
+  // Which AGENT's logs the pane displays (F-02 log separation): '' = the
+  // job-level (blended) log, otherwise an agent-scoped record's agent.
+  const [logAgent, setLogAgent] = useState('');
+  const logAgentRef = useRef('');
+  logAgentRef.current = logAgent;
   const [acting, setActing] = useState('');     // which action is in flight
   const [actionError, setActionError] = useState('');
   const [reason, setReason] = useState('');
@@ -199,12 +248,23 @@ function RunJobRow({job, onChanged}) {
         const gens = [...new Set(files.map(f => logBaseName(f.name).gen))];
         const effGen = gens.includes(logGenRef.current) ? logGenRef.current : 0;
         setLogGen(effGen);
-        // Show that generation's combined log when present (else its first
-        // listed file).
-        const pool = files.filter(f => logBaseName(f.name).gen === effGen);
-        const fallback = files.filter(f => logBaseName(f.name).gen === 0);
+        // Honor the user's AGENT pick across refetches when that agent still
+        // has records in the fresh listing; otherwise normalize to a view
+        // the listing actually offers (job-level when present, else the
+        // first agent — fan-out records are all agent-scoped).
+        const agents = [...new Set(files.map(f => splitLogName(f.name).agent))];
+        const effAgent = normalizeAgent(agents, logAgentRef.current);
+        setLogAgent(effAgent);
+        // Show that generation's + agent's COMBINED log when present (else
+        // the generation's first listed file).
+        const pool = files.filter(f => {
+          const dims = splitLogName(f.name);
+          return dims.gen === effGen && dims.agent === effAgent;
+        });
+        const fallback = files.filter(f => splitLogName(f.name).gen === effGen);
         const chosen = pool.length > 0 ? pool : fallback;
-        const preferred = chosen.find(file => file.name === 'job.log') || chosen[0];
+        const preferred = chosen.find(file => splitLogName(file.name).combined)
+          || chosen.find(file => file.name === 'job.log') || chosen[0];
         if (!preferred) {
           setLogBody('No output.');
           return null;
@@ -348,12 +408,28 @@ function RunJobRow({job, onChanged}) {
       {expanded && (
         <div className="run-job-logs">
           {logs !== null && (() => {
-            // Group the listing by attempt generation (F-04 log history):
-            // generation 0 = the current attempt; archived records sort
-            // newest-generation first in the picker.
-            const gens = [...new Set((logs || []).map(l => logBaseName(l.name).gen))]
-              .sort((a, b) => b - a);
-            const genFiles = logs.filter(l => logBaseName(l.name).gen === logGen);
+            // Decompose every record into its dimensions (F-04 generation,
+            // F-02 agent). The pane shows ONE generation at a time (picker,
+            // newest archived first) and, when the job fanned out to several
+            // agents, ONE agent's perspective at a time ('' = the job-level
+            // blended log). The file tabs list the selected generation's +
+            // agent's records by STEM (the name minus the "#N" suffix).
+            const dims = new Map((logs || []).map(l => [l.name, splitLogName(l.name)]));
+            const gens = [...new Set([...dims.values()].map(d => d.gen))].sort((a, b) => b - a);
+            const genFiles = (logs || []).filter(l => dims.get(l.name).gen === logGen);
+            const agents = [...new Set(genFiles.map(l => dims.get(l.name).agent))].sort();
+            const agentFiles = genFiles.filter(l => dims.get(l.name).agent === logAgent);
+            // Combined logs first (the job's whole-output view), then the
+            // per-step logs alphabetically.
+            const orderedTabs = [...agentFiles].sort((a, b) => {
+              const da = dims.get(a.name), db = dims.get(b.name);
+              if (da.combined !== db.combined) return da.combined ? -1 : 1;
+              return da.stem.localeCompare(db.stem);
+            });
+            const pickWithin = (pred) => {
+              const candidates = genFiles.filter(pred);
+              return candidates.find(l => dims.get(l.name).combined) || candidates[0];
+            };
             return (
               <>
                 {gens.length > 1 && (
@@ -365,11 +441,18 @@ function RunJobRow({job, onChanged}) {
                       onChange={event => {
                         const gen = Number.parseInt(event.target.value, 10);
                         setLogGen(gen);
-                        const candidates = logs.filter(
-                          l => logBaseName(l.name).gen === gen);
-                        const preferred =
-                          candidates.find(l => logBaseName(l.name).base === 'job.log')
-                          || candidates[0];
+                        // Keep the agent pick when that agent has records in
+                        // the new generation; otherwise normalize to a view
+                        // the generation offers.
+                        const agentInGen = [...new Set(
+                          genFiles.filter(l => dims.get(l.name).gen === gen)
+                            .map(l => dims.get(l.name).agent))];
+                        const effAgent = normalizeAgent(agentInGen, logAgent);
+                        setLogAgent(effAgent);
+                        const preferred = pickWithin(l => {
+                          const d = dims.get(l.name);
+                          return d.gen === gen && d.agent === effAgent;
+                        });
                         if (preferred) loadLogFile(preferred.name);
                         else setLogBody('(no output for this attempt)');
                       }}
@@ -382,16 +465,38 @@ function RunJobRow({job, onChanged}) {
                     </select>
                   </div>
                 )}
-                {genFiles.length > 1 && (
+                {agents.length > 1 && (
+                  <div className="run-job-log-gen">
+                    <label htmlFor={`job-${jobId}-log-agent`}>Agent</label>
+                    <select
+                      id={`job-${jobId}-log-agent`}
+                      value={logAgent}
+                      onChange={event => {
+                        const agent = event.target.value;
+                        setLogAgent(agent);
+                        const preferred = pickWithin(l => dims.get(l.name).agent === agent);
+                        if (preferred) loadLogFile(preferred.name);
+                        else setLogBody('(no output from this agent)');
+                      }}
+                    >
+                      {agents.map(agent => (
+                        <option key={agent} value={agent}>
+                          {agent === '' ? 'All agents (blended)' : agent}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {orderedTabs.length > 1 && (
                   <div className="run-job-log-files">
-                    {genFiles.map(logFile => (
+                    {orderedTabs.map(logFile => (
                       <button
                         type="button"
                         key={logFile.name}
                         className={logFile.name === logName ? 'run-job-log-file active' : 'run-job-log-file'}
                         onClick={() => loadLogFile(logFile.name)}
                       >
-                        {logFile.name}
+                        {dims.get(logFile.name).stem}
                       </button>
                     ))}
                   </div>

@@ -103,6 +103,7 @@ type logUpdatedPayload struct {
 	Log      string `json:"log"`
 	StepName string `json:"step_name"`
 	Stream   string `json:"stream"`
+	Agent    string `json:"agent,omitempty"`
 	Size     int64  `json:"size"`
 }
 
@@ -126,6 +127,7 @@ type logUpdate struct {
 	Log      string
 	StepName string
 	Stream   string
+	Agent    string
 	Size     int64
 	created  time.Time
 }
@@ -140,18 +142,19 @@ func newLogCoalescer(window time.Duration) *logCoalescer {
 // record notes that a log has grown to size. It updates the pending entry
 // (keeping the latest size) but does not flush: the tail loop's periodic
 // flushDue call emits an entry once its window has elapsed.
-func (c *logCoalescer) record(jobID int64, log string, stepName string, stream string, size int64) {
+func (c *logCoalescer) record(jobID int64, log string, stepName string, stream string, agent string, size int64) {
 	key := logKey(jobID, log)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	entry, ok := c.pending[key]
 	if !ok {
-		c.pending[key] = &logUpdate{JobID: jobID, Log: log, StepName: stepName, Stream: stream, Size: size, created: time.Now()}
+		c.pending[key] = &logUpdate{JobID: jobID, Log: log, StepName: stepName, Stream: stream, Agent: agent, Size: size, created: time.Now()}
 		return
 	}
 	entry.Size = size
 	entry.StepName = stepName
 	entry.Stream = stream
+	entry.Agent = agent
 }
 
 // flushDue returns and clears the pending log updates whose window has
@@ -246,7 +249,7 @@ func (s *GRPCServer) flushLogCoalescer(ctx context.Context, updates []*logUpdate
 		return
 	}
 	for _, u := range updates {
-		s.publishLogUpdated(ctx, u.JobID, u.Log, u.StepName, u.Stream, u.Size)
+		s.publishLogUpdated(ctx, u.JobID, u.Log, u.StepName, u.Stream, u.Agent, u.Size)
 	}
 }
 
@@ -464,6 +467,8 @@ func (s *GRPCServer) handleLogUpdated(ctx context.Context, p *logUpdatedPayload)
 		JobID:    p.JobID,
 		StepName: p.StepName,
 		Stream:   p.Stream,
+		Agent:    p.Agent,
+		Log:      p.Log,
 		Data:     string(data),
 	})
 }
