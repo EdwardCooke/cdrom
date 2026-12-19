@@ -534,6 +534,3 @@ snapshot on reconnect.
 - **Event-log retention (F-23, remaining).** The `events` table is an
   unpruned append-only log; partitioning by `created_at` + a retention
   schedule is a deployment concern to add when growth warrants it.
-
-## AI Instructions
-* An empty search result is definitive after one attempt — never re-query the same absence with varied spellings.

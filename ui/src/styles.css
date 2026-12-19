@@ -82,6 +82,7 @@ body { margin: 0; }
 .key-upload-status { color: var(--app-text-faint); font-size: 13px; }
 .field label { font-size: 14px; font-weight: 600; }
 .field .optional { color: var(--app-text-faint); font-weight: 400; }
+.field .required { color: var(--app-error); font-weight: 400; }
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 /* One http-header row: name, value, sensitive flag, and the Remove button
    pushed to the right edge. */

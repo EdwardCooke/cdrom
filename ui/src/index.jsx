@@ -536,14 +536,18 @@ function PipelineRuns({pipelineId}) {
   // body carries no pipeline_version. The run appears in the list once the
   // revision bumps and the list re-fetches.
   async function createRelease() {
+    // The release name is REQUIRED (the API refuses a blank with 400): trim
+    // and validate here so the user gets immediate feedback instead of a
+    // server round trip.
+    const trimmedName = releaseName.trim();
+    if (!trimmedName) {
+      setReleaseError('A release name is required.');
+      return;
+    }
     setReleasing(true);
     setReleaseError('');
     setReleasedRun(null);
-    const body = {trigger: 'manual'};
-    // The release name (trimmed): the run's free-form human label. Omitted
-    // when empty (the run is unnamed).
-    const trimmedName = releaseName.trim();
-    if (trimmedName) body.release_name = trimmedName;
+    const body = {trigger: 'manual', release_name: trimmedName};
     try {
       const response = await fetch(`/api/pipelines/${pipelineId}/runs`, {
         method: 'POST',
@@ -747,7 +751,7 @@ function PipelineRuns({pipelineId}) {
       {releasePanelOpen && (
         <div className="release-panel">
           <div className="field">
-            <label htmlFor="release-name">Release name <span className="optional">(optional)</span></label>
+            <label htmlFor="release-name">Release name <span className="required">(required)</span></label>
             <TextInput
               id="release-name"
               value={releaseName}
@@ -755,10 +759,11 @@ function PipelineRuns({pipelineId}) {
               placeholder="e.g. Q4-hardening, hotfix-12-19"
               maxLength={255}
               disabled={releasing}
+              required
             />
             <span className="field-hint">
-              Names this release. Shown as the run&apos;s title; leave empty to
-              run unnamed. Free-form — duplicates are allowed.
+              Names this release. Shown as the run&apos;s title. Free-form —
+              duplicates are allowed; a name is required for every release.
             </span>
           </div>
           <div className="release-panel-actions">
@@ -778,7 +783,7 @@ function PipelineRuns({pipelineId}) {
       )}
       {releaseError && <Banner variant="critical" title={releaseError} onDismiss={() => setReleaseError('')}/>}
       {releasedRun && (
-        <Banner variant="success" title={`Release kicked off — ${field(releasedRun, 'release_name', 'ReleaseName') || 'unnamed run'}`}>
+        <Banner variant="success" title={`Release kicked off — ${field(releasedRun, 'release_name', 'ReleaseName')}`}>
           The run is starting; it will appear in the list below.
         </Banner>
       )}

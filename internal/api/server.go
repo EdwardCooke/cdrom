@@ -1308,8 +1308,11 @@ func (s *Server) listPipelines(w http.ResponseWriter, r *http.Request) {
 // PipelineVersion, when set (> 0), is the specific version of the pipeline to
 // execute (F-11) — a re-run of an old run against its original version. When
 // 0 the run executes the pipeline's current version. ReleaseName is the run's
-// free-form human label (the "release name"): recorded verbatim on the run
-// when provided (an annotation, not an identity — not unique, not validated).
+// REQUIRED free-form human label (the "release name"): the handler TRIMS it
+// and rejects a blank with 400 — a release is never anonymous, and the API no
+// longer inherits the previous run's name (each release names ITSELF; the
+// Database service's inheritance primitive remains for INTERNAL callers such
+// as restarts).
 type runRequest struct {
 	Trigger         string            `json:"trigger,omitempty"`
 	Params          map[string]string `json:"params,omitempty"`
@@ -1345,13 +1348,21 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 	// error is recorded on the source state). No-op for UI-authored
 	// pipelines.
 	s.refreshOnRun(r.Context(), pipelineID)
+	// The release name is REQUIRED (UI and backend agree): trim it and refuse
+	// a blank with 400. Previously an omitted name fell through to the
+	// database service's inheritance (the run adopted the most recent named
+	// run's label); releases now name THEMSELVES — no silent carry-over.
+	releaseName := strings.TrimSpace(req.ReleaseName)
+	if releaseName == "" {
+		httpError(w, http.StatusBadRequest, "release_name is required")
+		return
+	}
 	run, err := s.clients.Scheduler.CreateRun(r.Context(), &schedpb.CreateRunRequest{
-		PipelineId:         pipelineID,
-		Trigger:            req.Trigger,
-		Params:             req.Params,
-		PipelineVersion:    req.PipelineVersion,
-		ReleaseName:        strings.TrimSpace(req.ReleaseName),
-		InheritReleaseName: true,
+		PipelineId:      pipelineID,
+		Trigger:         req.Trigger,
+		Params:          req.Params,
+		PipelineVersion: req.PipelineVersion,
+		ReleaseName:     releaseName,
 	})
 	if err != nil {
 		grpcError(w, err)

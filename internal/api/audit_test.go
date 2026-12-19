@@ -215,7 +215,7 @@ func TestAuditPipelineUpdate(t *testing.T) {
 func TestAuditRunTrigger(t *testing.T) {
 	handler, db := auditTestServer(t, auth.User{Subject: "alice", Roles: []string{"test"}})
 
-	code := auditTestRequest(t, handler, http.MethodPost, "/api/pipelines/1/runs", `{"trigger":"manual"}`)
+	code := auditTestRequest(t, handler, http.MethodPost, "/api/pipelines/1/runs", `{"trigger":"manual","release_name":"audit-drill"}`)
 	if code != http.StatusCreated {
 		t.Fatalf("POST /api/pipelines/1/runs = %d, want 201", code)
 	}

@@ -144,7 +144,7 @@ func TestRBACOperatorCanRun(t *testing.T) {
 	handler := rbacTestServer(t, auth.User{Subject: "op-1", Roles: []string{authz.RoleOperator}}, builtinTestRoles(), nil)
 
 	// An operator can trigger a run (runs.can-trigger).
-	if code := rbacDoRequest(t, handler, http.MethodPost, "/api/pipelines/1/runs", ""); code != http.StatusCreated {
+	if code := rbacDoRequest(t, handler, http.MethodPost, "/api/pipelines/1/runs", `{"release_name":"rbac-operator-ship"}`); code != http.StatusCreated {
 		t.Errorf("operator POST /api/pipelines/1/runs = %d, want 201", code)
 	}
 	// An operator can approve a job (jobs.can-approve).
@@ -195,7 +195,7 @@ func TestRBACPipelineScopedBinding(t *testing.T) {
 	handler := rbacTestServer(t, auth.User{Subject: "scoped-1"}, builtinTestRoles(), []authz.Binding{
 		{PrincipalKind: "user", PrincipalID: "scoped-1", RoleName: authz.RoleOperator, PipelineID: 10},
 	})
-	if code := rbacDoRequest(t, handler, http.MethodPost, "/api/pipelines/10/runs", ""); code != http.StatusCreated {
+	if code := rbacDoRequest(t, handler, http.MethodPost, "/api/pipelines/10/runs", `{"release_name":"rbac-scoped-ship"}`); code != http.StatusCreated {
 		t.Errorf("scoped operator POST /api/pipelines/10/runs = %d, want 201", code)
 	}
 	if code := rbacDoRequest(t, handler, http.MethodPost, "/api/pipelines/20/runs", ""); code != http.StatusForbidden {

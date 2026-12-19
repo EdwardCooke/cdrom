@@ -416,7 +416,7 @@ func TestCreateRun(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
-	body := `{"trigger": "manual", "params": {"env": "prod"}}`
+	body := `{"trigger": "manual", "release_name": "spring-clean", "params": {"env": "prod"}}`
 	resp, err := http.Post(ts.URL+"/api/pipelines/3/runs", "application/json", bytes.NewBufferString(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -440,16 +440,17 @@ func TestCreateRun(t *testing.T) {
 	}
 }
 
-// TestCreateRunEmptyBody verifies that a run can be triggered with no body
-// (the default trigger and no params), exercising the io.EOF tolerance in the
-// handler.
+// TestCreateRunEmptyBody verifies that a run can be triggered with a MINIMAL
+// body (only the now-required release name; the default trigger and no
+// params), exercising the io.EOF-free tolerant decoding in the handler.
 func TestCreateRunEmptyBody(t *testing.T) {
 	fake := &fakeScheduler{}
 	srv := New(Clients{Scheduler: fake}, nil)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
-	resp, err := http.Post(ts.URL+"/api/pipelines/3/runs", "application/json", nil)
+	resp, err := http.Post(ts.URL+"/api/pipelines/3/runs", "application/json",
+		bytes.NewBufferString(`{"release_name": "bare-minimum"}`))
 	if err != nil {
 		t.Fatalf("post: %v", err)
 	}
@@ -478,7 +479,7 @@ func TestCreateRunForwardsPipelineVersion(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
-	body := `{"trigger": "manual", "pipeline_version": 2}`
+	body := `{"trigger": "manual", "release_name": "versioned-ship", "pipeline_version": 2}`
 	resp, err := http.Post(ts.URL+"/api/pipelines/3/runs", "application/json", bytes.NewBufferString(body))
 	if err != nil {
 		t.Fatalf("post: %v", err)
@@ -496,13 +497,13 @@ func TestCreateRunForwardsPipelineVersion(t *testing.T) {
 	}
 }
 
-// TestCreateRunForwardsReleaseName verifies that a run request carrying a
-// release_name is forwarded to the scheduler (TRIMMED — the handler strips
-// surrounding whitespace so the stored label is clean), that an omitted
-// release_name forwards empty (the DATABASE service then adopts the most
-// recent named run's name for manual triggers — continuity), and that the
-// inheritance flag is ALWAYS set by the API.
-func TestCreateRunForwardsReleaseName(t *testing.T) {
+// TestCreateRunRequiresReleaseName verifies the REQUIRED release name (UI and
+// backend agree): a run request carrying a release_name is forwarded to the
+// scheduler (TRIMMED — the handler strips surrounding whitespace so the stored
+// label is clean), an OMITTED or BLANK release_name is refused with 400 (a
+// release is never anonymous), and the API no longer asks the database
+// service to inherit the previous run's name (each release names itself).
+func TestCreateRunRequiresReleaseName(t *testing.T) {
 	fake := &fakeScheduler{}
 	srv := New(Clients{Scheduler: fake}, nil)
 	ts := httptest.NewServer(srv.Handler())
@@ -524,13 +525,12 @@ func TestCreateRunForwardsReleaseName(t *testing.T) {
 	if got := fake.created.GetReleaseName(); got != "Q4-hardening" {
 		t.Errorf("release_name = %q, want trimmed %q", got, "Q4-hardening")
 	}
-	if !fake.created.GetInheritReleaseName() {
-		t.Error("inherit_release_name = false, want true (the API always asks for continuity)")
+	if fake.created.GetInheritReleaseName() {
+		t.Error("inherit_release_name = true, want false (the API no longer inherits; releases name themselves)")
 	}
 
-	// An omitted release_name forwards empty BUT flags inheritance: the
-	// database service adopts the most recent named run's name (manual
-	// triggers only) so a re-ship keeps its label instead of going anon.
+	// An OMITTED release_name is refused with 400 (no silent carry-over of
+	// the previous run's name anymore).
 	fake2 := &fakeScheduler{}
 	srv2 := New(Clients{Scheduler: fake2}, nil)
 	ts2 := httptest.NewServer(srv2.Handler())
@@ -540,15 +540,30 @@ func TestCreateRunForwardsReleaseName(t *testing.T) {
 		t.Fatalf("post: %v", err)
 	}
 	defer resp2.Body.Close()
-	if resp2.StatusCode != http.StatusCreated {
+	if resp2.StatusCode != http.StatusBadRequest {
 		data, _ := io.ReadAll(resp2.Body)
-		t.Fatalf("status = %d, want 201 (body %s)", resp2.StatusCode, data)
+		t.Fatalf("status = %d, want 400 (body %s)", resp2.StatusCode, data)
 	}
-	if got := fake2.created.GetReleaseName(); got != "" {
-		t.Errorf("release_name = %q, want empty (adoption happens in the database service)", got)
+	if fake2.created != nil {
+		t.Error("scheduler.CreateRun was called for a blank release_name, want refusal")
 	}
-	if !fake2.created.GetInheritReleaseName() {
-		t.Error("inherit_release_name = false, want true")
+
+	// A WHITESPACE-ONLY release_name is likewise refused (blank after trim).
+	fake3 := &fakeScheduler{}
+	srv3 := New(Clients{Scheduler: fake3}, nil)
+	ts3 := httptest.NewServer(srv3.Handler())
+	defer ts3.Close()
+	resp3, err := http.Post(ts3.URL+"/api/pipelines/3/runs", "application/json", bytes.NewBufferString(`{"trigger": "manual", "release_name": "   "}`))
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	defer resp3.Body.Close()
+	if resp3.StatusCode != http.StatusBadRequest {
+		data, _ := io.ReadAll(resp3.Body)
+		t.Fatalf("status = %d, want 400 (body %s)", resp3.StatusCode, data)
+	}
+	if fake3.created != nil {
+		t.Error("scheduler.CreateRun was called for a whitespace release_name, want refusal")
 	}
 }
 
