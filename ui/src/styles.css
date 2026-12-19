@@ -229,13 +229,16 @@ h2 { font-size: 16px; margin: 0; }
 .environment-summary-link:hover { border-color: var(--app-accent); }
 .environment-summary-link:hover .environment-version { color: var(--app-text); text-decoration: underline; }
 .environment-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
-/* Dot semantics: the FILL describes the LIVE deployment; the RING describes
-   the newest ATTEMPT. Green filled = something has landed here. Amber ring
-   (around a green fill) = a newer rollout is in flight or paused at a gate
-   and has NOT landed yet — the live deployment stands until it does. Hollow
-   grey ring = nothing has ever landed and no attempt is further along. */
+/* Dot semantics: the DOT itself describes the LIVE deployment; the pending
+   hint is a FILLED AMBER CIRCLE the same size as the green ones — colour
+   alone carries the difference (green = landed, amber = a newer attempt is
+   coming), keeping every dot geometrically identical. Green filled =
+   something has landed here. Amber filled = a newer rollout is in flight or
+   paused at a gate and has NOT landed yet — the live deployment stands until
+   it does. Hollow grey ring = nothing has ever landed and no attempt is
+   further along. */
 .env-dot-live { background: var(--app-accent); }
-.env-dot-live-pending { background: var(--app-accent); box-shadow: 0 0 0 2px var(--fgColor-attention, #9a6700); }
+.env-dot-live-pending { background: var(--fgColor-attention, #9a6700); }
 .env-dot-none { background: transparent; border: 2px solid var(--app-text-faint); width: 7px; height: 7px; }
 /* Card borders frame the LIVE deployment: green when something has landed
    (even while a newer attempt is pending — the pending hint lives in the
