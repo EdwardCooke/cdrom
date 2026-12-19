@@ -11,6 +11,7 @@ import {BaseStyles, Banner, Button, Select, ThemeProvider, UnderlineNav, Visuall
 import {GitBranchIcon, KeyIcon, LockIcon, OrganizationIcon, PackageIcon, PersonIcon, PlusIcon, PlayIcon, RocketIcon, ShieldIcon, ShieldLockIcon, SyncIcon} from '@primer/octicons-react';
 import Auth from './auth';
 import CreatePipeline from './create-pipeline';
+import {SortableHeader, sortItems} from './list-controls';
 import {PipelineSource} from './pipeline-source';
 import Roles, {RoleBindings} from './roles';
 import RunDetail from './run-detail';
@@ -386,6 +387,14 @@ function PipelineRuns({pipelineId}) {
   const [releasing, setReleasing] = useState(false);
   const [releaseError, setReleaseError] = useState('');
   const [releasedRun, setReleasedRun] = useState(null);
+  // The active sort column + direction. Defaults to the natural order (run
+  // id, descending — newest first) so the list always has a visible sort
+  // order; clicking a header toggles it.
+  const [sort, setSort] = useState({column: 'id', direction: 'desc'});
+
+  function changeSort(column, direction) {
+    setSort({column, direction});
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -552,6 +561,23 @@ function PipelineRuns({pipelineId}) {
     }
   }
 
+  // Sort accessors for the runs list (one per column header). Numbers sort
+  // numerically, strings alphabetically (sortItems' contract); the Created
+  // accessor reduces the protobuf Timestamp to epoch millis so dates sort
+  // chronologically. Missing values sort last in both directions.
+  const RUN_SORT_ACCESSORS = {
+    id: run => parseInt(field(run, 'id', 'Id'), 10) || 0,
+    version: run => field(run, 'pipeline_version', 'PipelineVersion'),
+    status: run => RUN_STATUS_LABELS[field(run, 'status', 'Status')] || '',
+    environments: run => (environmentsByRun.get(String(field(run, 'id', 'Id'))) || [])
+      .map(({environment}) => environment).join(', '),
+    created: run => {
+      const seconds = field(field(run, 'created_at', 'CreatedAt'), 'seconds', 'Seconds');
+      return seconds === undefined ? 0 : seconds * 1000;
+    },
+  };
+  const orderedRuns = sort ? sortItems(runs, RUN_SORT_ACCESSORS[sort.column], sort.direction) : runs;
+
   return (
     <>
       <div className="section-heading runs-heading">
@@ -610,6 +636,16 @@ function PipelineRuns({pipelineId}) {
         </div>
       )}
       <section className="pipeline-list" aria-live="polite">
+        {status === 'ready' && runs.length > 0 && (
+          <div className="list-header-row run-header-row">
+            <span className="list-header-spacer" aria-hidden="true" />
+            <SortableHeader label="Run" column="id" sort={sort} onSort={changeSort} />
+            <SortableHeader label="Version" column="version" sort={sort} onSort={changeSort} />
+            <SortableHeader label="Status" column="status" sort={sort} onSort={changeSort} />
+            <SortableHeader label="Environments" column="environments" sort={sort} onSort={changeSort} />
+            <SortableHeader label="Created" column="created" sort={sort} onSort={changeSort} />
+          </div>
+        )}
         {status === 'loading' && <div className="message">Loading runs...</div>}
         {status === 'error' && <div className="message error"><strong>Unable to load runs.</strong><span>{error}</span></div>}
         {status === 'ready' && runs.length === 0 && (
@@ -619,7 +655,7 @@ function PipelineRuns({pipelineId}) {
             <span>Trigger a run to see it here.</span>
           </div>
         )}
-        {status === 'ready' && runs.map(run => {
+        {status === 'ready' && orderedRuns.map(run => {
           const runId = field(run, 'id', 'Id');
           // The status arrives as the proto enum's NUMBER (encoding/json on a
           // protobuf message), so key the label map and the CSS class by the

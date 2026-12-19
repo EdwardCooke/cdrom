@@ -175,6 +175,12 @@ h2 { font-size: 16px; margin: 0; }
    columns. The runs list has no trailing actions column, so the grid is just
    the icon column plus the five data columns. */
 .run-row { --list-cols: 100px 80px 110px minmax(0, 1fr) 170px; display: grid; grid-template-columns: 16px var(--list-cols); align-items: center; gap: 14px; }
+/* The runs list's HEADER row shares .run-row's column template (icon gutter +
+   the five data columns; no trailing actions column), so the header labels
+   sit exactly over their columns. Declared with the same specificity trick as
+   the other header overrides: the class combo beats the generic
+   .list-header-row template. */
+.run-header-row { --list-cols: 100px 80px 110px minmax(0, 1fr) 170px; display: grid; grid-template-columns: 16px var(--list-cols); align-items: center; gap: 14px; }
 /* Linked rows (the runs tab + the pipelines list): the row's TITLE anchor is
    stretched over the whole row (::after overlay — see .stretch-link), so the
    POINTER target is the entire row while the ACCESSIBLE target stays the one
