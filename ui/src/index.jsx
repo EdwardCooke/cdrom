@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 // Primer's design tokens: the component CSS references semantic variables
 // (--bgColor-*, --fgColor-*) that these theme files define per color mode.
@@ -459,6 +459,13 @@ function formatTimestamp(timestamp) {
 // pipeline's versions (to map version -> job environments) on mount. The
 // "Create release" button kicks off a run of the pipeline's current version
 // (POST /api/pipelines/{id}/runs).
+//
+// LIVENESS: the shared event bus (GET /api/ws) pushes job_status /
+// run_status events as jobs advance through environments and runs change
+// state; any event that could alter this tab's picture bumps a debounce
+// timer that re-fetches ONCE per burst, so the status chips, environment
+// chips, and deployment cards advance WITHOUT a manual refresh. The socket
+// is opportunistic: if it fails, the page still works (manual Refresh).
 function PipelineRuns({pipelineId}) {
   const [runs, setRuns] = useState([]);
   const [versions, setVersions] = useState([]);
@@ -488,9 +495,14 @@ function PipelineRuns({pipelineId}) {
     setSort({column, direction});
   }
 
+  // True once the FIRST successful load lands: afterwards re-fetches happen
+  // invisibly (live events bump `revision`), keeping the rendered list on
+  // screen instead of flashing "Loading runs…" on every status change.
+  const hasLoaded = useRef(false);
+
   useEffect(() => {
     const controller = new AbortController();
-    setStatus('loading');
+    if (!hasLoaded.current) setStatus('loading');
     Promise.all([
       fetch(`/api/pipelines/${pipelineId}/runs`, {signal: controller.signal}).then(response => {
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
@@ -521,15 +533,74 @@ function PipelineRuns({pipelineId}) {
         setRuns(sortedRuns);
         setVersions(versionList);
         setJobs(jobList);
+        hasLoaded.current = true;
         setStatus('ready');
       })
       .catch(reason => {
         if (reason.name === 'AbortError') return;
-        setError(reason.message);
-        setStatus('error');
+        // A FAILED REFRESH keeps the last good data on screen (the next
+        // event or the manual Refresh retries); only the INITIAL load's
+        // failure surfaces the error state.
+        if (!hasLoaded.current) {
+          setError(reason.message);
+          setStatus('error');
+        }
       });
     return () => controller.abort();
   }, [pipelineId, revision]);
+
+  // Debounced bump: any qualifying event schedules ONE re-fetch, however
+  // many events land in the same instant (a fan-out job's per-agent reports,
+  // a run sweeping several environments at once).
+  const bumpTimer = useRef(null);
+  const bump = useCallback(() => {
+    clearTimeout(bumpTimer.current);
+    bumpTimer.current = setTimeout(() => setRevision(value => value + 1), 250);
+  }, []);
+  useEffect(() => () => clearTimeout(bumpTimer.current), []);
+
+  // The ids this tab KNOWS about (this pipeline's runs + jobs), refreshed
+  // after every load: a job_status event naming an UNKNOWN job belongs to
+  // another pipeline — skipping it spares this tab everybody else's churn.
+  // run_status events bypass the check: they are rare (run-level
+  // transitions only) and they are the sole signal that a BRAND-NEW run
+  // appeared, whose id this tab cannot know yet.
+  const knownIDs = useRef(new Set());
+  useEffect(() => {
+    const ids = new Set();
+    for (const run of runs) ids.add(String(field(run, 'id', 'Id')));
+    for (const job of jobs) ids.add(String(field(job, 'id', 'Id')));
+    knownIDs.current = ids;
+  }, [runs, jobs]);
+
+  // Live updates over the shared event bus (opportunistic: a failed socket
+  // leaves the manual Refresh in place). The connection snapshot (sent on
+  // connect) carries no `type` and is ignored — the REST loads above own the
+  // initial paint.
+  useEffect(() => {
+    let socket;
+    try {
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      socket = new WebSocket(`${protocol}//${window.location.host}/api/ws`);
+    } catch {
+      return undefined;
+    }
+    socket.onmessage = event => {
+      let message;
+      try {
+        message = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      const evt = message.event || message;
+      if (evt.type === 'run_status') {
+        bump();
+        return;
+      }
+      if (evt.type === 'job_status' && knownIDs.current.has(String(evt.job_id || ''))) bump();
+    };
+    return () => socket.close();
+  }, [bump]);
 
   // Kick off a run (a "release"): it ALWAYS executes the pipeline's CURRENT
   // (latest) version — the version picker was deliberately removed, so the
