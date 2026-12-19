@@ -1,6 +1,6 @@
 ---
 applyTo: "**"
-description: "Operational conduct rules for the AI agent working in this repo: terminal-command timeout handling, search-result discipline, and session/context hygiene. Apply when running terminal commands, issuing searches, or managing long/heavy chat sessions."
+description: "Operational conduct rules for the AI agent working in this repo: never auto-commit code, terminal-command timeout handling, search-result discipline, and session/context hygiene. Apply when running terminal commands, issuing searches, committing, or managing long/heavy chat sessions."
 name: Agent Behavior
 ---
 
@@ -9,6 +9,16 @@ name: Agent Behavior
 Cross-cutting operating rules for any agent working in this repository. These
 are about HOW the agent operates its tools — not project/domain facts (those
 live in `AGENTS.md` and `docs/`).
+
+## Version control: never commit automatically
+
+- **Never run `git commit` (or `git push`, `git amend`, or any history-changing
+  git command) unless the user explicitly asks for it.** Finishing a change does
+  NOT imply committing it — leave the work in the working tree and report what
+  changed; the user decides when and how to commit.
+- Staging (`git add`) is likewise off-limits without an explicit request.
+- Inspection commands (`git status`, `git diff`, `git log`, `git show`) are
+  always fine — reading history is not changing it.
 
 ## Terminal commands: never pass tiny timeouts
 
