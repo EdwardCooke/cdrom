@@ -290,6 +290,9 @@ h2 { font-size: 16px; margin: 0; }
 .run-status-3 { background: var(--app-accent-bg); color: var(--app-accent-strong); }
 .run-status-4 { background: var(--app-error); color: #fff; }
 .run-status-5 { background: var(--app-chip-bg); color: var(--app-text-muted); }
+/* waiting_gate (6): the run is paused at a gate — the same attention tone
+   the job gate chips wear, so "waiting on a decision" reads consistently. */
+.run-status-6 { background: var(--bgColor-attention-muted, #fff8c5); color: var(--fgColor-attention, #9a6700); }
 /* The role-bindings list: Principal / Kind / Role / Scope columns. The
    principal column is a little wider (usernames and service-account login
    names), the kind column is narrow (User / Service account). */

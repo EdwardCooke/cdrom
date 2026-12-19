@@ -1165,6 +1165,8 @@ func runStatusFromName(name string) dbpb.RunStatus {
 		return dbpb.RunStatus_RUN_STATUS_FAILED
 	case "cancelled":
 		return dbpb.RunStatus_RUN_STATUS_CANCELLED
+	case "waiting_gate":
+		return dbpb.RunStatus_RUN_STATUS_WAITING_GATE
 	default:
 		return dbpb.RunStatus_RUN_STATUS_UNSPECIFIED
 	}
@@ -4243,6 +4245,8 @@ func runStatusName(status dbpb.RunStatus) string {
 		return "failed"
 	case dbpb.RunStatus_RUN_STATUS_CANCELLED:
 		return "cancelled"
+	case dbpb.RunStatus_RUN_STATUS_WAITING_GATE:
+		return "waiting_gate"
 	default:
 		return "unknown"
 	}

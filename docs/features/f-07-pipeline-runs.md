@@ -57,11 +57,17 @@ A run is the unit CD tools report on.
   `cmd/scheduler`). It periodically re-derives each in-flight run's status:
   `failed` if any job failed or timed out; `cancelled` if any job was
   cancelled (and none failed); `running` if any job is still pending or
-  running; `succeeded` if every job succeeded or was skipped (a run with no
-  jobs succeeds). When the derived status changes, the loop persists it
+  actively running; `waiting_gate` when every in-flight job is PAUSED AT A
+  GATE (F-13 approval, F-17 manual proceed, F-13.1 parked — the run waits on
+  a DECISION, not on compute; a MIX of gated and genuinely running jobs stays
+  `running`); `succeeded` if every job succeeded or was skipped (a run with
+  no jobs succeeds). When the derived status changes, the loop persists it
   (`Database.UpdateRun`, stamping `started_at` when the run leaves `pending`
   and `finished_at` when it reaches a terminal status) and fans the change out
-  to the UI (`API.NotifyRunStatus`).
+  to the UI (`API.NotifyRunStatus`). The UI renders `waiting_gate` as
+  **"gated"** (short, fits the status column on one line) with the gate
+  (attention) chip tone and a title tooltip spelling the state out, so a run
+  paused at a gate never masquerades as merely "running".
 - **New RPCs.** `Database.CreateRun` / `GetRun` / `ListRuns` / `UpdateRun`;
   `Scheduler.CreateRun`; `API.NotifyRunStatus`. `Job` (db, scheduler, api) and
   `CreateJobRequest` / `ListJobsRequest` (db) gain a `run_id` so a run's

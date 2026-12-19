@@ -35,6 +35,11 @@ func TestDeriveRunStatus(t *testing.T) {
 		{"one cancelled", []*dbpb.Job{jobWithStatus(1, dbpb.JobStatus_JOB_STATUS_SUCCEEDED), jobWithStatus(2, dbpb.JobStatus_JOB_STATUS_CANCELLED)}, "cancelled"},
 		{"one pending", []*dbpb.Job{jobWithStatus(1, dbpb.JobStatus_JOB_STATUS_SUCCEEDED), jobWithStatus(2, dbpb.JobStatus_JOB_STATUS_PENDING)}, "running"},
 		{"one running", []*dbpb.Job{jobWithStatus(1, dbpb.JobStatus_JOB_STATUS_SUCCEEDED), jobWithStatus(2, dbpb.JobStatus_JOB_STATUS_RUNNING)}, "running"},
+		{"all gated (approval)", []*dbpb.Job{jobWithStatus(1, dbpb.JobStatus_JOB_STATUS_SUCCEEDED), jobWithStatus(2, dbpb.JobStatus_JOB_STATUS_AWAITING_APPROVAL)}, "waiting_gate"},
+		{"all gated (proceed)", []*dbpb.Job{jobWithStatus(1, dbpb.JobStatus_JOB_STATUS_AWAITING_PROCEED)}, "waiting_gate"},
+		{"all gated (parked)", []*dbpb.Job{jobWithStatus(1, dbpb.JobStatus_JOB_STATUS_PARKED), jobWithStatus(2, dbpb.JobStatus_JOB_STATUS_PARKED)}, "waiting_gate"},
+		{"mixed gated and running stays running", []*dbpb.Job{jobWithStatus(1, dbpb.JobStatus_JOB_STATUS_AWAITING_APPROVAL), jobWithStatus(2, dbpb.JobStatus_JOB_STATUS_RUNNING)}, "running"},
+		{"mixed gated and pending stays running", []*dbpb.Job{jobWithStatus(1, dbpb.JobStatus_JOB_STATUS_PARKED), jobWithStatus(2, dbpb.JobStatus_JOB_STATUS_PENDING)}, "running"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -206,6 +211,35 @@ func TestRunStatusLoopRunningRun(t *testing.T) {
 	}
 	if update.GetFinishedAt() != nil {
 		t.Error("UpdateRun finished_at = set, want nil (run is not terminal)")
+	}
+}
+
+// TestRunStatusLoopWaitingGateRun verifies that a run whose in-flight jobs are
+// ALL paused at a gate is re-derived as waiting_gate (F-13/F-17/F-13.1): the
+// run waits on a DECISION, not on compute, and the status is neither terminal
+// (no finish time) nor "running" (misleading while nobody is working).
+func TestRunStatusLoopWaitingGateRun(t *testing.T) {
+	db := &fakeRunStatusDB{
+		runs: []*dbpb.PipelineRun{{Id: 500, PipelineId: 1, Status: dbpb.RunStatus_RUN_STATUS_RUNNING}},
+		jobs: []*dbpb.Job{
+			{Id: 1, RunId: 500, Status: dbpb.JobStatus_JOB_STATUS_SUCCEEDED},
+			{Id: 2, RunId: 500, Status: dbpb.JobStatus_JOB_STATUS_AWAITING_APPROVAL},
+		},
+	}
+	publisher := &fakeRunStatusPublisher{}
+	s := &Server{db: db, logger: testLogger()}
+
+	s.processRunStatuses(context.Background(), db, publisher)
+
+	if len(db.updated) != 1 {
+		t.Fatalf("UpdateRun called %d times, want 1", len(db.updated))
+	}
+	update := db.updated[0]
+	if update.GetStatus() != dbpb.RunStatus_RUN_STATUS_WAITING_GATE {
+		t.Errorf("UpdateRun status = %v, want WAITING_GATE", update.GetStatus())
+	}
+	if update.GetFinishedAt() != nil {
+		t.Error("UpdateRun finished_at = set, want nil (waiting_gate is not terminal)")
 	}
 }
 

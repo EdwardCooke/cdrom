@@ -21,13 +21,23 @@ import {ArrowLeftIcon, CheckIcon, PencilIcon, PlayIcon, XIcon} from '@primer/oct
 // the page still works (manual Refresh).
 
 // The run status enum (mirrors the API's RunStatus; the API marshals the proto
-// enum as its NUMBER). Kept in sync with index.jsx's copy.
+// enum as its NUMBER). Kept in sync with index.jsx's copy. 6 is the
+// WAITING_GATE state (F-13/F-17/F-13.1): every in-flight job is paused at a
+// gate — the run waits on a DECISION, not on compute. The label stays SHORT
+// (fits the heading on one line); the chip's title spells the state out.
 const RUN_STATUS_LABELS = {
   1: 'pending',
   2: 'running',
   3: 'succeeded',
   4: 'failed',
   5: 'cancelled',
+  6: 'gated',
+};
+
+// The tooltip for the gated run chip (the short label alone never carries
+// the meaning — the title spells it out for hover AND screen readers).
+const RUN_STATUS_TITLES = {
+  6: 'Gated — every in-flight job is paused at a gate (approval / manual proceed); the run waits on a decision.',
 };
 
 // The job status enum (mirrors the API's JobStatus), with the chip tone used
@@ -593,7 +603,10 @@ export default function RunDetail({pipelineId, runId, onBack}) {
         <>
           <div className="section-heading run-detail-heading">
             <h2>Status</h2>
-            <span className={`kind-chip run-status-${runStatus}`}>
+            <span
+              className={`kind-chip run-status-${runStatus}`}
+              title={RUN_STATUS_TITLES[runStatus]}
+            >
               {RUN_STATUS_LABELS[runStatus] || String(runStatus ?? '')}
             </span>
             {field(run, 'started_at', 'StartedAt') && (

@@ -1456,6 +1456,12 @@ enum RunStatus {
   RUN_STATUS_SUCCEEDED = 3;
   RUN_STATUS_FAILED = 4;
   RUN_STATUS_CANCELLED = 5;
+  // RUN_STATUS_WAITING_GATE marks a run whose in-flight jobs are ALL paused
+  // at a gate (F-13 approval, F-17 manual proceed, or F-13.1 parked): the
+  // run is neither actively computing nor finished — it waits on a DECISION.
+  // Derived by the scheduler's run-status loop (a mix of gating and truly
+  // running jobs stays RUNNING); non-terminal, like pending/running.
+  RUN_STATUS_WAITING_GATE = 6;
 }
 
 // PipelineRun is one execution of a pipeline (F-07): a first-class execution

@@ -411,13 +411,23 @@ function PipelineEdit({id, pipelines, sourceByPipeline, systemInfo, onChange, on
 // The run status enum (mirrors the API's RunStatus). The API marshals the
 // proto enum as its NUMBER (encoding/json on a protobuf message), so the
 // status arrives as an integer; map it to a label. The names are kept for
-// reference (RUN_STATUS_PENDING = 1, etc.).
+// reference (RUN_STATUS_PENDING = 1, etc.). 6 is WAITING_GATE: every
+// in-flight job is paused at a gate (approval / manual proceed / parked) —
+// the run waits on a DECISION, not on compute. The label stays SHORT (fits
+// the status column on one line); the chip's title spells the state out.
 const RUN_STATUS_LABELS = {
   1: 'pending',
   2: 'running',
   3: 'succeeded',
   4: 'failed',
   5: 'cancelled',
+  6: 'gated',
+};
+
+// The tooltip for the gated run chip (the short label alone never carries
+// the meaning — the title spells it out for hover AND screen readers).
+const RUN_STATUS_TITLES = {
+  6: 'Gated — every in-flight job is paused at a gate (approval / manual proceed); the run waits on a decision.',
 };
 
 // Tooltips for the environment chips (the color alone never carries the
@@ -914,7 +924,10 @@ function PipelineRuns({pipelineId}) {
                 </a>
               </div>
               <div className="run-cell run-cell-status">
-                <span className={`kind-chip run-status-${runStatus}`}>
+                <span
+                  className={`kind-chip run-status-${runStatus}`}
+                  title={RUN_STATUS_TITLES[runStatus]}
+                >
                   {statusLabel}
                 </span>
               </div>

@@ -814,8 +814,10 @@ const (
 // RunStatus is the lifecycle state of a pipeline run (F-07). A run's status
 // is derived from the statuses of its job instances: it is succeeded only if
 // every non-skipped job succeeded, failed if any job failed or timed out,
-// cancelled if it was cancelled, and running while any job is still pending
-// or running.
+// cancelled if it was cancelled, running while any job is still pending or
+// actively running, and waiting_gate while its in-flight jobs are ALL paused
+// at a gate (F-13 approval / F-17 manual proceed / F-13.1 parked) — the run
+// waits on a DECISION, not on compute.
 type RunStatus string
 
 const (
@@ -824,6 +826,10 @@ const (
 	RunStatusSucceeded RunStatus = "succeeded"
 	RunStatusFailed    RunStatus = "failed"
 	RunStatusCancelled RunStatus = "cancelled"
+	// RunStatusWaitingGate marks a run whose in-flight jobs are all paused at
+	// a gate (nothing is computing; a human decision unblocks it). Mixed runs
+	// (some gated, some genuinely running) stay running.
+	RunStatusWaitingGate RunStatus = "waiting_gate"
 )
 
 // StepStatus is the terminal outcome of a single step within a job's

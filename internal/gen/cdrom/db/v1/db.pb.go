@@ -157,6 +157,12 @@ const (
 	RunStatus_RUN_STATUS_SUCCEEDED   RunStatus = 3
 	RunStatus_RUN_STATUS_FAILED      RunStatus = 4
 	RunStatus_RUN_STATUS_CANCELLED   RunStatus = 5
+	// RUN_STATUS_WAITING_GATE marks a run whose in-flight jobs are ALL paused
+	// at a gate (F-13 approval, F-17 manual proceed, or F-13.1 parked): the
+	// run is neither actively computing nor finished — it waits on a DECISION.
+	// Derived by the scheduler's run-status loop (a mix of gating and truly
+	// running jobs stays RUNNING); non-terminal, like pending/running.
+	RunStatus_RUN_STATUS_WAITING_GATE RunStatus = 6
 )
 
 // Enum value maps for RunStatus.
@@ -168,14 +174,16 @@ var (
 		3: "RUN_STATUS_SUCCEEDED",
 		4: "RUN_STATUS_FAILED",
 		5: "RUN_STATUS_CANCELLED",
+		6: "RUN_STATUS_WAITING_GATE",
 	}
 	RunStatus_value = map[string]int32{
-		"RUN_STATUS_UNSPECIFIED": 0,
-		"RUN_STATUS_PENDING":     1,
-		"RUN_STATUS_RUNNING":     2,
-		"RUN_STATUS_SUCCEEDED":   3,
-		"RUN_STATUS_FAILED":      4,
-		"RUN_STATUS_CANCELLED":   5,
+		"RUN_STATUS_UNSPECIFIED":  0,
+		"RUN_STATUS_PENDING":      1,
+		"RUN_STATUS_RUNNING":      2,
+		"RUN_STATUS_SUCCEEDED":    3,
+		"RUN_STATUS_FAILED":       4,
+		"RUN_STATUS_CANCELLED":    5,
+		"RUN_STATUS_WAITING_GATE": 6,
 	}
 )
 
@@ -22977,14 +22985,15 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\x18TRIGGER_TYPE_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11TRIGGER_TYPE_CRON\x10\x01\x12\x18\n" +
 	"\x14TRIGGER_TYPE_WEBHOOK\x10\x02\x12\x16\n" +
-	"\x12TRIGGER_TYPE_EVENT\x10\x03*\xa2\x01\n" +
+	"\x12TRIGGER_TYPE_EVENT\x10\x03*\xbf\x01\n" +
 	"\tRunStatus\x12\x1a\n" +
 	"\x16RUN_STATUS_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12RUN_STATUS_PENDING\x10\x01\x12\x16\n" +
 	"\x12RUN_STATUS_RUNNING\x10\x02\x12\x18\n" +
 	"\x14RUN_STATUS_SUCCEEDED\x10\x03\x12\x15\n" +
 	"\x11RUN_STATUS_FAILED\x10\x04\x12\x18\n" +
-	"\x14RUN_STATUS_CANCELLED\x10\x05*\xae\x02\n" +
+	"\x14RUN_STATUS_CANCELLED\x10\x05\x12\x1b\n" +
+	"\x17RUN_STATUS_WAITING_GATE\x10\x06*\xae\x02\n" +
 	"\tJobStatus\x12\x1a\n" +
 	"\x16JOB_STATUS_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12JOB_STATUS_PENDING\x10\x01\x12\x16\n" +

@@ -8060,6 +8060,8 @@ func runStatusToProto(status models.RunStatus) dbpb.RunStatus {
 		return dbpb.RunStatus_RUN_STATUS_FAILED
 	case models.RunStatusCancelled:
 		return dbpb.RunStatus_RUN_STATUS_CANCELLED
+	case models.RunStatusWaitingGate:
+		return dbpb.RunStatus_RUN_STATUS_WAITING_GATE
 	default:
 		return dbpb.RunStatus_RUN_STATUS_UNSPECIFIED
 	}
@@ -8077,6 +8079,8 @@ func runStatusFromProto(status dbpb.RunStatus) (models.RunStatus, error) {
 		return models.RunStatusFailed, nil
 	case dbpb.RunStatus_RUN_STATUS_CANCELLED:
 		return models.RunStatusCancelled, nil
+	case dbpb.RunStatus_RUN_STATUS_WAITING_GATE:
+		return models.RunStatusWaitingGate, nil
 	default:
 		return "", fmt.Errorf("unknown run status %v", status)
 	}
@@ -8192,6 +8196,8 @@ func runStatusName(status dbpb.RunStatus) string {
 		return "failed"
 	case dbpb.RunStatus_RUN_STATUS_CANCELLED:
 		return "cancelled"
+	case dbpb.RunStatus_RUN_STATUS_WAITING_GATE:
+		return "waiting_gate"
 	default:
 		return "unknown"
 	}

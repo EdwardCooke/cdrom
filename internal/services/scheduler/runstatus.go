@@ -155,12 +155,12 @@ func (s *Server) runsWithLiveJobs(ctx context.Context, db runStatusDB) ([]*dbpb.
 	return runs, nil
 }
 
-// inFlightRuns lists the runs that are not yet in a terminal state (pending
-// or running). The filter is applied in the database so the loop never pulls
-// every historical run over the wire as the system grows.
+// inFlightRuns lists the runs that are not yet in a terminal state (pending,
+// running, or waiting on a gate). The filter is applied in the database so
+// the loop never pulls every historical run over the wire as the system grows.
 func (s *Server) inFlightRuns(ctx context.Context, db runStatusDB) ([]*dbpb.PipelineRun, error) {
 	var runs []*dbpb.PipelineRun
-	for _, status := range []dbpb.RunStatus{dbpb.RunStatus_RUN_STATUS_PENDING, dbpb.RunStatus_RUN_STATUS_RUNNING} {
+	for _, status := range []dbpb.RunStatus{dbpb.RunStatus_RUN_STATUS_PENDING, dbpb.RunStatus_RUN_STATUS_RUNNING, dbpb.RunStatus_RUN_STATUS_WAITING_GATE} {
 		response, err := db.ListRuns(ctx, &dbpb.ListRunsRequest{Status: status})
 		if err != nil {
 			return nil, err
@@ -295,7 +295,11 @@ func highestEnvironment(jobs []*dbpb.Job) string {
 //   - a run with no job instances is succeeded (a pipeline with no jobs);
 //   - failed if any job failed or timed out;
 //   - cancelled if any job was cancelled (and none failed/timed out);
-//   - running while any job is still pending or running;
+//   - running while any job is pending or ACTIVELY running;
+//   - waiting_gate when every in-flight job is PAUSED AT A GATE (F-13
+//     approval, F-17 manual proceed, F-13.1 parked) — the run waits on a
+//     DECISION, not on compute (a MIX of gated and genuinely running jobs
+//     stays running: something is still progressing);
 //   - succeeded otherwise (every job is succeeded or skipped, i.e. every
 //     non-skipped job succeeded).
 func deriveRunStatus(jobs []*dbpb.Job) models.RunStatus {
@@ -303,19 +307,23 @@ func deriveRunStatus(jobs []*dbpb.Job) models.RunStatus {
 		return models.RunStatusSucceeded
 	}
 	anyCancelled := false
-	anyInFlight := false
+	anyActive := false
+	anyGated := false
 	for _, job := range jobs {
 		switch job.GetStatus() {
 		case dbpb.JobStatus_JOB_STATUS_FAILED, dbpb.JobStatus_JOB_STATUS_TIMED_OUT:
 			return models.RunStatusFailed
 		case dbpb.JobStatus_JOB_STATUS_CANCELLED:
 			anyCancelled = true
-		case dbpb.JobStatus_JOB_STATUS_PENDING, dbpb.JobStatus_JOB_STATUS_RUNNING, dbpb.JobStatus_JOB_STATUS_AWAITING_APPROVAL, dbpb.JobStatus_JOB_STATUS_AWAITING_PROCEED, dbpb.JobStatus_JOB_STATUS_PARKED:
-			// Awaiting approval (F-13), awaiting proceed (F-17), and PARKED
-			// (F-13.1 — the worker evaporated, the job awaits a human) are
-			// in-flight: a job paused at an approval gate or held by a manual
-			// environment keeps the run running until it is resolved.
-			anyInFlight = true
+		case dbpb.JobStatus_JOB_STATUS_PENDING, dbpb.JobStatus_JOB_STATUS_RUNNING:
+			// Actively in flight (queued or computing): the run is running.
+			anyActive = true
+		case dbpb.JobStatus_JOB_STATUS_AWAITING_APPROVAL, dbpb.JobStatus_JOB_STATUS_AWAITING_PROCEED, dbpb.JobStatus_JOB_STATUS_PARKED:
+			// Paused at a gate (F-13 approval, F-17 manual proceed, F-13.1
+			// parked — the worker evaporated, the job awaits a human): the
+			// run is WAITING ON A DECISION while these are its only
+			// in-flight jobs.
+			anyGated = true
 			// SUCCEEDED and SKIPPED are terminal and do not, on their own, fail
 			// the run.
 		}
@@ -323,8 +331,11 @@ func deriveRunStatus(jobs []*dbpb.Job) models.RunStatus {
 	if anyCancelled {
 		return models.RunStatusCancelled
 	}
-	if anyInFlight {
+	if anyActive {
 		return models.RunStatusRunning
+	}
+	if anyGated {
+		return models.RunStatusWaitingGate
 	}
 	return models.RunStatusSucceeded
 }
@@ -353,6 +364,8 @@ func runStatusFromProto(status dbpb.RunStatus) models.RunStatus {
 		return models.RunStatusFailed
 	case dbpb.RunStatus_RUN_STATUS_CANCELLED:
 		return models.RunStatusCancelled
+	case dbpb.RunStatus_RUN_STATUS_WAITING_GATE:
+		return models.RunStatusWaitingGate
 	default:
 		return models.RunStatusPending
 	}
@@ -371,6 +384,8 @@ func runStatusToProto(status models.RunStatus) dbpb.RunStatus {
 		return dbpb.RunStatus_RUN_STATUS_FAILED
 	case models.RunStatusCancelled:
 		return dbpb.RunStatus_RUN_STATUS_CANCELLED
+	case models.RunStatusWaitingGate:
+		return dbpb.RunStatus_RUN_STATUS_WAITING_GATE
 	default:
 		return dbpb.RunStatus_RUN_STATUS_UNSPECIFIED
 	}
