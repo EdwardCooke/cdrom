@@ -720,6 +720,72 @@ func TestRerunJobArchivesLogs(t *testing.T) {
 	}
 }
 
+// TestRerunJobHardDisplacesEpisode verifies the fan-out re-run arbitration:
+// a manual re-run RESETS the attempt counter to 1, recreating the SAME
+// (job, agent, attempt) coordinates as the episode it displaces. The
+// duplicate-episode guard in StartJobExecution counts execution rows at that
+// coordinate and declines while the job is not pending — so a LEFTOVER row
+// (especially a TERMINAL one from the displaced episode) would decline the
+// re-run's start for that agent forever once the first agent's start flips
+// the job to running (the witness: a fan-out job re-run — the second agent's
+// start was declined as a "duplicate", its logs never regenerated, and the
+// UI's Attempt picker stalled). RerunJob must therefore DISPLACE every
+// execution row of the job, so every agent of the group can start the fresh
+// episode.
+func TestRerunJobHardDisplacesEpisode(t *testing.T) {
+	client := startServer(t)
+	ctx := context.Background()
+	job := newGroupJob(t, client, ctx, "fanout-rerun", "pool-a")
+
+	// The first episode: w1 and w2 each start, then both finish.
+	for _, agent := range []string{"w1", "w2"} {
+		resp, err := client.StartJobExecution(ctx, &dbpb.StartJobExecutionRequest{JobId: job.GetId(), AgentName: agent})
+		if err != nil {
+			t.Fatalf("StartJobExecution(%s): %v", agent, err)
+		}
+		if !resp.GetStarted() {
+			t.Fatalf("StartJobExecution(%s) started = false, want true", agent)
+		}
+	}
+	for _, agent := range []string{"w1", "w2"} {
+		if _, err := client.UpdateJobExecution(ctx, &dbpb.UpdateJobExecutionRequest{
+			JobId: job.GetId(), AgentName: agent, Status: dbpb.JobStatus_JOB_STATUS_SUCCEEDED,
+		}); err != nil {
+			t.Fatalf("terminate %s: %v", agent, err)
+		}
+	}
+	// The derived loop marks the job terminal, then the user re-runs it.
+	if _, err := client.UpdateJob(ctx, &dbpb.UpdateJobRequest{Id: job.GetId(), Status: dbpb.JobStatus_JOB_STATUS_SUCCEEDED}); err != nil {
+		t.Fatalf("UpdateJob (terminal): %v", err)
+	}
+	if _, err := client.RerunJob(ctx, &dbpb.RerunJobRequest{Id: job.GetId()}); err != nil {
+		t.Fatalf("RerunJob: %v", err)
+	}
+
+	// The displacement: NO execution rows survive the re-run (the guard
+	// counts rows, so even terminal leftovers must be gone).
+	list, err := client.ListJobExecutions(ctx, &dbpb.ListJobExecutionsRequest{JobId: job.GetId()})
+	if err != nil {
+		t.Fatalf("ListJobExecutions: %v", err)
+	}
+	if got := len(list.GetExecutions()); got != 0 {
+		t.Errorf("executions after rerun = %d, want 0 (the displaced episode must be gone)", got)
+	}
+
+	// BOTH agents can start the fresh episode — the crux of the bug: the
+	// second agent's start must NOT be declined as a duplicate of the
+	// displaced episode's terminal rows.
+	for _, agent := range []string{"w1", "w2"} {
+		resp, err := client.StartJobExecution(ctx, &dbpb.StartJobExecutionRequest{JobId: job.GetId(), AgentName: agent})
+		if err != nil {
+			t.Fatalf("StartJobExecution(%s) after rerun: %v", agent, err)
+		}
+		if !resp.GetStarted() {
+			t.Errorf("StartJobExecution(%s) after rerun started = false, want true (displacement must reopen the coordinate)", agent)
+		}
+	}
+}
+
 // TestReapJob verifies the conditional reap used by the scheduler's watchdog
 // (F-03): a running job is marked timed_out, while a job that already reached
 // a terminal state is left untouched.
@@ -3134,14 +3200,18 @@ func TestStartJobExecutionDuplicateDeliveryGuardsAgainstSecondExecution(t *testi
 		t.Error("start after RERUN = false, want true (pending re-opens the episode)")
 	}
 
-	// Total executions: w1(ep1) + w2(fan-out) + w1(rerun) = 3 — the two
-	// duplicates created NO rows.
+	// Total executions: the re-run HARD-DISPLACES the displaced episode
+	// (RerunJob deletes every execution row — the attempt counter resets to
+	// 1, recreating the same coordinates, and the guard counts ROWS, so even
+	// terminal leftovers would decline the fresh episode's starts), leaving
+	// ONLY the fresh episode's rows: w1(rerun) = 1. The two duplicates
+	// created NO rows.
 	list, err := client.ListJobExecutions(ctx, &dbpb.ListJobExecutionsRequest{JobId: job.GetId()})
 	if err != nil {
 		t.Fatalf("ListJobExecutions: %v", err)
 	}
-	if got := len(list.GetExecutions()); got != 3 {
-		t.Errorf("executions = %d, want 3 (duplicates must not create rows)", got)
+	if got := len(list.GetExecutions()); got != 1 {
+		t.Errorf("executions = %d, want 1 (the rerun displaces the episode; duplicates must not create rows)", got)
 	}
 }
 

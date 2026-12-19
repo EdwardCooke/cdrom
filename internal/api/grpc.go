@@ -1177,6 +1177,19 @@ func (s *GRPCServer) ReportJobStatus(ctx context.Context, req *apipb.ReportJobSt
 			if s.metrics != nil {
 				s.metrics.RecordJobStatus(jobStatusName(req.GetStatus()))
 			}
+			// SEAL THE AGENT'S LOG COORDINATES on a terminal execution report
+			// (F-04 log history): the fan-out path never reaches the job-row
+			// finalize below, so WITHOUT this eviction the API's per-(job,
+			// log) uid cache would keep pointing at the OUTGOING attempt's
+			// blobs — a re-run's output would APPEND ONTO the sealed records
+			// (witness: a fan-out job's re-run stacked three copies of its
+			// output inside the "#1" blob) instead of allocating the fresh
+			// canonical names the archive freed. Evicting here makes the
+			// incoming attempt's first append miss the cache, re-establish
+			// the (freed) coordinate, and land on a fresh blob.
+			if isTerminalJobStatusName(req.GetStatus()) {
+				s.evictLogUIDs(req.GetJobId())
+			}
 			return toAPIJob(job), nil
 		}
 	}
@@ -1586,6 +1599,37 @@ func (s *GRPCServer) takeLogUID(key string) string {
 	uid := s.logUids[key]
 	delete(s.logUids, key)
 	return uid
+}
+
+// evictLogUIDs drops EVERY cached (job, log) uid for the job (under the
+// lock), WITHOUT the size reconciliation finalizeJobLogs performs: the
+// fan-out path's terminal-report hook needs only the eviction (the incoming
+// attempt's first append must MISS the cache and re-establish the freed
+// coordinate on a fresh blob). Best-effort and cheap.
+func (s *GRPCServer) evictLogUIDs(jobID int64) {
+	prefix := strconv.FormatInt(jobID, 10) + "|"
+	s.logUidsMu.Lock()
+	defer s.logUidsMu.Unlock()
+	for key := range s.logUids {
+		if strings.HasPrefix(key, prefix) {
+			delete(s.logUids, key)
+		}
+	}
+}
+
+// isTerminalJobStatusName reports whether a reported job status is terminal
+// (the episode's logs are complete and must be sealed): succeeded, failed,
+// cancelled, timed_out, or skipped. Await-approval / proceed / parked are
+// NON-terminal (the episode continues after the decision).
+func isTerminalJobStatusName(status dbpb.JobStatus) bool {
+	switch status {
+	case dbpb.JobStatus_JOB_STATUS_SUCCEEDED, dbpb.JobStatus_JOB_STATUS_FAILED,
+		dbpb.JobStatus_JOB_STATUS_CANCELLED, dbpb.JobStatus_JOB_STATUS_TIMED_OUT,
+		dbpb.JobStatus_JOB_STATUS_SKIPPED:
+		return true
+	default:
+		return false
+	}
 }
 
 // jobLogStreamName maps a JobLogStream enum to the short name the UI uses.

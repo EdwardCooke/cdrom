@@ -72,6 +72,18 @@ function formatTimestamp(timestamp) {
   return new Date(seconds * 1000).toLocaleString();
 }
 
+// Compact form of an epoch-ms instant for dense exhibit text (the Attempt
+// picker's option labels): the CLOCK TIME for an attempt that started today,
+// date + time for an older one (attempts routinely span midnight). Empty
+// when the instant is unknown, so callers fall back to a bare label.
+function formatAttemptStart(epochMillis) {
+  if (!Number.isFinite(epochMillis)) return '';
+  const when = new Date(epochMillis);
+  return when.toDateString() === new Date().toDateString()
+    ? when.toLocaleTimeString()
+    : `${when.toLocaleDateString()}, ${when.toLocaleTimeString()}`;
+}
+
 // Humanize a duration in millis as a coarse age ("3h", "5d", "42m", "just
 // now"). Used for the gate's AGE (F-13.1): a reviewer sees staleness without
 // the timeout clock punishing it (the clock freezes while parked).
@@ -245,8 +257,27 @@ function RunJobRow({job, onChanged}) {
   // when the job's attempt/status signature changes while expanded, resetting
   // the latch and reloading (without this, a pane opened before a re-run
   // would keep showing the stale, pre-rerun listing with no Attempt picker).
+  //
+  // SELF-HEALING: the listing is the SOURCE OF TRUTH for which generations and
+  // agents exist. Every load re-resolves logGen/logAgent against the FRESH
+  // listing (never trusting a stale pick blindly), and the resolved picks are
+  // guaranteed to be options the <select> actually renders — so the pane can
+  // never strand on a generation/agent that the listing no longer offers (the
+  // "Attempt dropdown stops growing / dev-agent won't select" freeze). The
+  // job signature (attempt:status) is the refetch TRIGGER; the listing fetch
+  // is the arbiter of what to SHOW.
   const logsLoaded = useRef(false);
-  const jobSignature = `${field(job, 'attempt', 'Attempt')}:${jobStatus}`;
+  // The refetch TRIGGER. attempt:status ALONE is insufficient: a manual re-run
+  // resets attempt to 1 and cycles status 3→1→2→3, ENDING on the SAME
+  // signature it started from — so the final transition (whose listing now
+  // carries the freshly-sealed "#N") is indistinguishable from the initial
+  // load and the pane keeps the STALE, shorter listing (the "Attempt dropdown
+  // stops growing" freeze). Folding in finished_at makes EVERY completion a
+  // distinct signature: a re-run's terminal transition lands on a NEW
+  // finished_at (microsecond precision), forcing the reload that grows the
+  // Attempt picker. (The Job proto carries no updated_at, so it is excluded.)
+  const finishedAt = timestampMillis(field(job, 'finished_at', 'FinishedAt'));
+  const jobSignature = `${field(job, 'attempt', 'Attempt')}:${jobStatus}:${finishedAt}`;
   const prevSignature = useRef(jobSignature);
   useEffect(() => {
     if (prevSignature.current !== jobSignature) {
@@ -301,21 +332,32 @@ function RunJobRow({job, onChanged}) {
         //      NEWEST archived generation — the logs must not disappear
         //      under the user.
         const gens = [...new Set(files.map(f => logBaseName(f.name).gen))];
+        // Resolve the generation to DISPLAY. Priority:
+        //   1. the user's intent IF the fresh listing still offers it;
+        //   2. the CURRENT attempt (gen 0) — restoring "Current" the moment
+        //      the incoming attempt's logs land;
+        //   3. the NEWEST archived generation when gen 0 has no records yet
+        //      (a re-run JUST archived the outgoing attempt and the incoming
+        //      one has not logged) — the logs must not disappear.
+        // CRITICAL: effGen is ALWAYS a generation the listing actually
+        // contains (falls back to the newest, or 0 for an empty listing), so
+        // the Attempt <select> never binds to a missing option (which React
+        // renders as value="" / NaN and BLANKS the pane).
         const effGen = gens.includes(userGenIntent.current) ? userGenIntent.current
           : gens.includes(0) ? 0
             : (gens.length > 0 ? Math.max(...gens) : 0);
         setLogGen(effGen);
-        // Honor the user's AGENT pick across refetches when that agent still
-        // has records in the fresh listing; otherwise normalize to a view
-        // the listing actually offers (job-level when present, else the
-        // first agent — fan-out records are all agent-scoped). The agent
-        // universe is the SELECTED GENERATION'S records: normalizing across
-        // ALL generations could pick an agent with no records in effGen —
-        // an empty pane.
-        const agents = [...new Set(
+        // Resolve the agent to DISPLAY within effGen. The agent universe is
+        // effGen's OWN records (normalizing across ALL generations could pick
+        // an agent with no records in effGen — an empty pane). effAgent is
+        // ALWAYS an agent effGen offers (or '' when effGen has none), so the
+        // Agent <select> never strands on a missing option either.
+        const agentsInEffGen = [...new Set(
           files.filter(f => splitLogName(f.name).gen === effGen)
             .map(f => splitLogName(f.name).agent))];
-        const effAgent = normalizeAgent(agents, userAgentIntent.current);
+        const effAgent = agentsInEffGen.length > 0
+          ? normalizeAgent(agentsInEffGen, userAgentIntent.current)
+          : '';
         setLogAgent(effAgent);
         // Show that generation's + agent's COMBINED log when present (else
         // the generation's first listed file). Candidates are drawn from
@@ -367,6 +409,33 @@ function RunJobRow({job, onChanged}) {
       clearTimeout(retryTimer);
     };
   }, [expanded, jobId, jobSignature]);
+
+  // BODY SYNC: the pickers bind to safeGen/safeAgent (clamped to the listing),
+  // but the BODY is fetched imperatively — so when the listing changes
+  // underneath a drifted pick (a re-run archives the generation the pane was
+  // showing), the clamped picker moves while the body would stay stale. This
+  // effect heals the DRIFT: when the STORED logGen is no longer offered by the
+  // listing, snap it (and the agent) to what the listing DOES offer and load
+  // that body, so the picker and the pane never disagree. The guard compares
+  // against the STORED pick (not the intent ref), so a deliberate pick the
+  // listing still offers is left untouched, and snapping converges in one hop
+  // (no loop: after setLogGen the stored pick equals the offered one).
+  useEffect(() => {
+    if (!expanded || logs === null) return;
+    if (logs.some(f => logBaseName(f.name).gen === logGen)) return; // still offered
+    const gens = [...new Set(logs.map(f => logBaseName(f.name).gen))];
+    const healedGen = gens.includes(0) ? 0 : (gens.length > 0 ? Math.max(...gens) : 0);
+    setLogGen(healedGen);
+    const agentsInHealed = [...new Set(
+      logs.filter(f => splitLogName(f.name).gen === healedGen)
+        .map(f => splitLogName(f.name).agent))];
+    const healedAgent = agentsInHealed.length > 0
+      ? normalizeAgent(agentsInHealed, userAgentIntent.current) : '';
+    userAgentIntent.current = healedAgent;
+    setLogAgent(healedAgent);
+    const preferred = pickPreferredLog(logs, healedGen, healedAgent);
+    if (preferred) loadLogFile(preferred.name);
+  }, [logs, logGen, expanded, loadLogFile]);
 
   const act = useCallback(async (path, body) => {
     setActing(path);
@@ -500,9 +569,59 @@ function RunJobRow({job, onChanged}) {
             // agent's records by STEM (the name minus the "#N" suffix).
             const dims = new Map((logs || []).map(l => [l.name, splitLogName(l.name)]));
             const gens = [...new Set([...dims.values()].map(d => d.gen))].sort((a, b) => b - a);
-            const genFiles = (logs || []).filter(l => dims.get(l.name).gen === logGen);
-            const agents = [...new Set(genFiles.map(l => dims.get(l.name).agent))].sort();
-            const agentFiles = genFiles.filter(l => dims.get(l.name).agent === logAgent);
+            // DEFENSIVE BINDING: the <select> value MUST be one of its
+            // rendered options, or React binds value="" (logging the NaN
+            // warning) and the pane BLANKS — and stays blank because the
+            // stray state never re-resolves. Whenever logGen/logAgent drift
+            // outside the listing (a re-run archived the generation under
+            //foot, a refetch is mid-flight), clamp to the closest VALID
+            // option: the generation to the newest the listing offers, the
+            // agent to one the selected generation actually has. The clamp
+            // is DERIVED HERE (not stored), so a later listing that restores
+            // the drifted pick still honours it.
+            const safeGen = gens.includes(logGen) ? logGen : (gens.length > 0 ? gens[0] : 0);
+            const genFiles = (logs || []).filter(l => dims.get(l.name).gen === safeGen);
+            // WHEN EACH ATTEMPT STARTED (for the Attempt picker's option
+            // labels): gen 0 is the CURRENT attempt — its start is the job's
+            // own started_at. An ARCHIVED generation's start is recovered
+            // from its EARLIEST log record's createdAt (the first output of
+            // the attempt ≈ when the attempt began; the listing carries the
+            // RFC3339 string). Unknown instants render as a bare label.
+            const genStart = new Map([[0, timestampMillis(field(job, 'started_at', 'StartedAt'))]]);
+            for (const logFile of logs || []) {
+              const gen = logBaseName(logFile.name).gen;
+              if (gen === 0) continue;
+              const at = Date.parse(logFile.createdAt || '');
+              if (!Number.isFinite(at)) continue;
+              const prev = genStart.get(gen);
+              if (prev === undefined || at < prev) genStart.set(gen, at);
+            }
+            // The Agent picker's OPTION LIST is the UNION of the per-
+            // generation agent sets ACROSS ALL attempts, NOT the selected
+            // generation's records alone: a fan-out job's agents differ
+            // BETWEEN attempts (early attempts ran on one agent, later ones
+            // on several), and gating the picker on the selected generation
+            // made it VANISH whenever that generation held a single agent —
+            // hiding the very agents the OTHER attempts produced. Options
+            // with no records in the SELECTED generation are rendered
+            // DISABLED (with an explanatory title) rather than hidden: the
+            // picker stays put, and the select never claims to show an agent
+            // whose output is not in view. The selected generation's own set
+            // still decides normalization (normalizeAgent prefers the user's
+            // pick when the generation offers it).
+            const agentsAcrossGens = new Set();
+            for (const dim of dims.values()) agentsAcrossGens.add(dim.agent);
+            const agents = [...agentsAcrossGens].sort();
+            const agentsInGen = new Set(genFiles.map(l => dims.get(l.name).agent));
+            // Defensive agent binding (mirrors safeGen): when logAgent is not
+            // among the SELECTED generation's agents, clamp to one it HAS
+            // (preferring the job-level/blended '' view, else the first), so
+            // the Agent <select> never binds a missing option. Derived, not
+            // stored — a later listing restoring the pick still honours it.
+            const safeAgent = agentsInGen.has(logAgent)
+              ? logAgent
+              : (agentsInGen.has('') ? '' : ([...agentsInGen].sort()[0] ?? ''));
+            const agentFiles = genFiles.filter(l => dims.get(l.name).agent === safeAgent);
             // Combined logs first (the job's whole-output view), then the
             // per-step logs alphabetically.
             const orderedTabs = [...agentFiles].sort((a, b) => {
@@ -517,17 +636,17 @@ function RunJobRow({job, onChanged}) {
                     <label htmlFor={`job-${jobId}-log-gen`}>Attempt</label>
                     <select
                       id={`job-${jobId}-log-gen`}
-                      value={logGen}
+                      value={safeGen}
                       onChange={event => {
                         const gen = Number.parseInt(event.target.value, 10);
                         userGenIntent.current = gen;
                         setLogGen(gen);
                         // Keep the agent pick when that agent has records in
                         // the new generation; otherwise normalize to a view
-                        // the generation offers. The agent universe is the
-                        // TARGET generation's records (drawn from the FULL
-                        // listing — genFiles is keyed by the OLD generation
-                        // and intersects the new one to nothing).
+                        // the generation offers. The normalization universe
+                        // is the TARGET generation's records (drawn from the
+                        // FULL listing — genFiles is keyed by the OLD
+                        // generation and intersects the new one to nothing).
                         const agentInGen = [...new Set(
                           (logs || [])
                             .filter(l => logBaseName(l.name).gen === gen)
@@ -544,11 +663,27 @@ function RunJobRow({job, onChanged}) {
                         else setLogBody('(no output for this attempt)');
                       }}
                     >
-                      {gens.map(gen => (
-                        <option key={gen} value={gen}>
-                          {gen === 0 ? 'Current' : `Previous (#${gen})`}
-                        </option>
-                      ))}
+                      {gens.map(gen => {
+                        // The option text carries WHEN the attempt started
+                        // (clock time for today's attempts, date + time for
+                        // older ones); an unknown start leaves the bare
+                        // label. The full instant also rides the option's
+                        // title for hover/screen readers.
+                        const base = gen === 0 ? 'Current' : `Previous (#${gen})`;
+                        const startedAt = genStart.get(gen);
+                        const clock = formatAttemptStart(startedAt);
+                        return (
+                          <option
+                            key={gen}
+                            value={gen}
+                            title={Number.isFinite(startedAt)
+                              ? `Started ${new Date(startedAt).toLocaleString()}`
+                              : undefined}
+                          >
+                            {clock ? `${base} — started ${clock}` : base}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
                 )}
@@ -557,21 +692,30 @@ function RunJobRow({job, onChanged}) {
                     <label htmlFor={`job-${jobId}-log-agent`}>Agent</label>
                     <select
                       id={`job-${jobId}-log-agent`}
-                      value={logAgent}
+                      value={safeAgent}
                       onChange={event => {
                         const agent = event.target.value;
                         userAgentIntent.current = agent;
                         setLogAgent(agent);
                         // Same full-listing resolution as the generation
                         // picker: never blank the pane on a momentary
-                        // mismatch.
-                        const preferred = pickPreferredLog(logs || [], logGen, agent);
+                        // mismatch. Resolved against the SAFE generation (the
+                        // one actually rendered), not the possibly-drifted
+                        // logGen state.
+                        const preferred = pickPreferredLog(logs || [], safeGen, agent);
                         if (preferred) loadLogFile(preferred.name);
                         else setLogBody('(no output from this agent)');
                       }}
                     >
                       {agents.map(agent => (
-                        <option key={agent} value={agent}>
+                        <option
+                          key={agent}
+                          value={agent}
+                          disabled={!agentsInGen.has(agent)}
+                          title={agentsInGen.has(agent)
+                            ? undefined
+                            : 'No output from this agent in the selected attempt.'}
+                        >
                           {agent === '' ? 'All agents (blended)' : agent}
                         </option>
                       ))}

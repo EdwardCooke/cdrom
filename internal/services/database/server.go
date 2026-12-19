@@ -3836,6 +3836,24 @@ func (s *Server) RerunJob(ctx context.Context, req *dbpb.RerunJobRequest) (*dbpb
 		if _, aerr := archiveJobLogs(tx, namespace, job.Attempt); aerr != nil {
 			return aerr
 		}
+		// ARBITRATE THE EPISODE (fan-out): the job's attempt counter RESETS
+		// to 1, so the re-run reuses the SAME (job, agent, attempt)
+		// coordinates as the episode it displaces. The duplicate-episode
+		// guard in StartJobExecution counts executions at that coordinate
+		// and declines while the job is not pending — so ANY leftover
+		// execution row (INCLUDING a terminal one: the displaced episode's
+		// finished executions) would decline the re-run's start for that
+		// agent FOREVER once the first agent's start flips the job to
+		// running (the witness: a fan-out job re-run — the second agent's
+		// start was declined as a "duplicate", its logs never regenerated,
+		// and the UI's Attempt picker stalled). HARD-DISPLACE every
+		// execution row of the job: the re-run is the user's explicit
+		// decision to displace the episode, and the job-status loop
+		// re-derives the job from the FRESH executions alone. Hard-delete
+		// (not a status flip) because the guard counts rows, not statuses.
+		if err := tx.Where("job_id = ?", req.GetId()).Delete(&models.JobExecution{}).Error; err != nil {
+			return grpcErr(err)
+		}
 		result := tx.Model(&models.Job{}).
 			Where("id = ? AND status IN ?", req.GetId(),
 				[]models.JobStatus{models.JobStatusSucceeded, models.JobStatusFailed, models.JobStatusCancelled, models.JobStatusTimedOut, models.JobStatusSkipped}).
