@@ -200,6 +200,15 @@ h2 { font-size: 16px; margin: 0; }
 /* An unnamed run's title ("Unnamed run") reads as a PLACEHOLDER, not content:
    muted + lighter weight so a named release pops against it. */
 .run-title-unnamed { color: var(--app-text-muted); font-weight: 500; }
+/* Inline rename on the run detail page: a quiet pencil BESIDE the title
+   (the heading is a flex row so the pencil never wraps under it); the editor
+   is a compact column (input over Save/Cancel) with an inline error line. */
+.run-title { display: inline-flex; align-items: center; gap: 6px; }
+.run-rename-pencil { opacity: 0.55; }
+.run-rename-pencil:hover { opacity: 1; }
+.run-rename-editor { display: flex; flex-direction: column; gap: 6px; max-width: 420px; }
+.run-rename-actions { display: flex; gap: 8px; }
+.run-rename-error { color: var(--fgColor-danger, #cf222e); font-size: 12px; }
 .run-cell-environments { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .run-cell-created { color: var(--app-text-faint); font-size: 12px; }
 .run-cell-empty { color: var(--app-text-faint); }

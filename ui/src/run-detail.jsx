@@ -1,6 +1,6 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
-import {Banner, Button, Textarea} from '@primer/react';
-import {ArrowLeftIcon, CheckIcon, PlayIcon, XIcon} from '@primer/octicons-react';
+import {Banner, Button, Textarea, TextInput} from '@primer/react';
+import {ArrowLeftIcon, CheckIcon, PencilIcon, PlayIcon, XIcon} from '@primer/octicons-react';
 
 // The run detail page: ONE pipeline run's jobs, with the actions that matter
 // while a run is in flight — approving/rejecting an F-13 approval gate (the
@@ -321,6 +321,15 @@ export default function RunDetail({pipelineId, runId, onBack}) {
   const [status, setStatus] = useState('loading');
   const [error, setError] = useState('');
   const [tick, setTick] = useState(0);
+  // INLINE RENAME: the run's release name is editable right here (the API
+  // knob PUT /api/runs/{id} {"release_name": ...} — the bookkeeping twin of
+  // the retarget knobs). Pencil opens the editor; Save posts the trimmed
+  // name and re-fetches; Cancel/Esc abandons. Empty submissions are refused
+  // (clearing a name is not supported — the run keeps its label).
+  const [renaming, setRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [savingName, setSavingName] = useState(false);
+  const [renameError, setRenameError] = useState('');
 
   // Fetch the run + its jobs. The run comes from the pipeline's run list
   // (matched by id); the jobs from the pipeline's job list (filtered by
@@ -390,6 +399,36 @@ export default function RunDetail({pipelineId, runId, onBack}) {
     return () => socket.close();
   }, [runId, jobs, bump]);
 
+  // Submit the rename: POST the trimmed draft to the run's update endpoint;
+  // on success re-fetch (the heading, the runs list's Release column, and the
+  // deployment cards all derive from the run's release name).
+  const submitRename = useCallback(async () => {
+    const trimmed = renameDraft.trim();
+    if (!trimmed) {
+      setRenameError('A name is required (clearing it is not supported).');
+      return;
+    }
+    setSavingName(true);
+    setRenameError('');
+    try {
+      const response = await fetch(`/api/runs/${encodeURIComponent(runId)}`, {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({release_name: trimmed}),
+      });
+      if (!response.ok) {
+        const detail = await response.json().catch(() => null);
+        throw new Error(detail?.error || `Request failed (${response.status})`);
+      }
+      setRenaming(false);
+      setTick(value => value + 1);
+    } catch (reason) {
+      setRenameError(reason.message);
+    } finally {
+      setSavingName(false);
+    }
+  }, [runId, renameDraft]);
+
   const runStatus = run ? field(run, 'status', 'Status') : undefined;
   const gatedJobs = jobs.filter(job => [8, 9].includes(field(job, 'status', 'Status')));
 
@@ -400,10 +439,56 @@ export default function RunDetail({pipelineId, runId, onBack}) {
           <div className="eyebrow">WORKSPACE / PIPELINES / RUN</div>
           {/* The run's PROMINENT title is its release name (the free-form
               human label set at release time); unnamed runs fall back to a
-              muted "Unnamed run". The run's id is never displayed. */}
-          <h1 className={run && field(run, 'release_name', 'ReleaseName') ? undefined : 'run-title-unnamed'}>
-            {run ? (field(run, 'release_name', 'ReleaseName') || 'Unnamed run') : 'Run'}
-          </h1>
+              muted "Unnamed run". The run's id is never displayed. The pencil
+              opens the INLINE RENAME editor (PUT /api/runs/{id}). */}
+          {renaming ? (
+            <div className="run-rename-editor">
+              <TextInput
+                autoFocus
+                value={renameDraft}
+                maxLength={255}
+                placeholder="e.g. Q4-hardening, hotfix-12-19"
+                disabled={savingName}
+                onChange={event => setRenameDraft(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === 'Escape' && !savingName) setRenaming(false);
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    submitRename();
+                  }
+                }}
+                aria-label="Release name"
+              />
+              <div className="run-rename-actions">
+                <Button size="small" variant="primary" leadingVisual={CheckIcon} disabled={savingName} onClick={submitRename}>
+                  {savingName ? 'Saving…' : 'Save'}
+                </Button>
+                <Button size="small" leadingVisual={XIcon} disabled={savingName} onClick={() => setRenaming(false)}>
+                  Cancel
+                </Button>
+              </div>
+              {renameError && <span className="run-rename-error">{renameError}</span>}
+            </div>
+          ) : (
+            <h1 className={`run-title${run && field(run, 'release_name', 'ReleaseName') ? '' : ' run-title-unnamed'}`}>
+              {run ? (field(run, 'release_name', 'ReleaseName') || 'Unnamed run') : 'Run'}
+              {status === 'ready' && run && (
+                <Button
+                  size="small"
+                  variant="invisible"
+                  leadingVisual={PencilIcon}
+                  aria-label="Rename this run"
+                  title="Rename this run"
+                  className="run-rename-pencil"
+                  onClick={() => {
+                    setRenameDraft(field(run, 'release_name', 'ReleaseName') || '');
+                    setRenameError('');
+                    setRenaming(true);
+                  }}
+                />
+              )}
+            </h1>
+          )}
           <p className="subtitle">
             {run
               ? `Triggered by ${field(run, 'trigger', 'Trigger') || 'unknown'} · created ${formatTimestamp(field(run, 'created_at', 'CreatedAt'))}`
