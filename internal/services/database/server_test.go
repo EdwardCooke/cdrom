@@ -2353,6 +2353,69 @@ func TestCreateRunCreatesRunAndInstances(t *testing.T) {
 	}
 }
 
+// TestCreateRunInheritsReleaseName verifies release-name CONTINUITY: a manual
+// run created with an EMPTY release name and inherit_release_name=true adopts
+// the most recent NAMED run's name (shipping the same thing again keeps its
+// label instead of going anon). Explicit names always win; non-manual
+// triggers (scheduled / webhook / event) NEVER inherit — a nightly build must
+// not masquerade as yesterday's release.
+func TestCreateRunInheritsReleaseName(t *testing.T) {
+	client := startServer(t)
+	ctx := context.Background()
+
+	pipeline, _ := createPipelineWithJobs(t, client, ctx, "inherit",
+		&dbpb.CreateJobRequest{Name: "ship", TargetGroup: "pool"},
+	)
+
+	// Seed the lineage: an unnamed run, then a NAMED one (the most recent
+	// named run is the adoption source).
+	if _, err := client.CreateRun(ctx, &dbpb.CreateRunRequest{PipelineId: pipeline.GetId(), Trigger: "manual"}); err != nil {
+		t.Fatalf("CreateRun (unnamed): %v", err)
+	}
+	named, err := client.CreateRun(ctx, &dbpb.CreateRunRequest{
+		PipelineId: pipeline.GetId(), Trigger: "manual", ReleaseName: "Winter maintenance",
+	})
+	if err != nil {
+		t.Fatalf("CreateRun (named): %v", err)
+	}
+	if got := named.GetRun().GetReleaseName(); got != "Winter maintenance" {
+		t.Fatalf("seed run name = %q, want Winter maintenance", got)
+	}
+
+	// Inheriting + empty name + manual ⇒ adopts the most recent named run.
+	inherited, err := client.CreateRun(ctx, &dbpb.CreateRunRequest{
+		PipelineId: pipeline.GetId(), Trigger: "manual", InheritReleaseName: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateRun (inheriting): %v", err)
+	}
+	if got := inherited.GetRun().GetReleaseName(); got != "Winter maintenance" {
+		t.Errorf("inherited name = %q, want Winter maintenance", got)
+	}
+
+	// An EXPLICIT name wins over inheritance.
+	explicit, err := client.CreateRun(ctx, &dbpb.CreateRunRequest{
+		PipelineId: pipeline.GetId(), Trigger: "manual", InheritReleaseName: true, ReleaseName: "Hotfix 42",
+	})
+	if err != nil {
+		t.Fatalf("CreateRun (explicit): %v", err)
+	}
+	if got := explicit.GetRun().GetReleaseName(); got != "Hotfix 42" {
+		t.Errorf("explicit name = %q, want Hotfix 42 (explicit wins)", got)
+	}
+
+	// A NON-MANUAL trigger never inherits, even with the flag set.
+	cronish, err := client.CreateRun(ctx, &dbpb.CreateRunRequest{
+		PipelineId: pipeline.GetId(), Trigger: "nightly", InheritReleaseName: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateRun (nightly): %v", err)
+	}
+	if got := cronish.GetRun().GetReleaseName(); got != "" {
+		t.Errorf("non-manual inherited name = %q, want empty (triggers never inherit)", got)
+	}
+}
+
 // createDagPipeline creates a pipeline with a "build" job and a "test" job
 // that depends on "build", returning the pipeline and the two definitions
 // (build first, test second). F-31 §1: the dependency is expressed in the
@@ -2664,6 +2727,50 @@ func TestUpdateRunRetargetMovesPendingJobs(t *testing.T) {
 		Id: runID, RetargetByKey: map[string]string{"anything": "ghost-env"},
 	}); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("retarget_by_key unknown env: err = %v, want InvalidArgument", err)
+	}
+}
+
+// TestUpdateRunOverwritesReleaseName verifies the release-name overwrite (the
+// bookkeeping twin of the retarget knobs): a run's label can be corrected
+// after the fact (e.g. a run created before the inheritance feature). An
+// EMPTY name is treated as unset — the run keeps its current label.
+func TestUpdateRunOverwritesReleaseName(t *testing.T) {
+	client := startServer(t)
+	ctx := context.Background()
+
+	pipeline, _ := createPipelineWithJobs(t, client, ctx, "rename",
+		&dbpb.CreateJobRequest{Name: "ship", TargetGroup: "pool"},
+	)
+	created, err := client.CreateRun(ctx, &dbpb.CreateRunRequest{
+		PipelineId: pipeline.GetId(), Trigger: "manual", ReleaseName: "original",
+	})
+	if err != nil {
+		t.Fatalf("CreateRun: %v", err)
+	}
+	runID := created.GetRun().GetId()
+
+	// An empty name is UNSET: the label survives.
+	if _, err := client.UpdateRun(ctx, &dbpb.UpdateRunRequest{Id: runID, ReleaseName: ""}); err != nil {
+		t.Fatalf("UpdateRun (empty name): %v", err)
+	}
+	stillNamed, err := client.GetRun(ctx, &dbpb.GetRunRequest{Id: runID})
+	if err != nil {
+		t.Fatalf("GetRun: %v", err)
+	}
+	if got := stillNamed.GetReleaseName(); got != "original" {
+		t.Errorf("release_name = %q, want original (empty is unset)", got)
+	}
+
+	// A non-empty name OVERWRITES.
+	if _, err := client.UpdateRun(ctx, &dbpb.UpdateRunRequest{Id: runID, ReleaseName: "Winter maintenance"}); err != nil {
+		t.Fatalf("UpdateRun (rename): %v", err)
+	}
+	renamed, err := client.GetRun(ctx, &dbpb.GetRunRequest{Id: runID})
+	if err != nil {
+		t.Fatalf("GetRun: %v", err)
+	}
+	if got := renamed.GetReleaseName(); got != "Winter maintenance" {
+		t.Errorf("release_name = %q, want Winter maintenance", got)
 	}
 }
 

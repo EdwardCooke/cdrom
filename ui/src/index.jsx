@@ -493,7 +493,9 @@ function PipelineRuns({pipelineId}) {
   // NUMERIC order is a TRAP: awaiting_approval (8) and awaiting_proceed (9)
   // compare greater-than-equal-to RUNNING (2), so a naive `status >= 2`
   // painted gated environments as deployed even though NOTHING has landed
-  // there yet. Enumerate the states explicitly instead.
+  // there yet. Enumerate the states explicitly instead. PARKED (10, F-13.1:
+  // the worker evaporated at a gate) counts as GATED — the attempt is paused
+  // at the gate, not "not started".
   const JOB_STATE_DEPLOYED = 'deployed';     // the job's work COMPLETED
   const JOB_STATE_IN_FLIGHT = 'in_flight';   // executing right now
   const JOB_STATE_GATED = 'gated';           // paused at a gate (F-13/F-17): not deployed
@@ -503,13 +505,18 @@ function PipelineRuns({pipelineId}) {
       case 3: return JOB_STATE_DEPLOYED;                       // succeeded
       case 2: return JOB_STATE_IN_FLIGHT;                      // running
       case 8:                                                  // awaiting_approval (F-13)
-      case 9: return JOB_STATE_GATED;                           // awaiting_proceed (F-17)
+      case 9:                                                  // awaiting_proceed (F-17)
+      case 10: return JOB_STATE_GATED;                          // parked at a gate (F-13.1)
       default: return JOB_STATE_NOT_STARTED;                   // pending, skipped, failed, ...
     }
   }
 
   // Per run, bucket its jobs' environments by deployment state (highest
-  // precedence wins: deployed > in flight > gated > not started).
+  // precedence wins: deployed > in flight > gated > not started). The bucket
+  // CARRIES the job's finish time: a successful job's `finished_at` is the
+  // freshness measure for "last deployed" (a re-run INSIDE an old run must
+  // outrank a newer run's stale deploy) — projecting it away here would blind
+  // the summary's recency ranking.
   const jobsByRun = new Map();
   for (const job of jobs) {
     const runId = field(job, 'run_id', 'RunId');
@@ -519,56 +526,85 @@ function PipelineRuns({pipelineId}) {
     if (!jobsByRun.has(runId)) {
       jobsByRun.set(runId, []);
     }
-    jobsByRun.get(runId).push({status, environment});
+    jobsByRun.get(runId).push({status, environment, finishedAt: field(job, 'finished_at', 'FinishedAt')});
   }
 
   const PRECEDENCE = {[JOB_STATE_DEPLOYED]: 3, [JOB_STATE_IN_FLIGHT]: 2, [JOB_STATE_GATED]: 1, [JOB_STATE_NOT_STARTED]: 0};
-  const environmentsByRun = new Map(); // runId -> [{environment, state}]
+  // Epoch millis of a protobuf Timestamp ({seconds, nanos}); NaN when absent.
+  function tsMillis(timestamp) {
+    if (!timestamp) return NaN;
+    const seconds = field(timestamp, 'seconds', 'Seconds');
+    if (seconds === undefined) return NaN;
+    const nanos = field(timestamp, 'nanos', 'Nanos') || 0;
+    return seconds * 1000 + Math.floor(nanos / 1e6);
+  }
+  const environmentsByRun = new Map(); // runId -> [{environment, state, deployedAt}]
   for (const [runId, runJobs] of jobsByRun.entries()) {
-    const best = new Map(); // environment -> winning state
-    for (const job of runJobs) {
-      if (!job.environment) continue;
-      const state = classifyJob(job.status);
-      const current = best.get(job.environment);
-      if (!current || PRECEDENCE[state] > PRECEDENCE[current]) {
-        best.set(job.environment, state);
+    const best = new Map(); // environment -> {state, deployedAt}
+    for (const runJob of runJobs) {
+      const {status, environment} = runJob;
+      if (!environment) continue;
+      const state = classifyJob(status);
+      // A SUCCESSFUL job marks an actual deploy: remember WHEN it finished —
+      // the freshness measure for "last deployed" (a re-run INSIDE an old run
+      // must outrank a newer run's stale deploy). Earliest finish wins ties
+      // within a run (the first arrival establishes the deploy).
+      const finishedAt = state === JOB_STATE_DEPLOYED ? tsMillis(runJob.finishedAt) : NaN;
+      const current = best.get(environment);
+      if (!current || PRECEDENCE[state] > PRECEDENCE[current.state] ||
+          (PRECEDENCE[state] === PRECEDENCE[current.state] && state === JOB_STATE_DEPLOYED &&
+           !Number.isNaN(finishedAt) && (Number.isNaN(current.deployedAt) || finishedAt < current.deployedAt))) {
+        best.set(environment, {state, deployedAt: finishedAt});
       }
     }
-    environmentsByRun.set(String(runId), [...best.entries()].map(([environment, state]) => ({environment, state})));
+    environmentsByRun.set(String(runId), [...best.entries()].map(([environment, info]) => ({environment, state: info.state, deployedAt: info.deployedAt})));
   }
 
-  // Compute the summary: for each environment, the version CURRENTLY LIVE
-  // there and the state of the MOST RECENT rollout attempt. The two are
-  // tracked SEPARATELY on purpose: the live version is the last run that
-  // actually LANDED in the environment (a newer run paused at a gate or
-  // still rolling out has NOT superseded it — the old version is STILL what
-  // is running), while the state describes the newest attempt (deployed /
-  // in flight / gated / not started). An amber ring beside v13 therefore
-  // reads "v13 is live; a newer rollout awaits a gate." Within one run,
-  // states tie-break toward the further-reaching one (deployed > in flight >
-  // gated > not started).
+  // Compute the summary: for each environment, the state of the MOST RECENT
+  // rollout attempt and the LAST RUN THAT ACTUALLY DEPLOYED there. Ranked by
+  // DEPLOY RECENCY (when the successful job finished), NOT by run id: a
+  // re-run INSIDE an older run must outrank a newer run's stale deploy —
+  // "currently deployed" follows the freshest landing, whoever owns it. A
+  // newer run paused at a gate or still rolling out has NOT superseded the
+  // live deployment (amber ring = "the live deployment stands; a newer
+  // rollout awaits a gate"). Attempts lacking timestamps rank oldest (they
+  // lose to any measured deploy). Within one run, states tie-break toward
+  // the further-reaching one (deployed > in flight > gated > not started).
+  // Versions are deliberately NOT tracked here: the cards show release
+  // names, never pipeline versions.
   const environmentSummary = new Map();
   for (const run of runs) {
     const runId = String(field(run, 'id', 'Id'));
     const runNum = parseInt(runId);
-    const version = field(run, 'pipeline_version', 'PipelineVersion');
-    for (const {environment, state} of environmentsByRun.get(runId) || []) {
+    for (const {environment, state, deployedAt} of environmentsByRun.get(runId) || []) {
       const existing = environmentSummary.get(environment) || {};
       const next = {...existing};
       if (existing.runId === undefined || runNum > parseInt(existing.runId) ||
           (runNum === parseInt(existing.runId) && PRECEDENCE[state] > PRECEDENCE[existing.state])) {
         next.runId = runId;
         next.state = state;
-        next.latestVersion = version;
       }
-      // The LIVE deployment advances only on an actual deploy: a newer gated /
-      // in-flight / not-started attempt does NOT replace it. Its run is the
-      // LAST RUN DEPLOYED HERE — remembered so the card can deep-link to it.
-      if (state === JOB_STATE_DEPLOYED &&
-          (existing.deployedRunId === undefined || runNum > existing.deployedRunId)) {
-        next.deployedVersion = version;
-        next.deployedRunId = runNum;
-        next.deployedName = field(run, 'release_name', 'ReleaseName') || '';
+      // The NEWEST attempt is pending when it has not landed (in flight or
+      // paused at a gate): the card wears an amber ring around its dot to
+      // hint at it WITHOUT demoting the live deployment's green.
+      if (state === JOB_STATE_IN_FLIGHT || state === JOB_STATE_GATED) {
+        next.pendingAttempt = true;
+      }
+      // The LIVE deployment advances only on an actual deploy, ranked by
+      // freshness: a newer gated / in-flight / not-started attempt does NOT
+      // replace it, and an OLD run's FRESHER re-deploy DOES outrank a newer
+      // run's stale one. Its run is remembered so the card can deep-link to
+      // it.
+      if (state === JOB_STATE_DEPLOYED) {
+        const prevAt = existing.deployedAt;
+        const fresher = prevAt === undefined
+          ? true
+          : (!Number.isNaN(deployedAt) && (Number.isNaN(prevAt) || deployedAt > prevAt));
+        if (fresher) {
+          next.deployedRunId = runNum;
+          next.deployedName = field(run, 'release_name', 'ReleaseName') || '';
+          next.deployedAt = deployedAt;
+        }
       }
       environmentSummary.set(environment, next);
     }
@@ -663,34 +699,55 @@ function PipelineRuns({pipelineId}) {
               // The card shows the RELEASE NAME of the last run that actually
               // deployed here (NOT the pipeline version — a gated /
               // rolling-out successor has not replaced it). Clicking the card
-              // jumps to THAT run (the last deployment to this environment);
-              // a pending preview hints at the newest attempt without
-              // replacing the live one.
+              // jumps to THAT run (the last deployment to this environment).
               const liveName = info.deployedName;
-              const pendingVersion = info.latestVersion !== undefined && info.latestVersion !== info.deployedVersion
-                ? info.latestVersion : null;
               const linked = info.deployedRunId !== undefined;
+              // The dot/ring semantics: the FILL describes the LIVE
+              // deployment (green = something has landed here); the RING
+              // describes the newest ATTEMPT (amber = a newer rollout is in
+              // flight or paused at a gate and has NOT landed yet — the live
+              // deployment stands until it does). Green fill + amber ring =
+              // "live stands, newer attempt pending".
+              const liveOk = linked;
+              const pendingAttempt = Boolean(info.pendingAttempt);
+              const dotClass = liveOk
+                ? (pendingAttempt ? 'environment-dot env-dot-live-pending' : 'environment-dot env-dot-live')
+                : 'environment-dot env-dot-none';
               const inner = (
                 <>
                   <span className="environment-name">{environment}</span>
                   <span className="environment-version">
                     {linked ? (liveName || 'Unnamed run') : '—'}
-                    {pendingVersion !== null && <span className="environment-version-pending">{' '}· v{pendingVersion} pending</span>}
                   </span>
-                  {/* The dot colors the card by deployment state: GREEN = the
-                      newest rollout LANDED here; AMBER = still rolling out or
-                      PAUSED at a gate (approval / manual proceed) — the live
-                      deployment above is unaffected until it lands. Shape
-                      carries the meaning TOO (filled vs ringed dot), so the
-                      palette never stands alone for color-vision deficiencies. */}
-                  <span className="environment-dot" aria-hidden="true"/>
+                  {/* Shape carries the meaning TOO (filled vs ringed dot), so
+                      the palette never stands alone for color-vision
+                      deficiencies. */}
+                  <span className={dotClass} aria-hidden="true"/>
                   {!linked && (
                     <VisuallyHidden>Nothing deployed here yet.</VisuallyHidden>
                   )}
                 </>
               );
-              const cardClass = `environment-summary-item env-state-${info.state}`;
-              const cardTitle = `${environment}: ${(ENV_CHIP_TITLES[info.state] || '').split('—')[0].trim()}${linked ? ` — last deployed by ${liveName || 'an unnamed run'}` : ''}`;
+              // Card class: the BORDER frames the LIVE deployment (green when
+              // something has landed); the pending attempt is hinted by the
+              // dot's amber ring, NOT by repainting the whole card amber (an
+              // earlier draft did that, which read as "this environment is not
+              // deployed" even when a live deployment stood).
+              const cardClass = `environment-summary-item ${liveOk ? 'env-state-deployed' : `env-state-${info.state}`}${pendingAttempt && liveOk ? ' env-has_pending_attempt' : ''}`;
+              // Tooltip: LEAD with the live deployment (who landed here and
+              // when), THEN the newest attempt's fate — the previous wording
+              // led with the newest attempt's state ("Not started"), which
+              // read as "nothing is deployed" even when a live deployment
+              // stood and a newer attempt merely awaited a gate.
+              const livePart = linked
+                ? `live: ${liveName || 'an unnamed run'}${info.deployedAt ? ` (deployed ${new Date(info.deployedAt).toLocaleTimeString()})` : ''}`
+                : 'nothing deployed yet';
+              const attemptPhrase = info.state === JOB_STATE_GATED
+                ? 'a newer rollout is paused at a gate'
+                : info.state === JOB_STATE_IN_FLIGHT
+                  ? 'a newer rollout is in flight'
+                  : null;
+              const cardTitle = `${environment}: ${livePart}${attemptPhrase ? `; ${attemptPhrase}` : ''}`;
               if (!linked) return <div className={cardClass} key={environment} title={cardTitle}>{inner}</div>;
               return (
                 <a

@@ -1161,9 +1161,15 @@ type CreateRunRequest struct {
 	// release_name is the run's free-form human label (the "release name"):
 	// recorded verbatim on the run when provided. An annotation, not an
 	// identity — not unique, not validated beyond trimming.
-	ReleaseName   string `protobuf:"bytes,5,opt,name=release_name,json=releaseName,proto3" json:"release_name,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ReleaseName string `protobuf:"bytes,5,opt,name=release_name,json=releaseName,proto3" json:"release_name,omitempty"`
+	// inherit_release_name, when true, makes an EMPTY release_name adopt the
+	// most recent NAMED run's release name (continuity for operator-driven
+	// re-runs). Manual/operator triggers only; explicit names win. Forwarded
+	// to the Database service, which applies it inside the creation
+	// transaction.
+	InheritReleaseName bool `protobuf:"varint,6,opt,name=inherit_release_name,json=inheritReleaseName,proto3" json:"inherit_release_name,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *CreateRunRequest) Reset() {
@@ -1229,6 +1235,13 @@ func (x *CreateRunRequest) GetReleaseName() string {
 		return x.ReleaseName
 	}
 	return ""
+}
+
+func (x *CreateRunRequest) GetInheritReleaseName() bool {
+	if x != nil {
+		return x.InheritReleaseName
+	}
+	return false
 }
 
 // TriggerRunRequest is the request for the scheduler's TriggerRun RPC (F-09):
@@ -1509,14 +1522,15 @@ const file_cdrom_scheduler_v1_scheduler_proto_rawDesc = "" +
 	"\frelease_name\x18\x0e \x01(\tR\vreleaseName\x1a9\n" +
 	"\vParamsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa0\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd2\x02\n" +
 	"\x10CreateRunRequest\x12\x1f\n" +
 	"\vpipeline_id\x18\x01 \x01(\x03R\n" +
 	"pipelineId\x12\x18\n" +
 	"\atrigger\x18\x02 \x01(\tR\atrigger\x12H\n" +
 	"\x06params\x18\x03 \x03(\v20.cdrom.scheduler.v1.CreateRunRequest.ParamsEntryR\x06params\x12)\n" +
 	"\x10pipeline_version\x18\x04 \x01(\x05R\x0fpipelineVersion\x12!\n" +
-	"\frelease_name\x18\x05 \x01(\tR\vreleaseName\x1a9\n" +
+	"\frelease_name\x18\x05 \x01(\tR\vreleaseName\x120\n" +
+	"\x14inherit_release_name\x18\x06 \x01(\bR\x12inheritReleaseName\x1a9\n" +
 	"\vParamsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x9a\x03\n" +

@@ -409,11 +409,12 @@ func (s *Server) CreateRun(ctx context.Context, req *schedpb.CreateRunRequest) (
 		return nil, status.Error(codes.InvalidArgument, "pipeline_id is required")
 	}
 	created, err := s.db.CreateRun(ctx, &dbpb.CreateRunRequest{
-		PipelineId:      req.GetPipelineId(),
-		Trigger:         req.GetTrigger(),
-		Params:          req.GetParams(),
-		PipelineVersion: req.GetPipelineVersion(),
-		ReleaseName:     req.GetReleaseName(),
+		PipelineId:         req.GetPipelineId(),
+		Trigger:            req.GetTrigger(),
+		Params:             req.GetParams(),
+		PipelineVersion:    req.GetPipelineVersion(),
+		ReleaseName:        req.GetReleaseName(),
+		InheritReleaseName: req.GetInheritReleaseName(),
 	})
 	if err != nil {
 		return nil, err

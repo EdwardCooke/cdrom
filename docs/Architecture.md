@@ -484,8 +484,14 @@ reference it rather than redefining it.
     name"), recorded verbatim on the run row. It is an ANNOTATION, not an
     identity: not unique, not validated (beyond the API trimming it), and the
     run's real identity stays its autoincrement id. The UI shows it as the
-    run's prominent title (unnamed runs read "Unnamed run"); triggers and
-    re-runs produce unnamed runs.
+    run's prominent title (unnamed runs read "Unnamed run"). Operator-driven
+    runs enjoy CONTINUITY: when the API creates a run with no name it sets
+    `inherit_release_name`, and the database service (MANUAL triggers only,
+    inside the creation transaction) adopts the most recent NAMED run's
+    release name — re-shipping the same thing keeps its label instead of
+    becoming anonymous. Scheduled / webhook / event triggers never inherit (a
+    nightly build must not masquerade as yesterday's release); explicit
+    names always win.
   - *Routability guard (F-11 × F-17).* Two hazards strand a run's jobs
     pending forever: (a) a version snapshot may predate a job gaining its
     environment / target group (definitions evolve; the snapshot froze the
@@ -508,7 +514,10 @@ reference it rather than redefining it.
     doubles as a bookkeeping correction — the runs list derives each run's
     Environments column from the instances' environment, so retargeting
     restores the intended topology even after the run finished (audited
-    `run.retarget`).
+    `run.retarget`). The same endpoint also carries `{"release_name":
+    "<name>"}` — a post-hoc LABEL correction (the bookkeeping twin: rename a
+    run created before the inheritance feature, or fix a mistyped label;
+    empty is unset).
   - *The scheduler drives the instances.* `Scheduler.CreateRun` calls
     `Database.CreateRun` and then drives each instance: a job with a
     `target_group` is dispatched to the API (which fans it out to the live

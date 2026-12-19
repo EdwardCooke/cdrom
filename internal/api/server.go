@@ -1280,11 +1280,12 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 	// pipelines.
 	s.refreshOnRun(r.Context(), pipelineID)
 	run, err := s.clients.Scheduler.CreateRun(r.Context(), &schedpb.CreateRunRequest{
-		PipelineId:      pipelineID,
-		Trigger:         req.Trigger,
-		Params:          req.Params,
-		PipelineVersion: req.PipelineVersion,
-		ReleaseName:     strings.TrimSpace(req.ReleaseName),
+		PipelineId:         pipelineID,
+		Trigger:            req.Trigger,
+		Params:             req.Params,
+		PipelineVersion:    req.PipelineVersion,
+		ReleaseName:        strings.TrimSpace(req.ReleaseName),
+		InheritReleaseName: true,
 	})
 	if err != nil {
 		grpcError(w, err)
@@ -1446,28 +1447,31 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 }
 
 // updateRunRequest is the body of PUT /api/runs/{id}. It carries the retarget
-// knobs (moving the run's PENDING jobs to real environments); the
+// knobs (moving the run's PENDING jobs to real environments) and the
+// release-name overwrite (correcting a run's label after the fact); the
 // status/timestamp fields of the Database RPC are driven by the scheduler, not
-// by hand. Exactly one granularity is honored per call: retarget_by_key
-// (individual, per job key) WINS when both are present; otherwise
-// retarget_environment (run-wide).
+// by hand. At least one knob is required per call.
 type updateRunRequest struct {
 	RetargetEnvironment string            `json:"retarget_environment,omitempty"`
 	RetargetByKey       map[string]string `json:"retarget_by_key,omitempty"`
+	ReleaseName         string            `json:"release_name,omitempty"`
 }
 
-// updateRun patches a run (F-07). The operative knobs are the retarget pair:
-// a run created against a version snapshot that predates a job gaining its
-// environment instantiates jobs with NO routing target (no environment, no
-// target group) — the dispatcher queues them for an ephemeral worker and no
-// target claims them, stranding them pending forever. Retargeting the run's
-// instances at real environments puts the pending ones on the agents' pull
-// path (ListPendingByGroup matches environment OR group); for TERMINAL runs
-// the knob doubles as a bookkeeping correction (the runs list derives each
-// run's Environments column from the instances' environment).
-// retarget_by_key repairs jobs INDIVIDUALLY (restores a run-wide-flattened
-// run to its intended per-job topology); retarget_environment moves ALL
-// instances at once. Audited like the other mutating run endpoints.
+// updateRun patches a run (F-07). The operative knobs are the retarget pair
+// and the release-name overwrite: a run created against a version snapshot
+// that predates a job gaining its environment instantiates jobs with NO
+// routing target (no environment, no target group) — the dispatcher queues
+// them for an ephemeral worker and no target claims them, stranding them
+// pending forever. Retargeting the run's instances at real environments puts
+// the pending ones on the agents' pull path (ListPendingByGroup matches
+// environment OR group); for TERMINAL runs the knob doubles as a bookkeeping
+// correction (the runs list derives each run's Environments column from the
+// instances' environment). retarget_by_key repairs jobs INDIVIDUALLY
+// (restores a run-wide-flattened run to its intended per-job topology);
+// retarget_environment moves ALL instances at once. release_name RENAMES the
+// run (the bookkeeping twin: correct a label after the fact — e.g. a run
+// created before the inheritance feature). Audited like the other mutating
+// run endpoints.
 func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
 	runID, ok := pathID(w, r)
 	if !ok {
@@ -1483,14 +1487,15 @@ func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if req.RetargetEnvironment == "" && len(req.RetargetByKey) == 0 {
-		httpError(w, http.StatusBadRequest, "retarget_environment or retarget_by_key is required")
+	if req.RetargetEnvironment == "" && len(req.RetargetByKey) == 0 && req.ReleaseName == "" {
+		httpError(w, http.StatusBadRequest, "at least one of retarget_environment, retarget_by_key, or release_name is required")
 		return
 	}
 	run, err := s.clients.Database.UpdateRun(r.Context(), &dbpb.UpdateRunRequest{
 		Id:                  runID,
 		RetargetEnvironment: req.RetargetEnvironment,
 		RetargetByKey:       req.RetargetByKey,
+		ReleaseName:         strings.TrimSpace(req.ReleaseName),
 	})
 	if err != nil {
 		grpcError(w, err)
@@ -1502,7 +1507,7 @@ func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
 		TargetID:   strconv.FormatInt(runID, 10),
 		RunID:      runID,
 		Outcome:    audit.OutcomeSuccess,
-		Details:    auditJSON(map[string]any{"retarget_environment": req.RetargetEnvironment, "retarget_by_key": req.RetargetByKey}),
+		Details:    auditJSON(map[string]any{"retarget_environment": req.RetargetEnvironment, "retarget_by_key": req.RetargetByKey, "release_name": req.ReleaseName}),
 	})
 	s.publish(Event{Type: EventRunStatus, RunID: run.GetId(), Status: runStatusName(run.GetStatus())})
 	writeJSON(w, http.StatusOK, run)

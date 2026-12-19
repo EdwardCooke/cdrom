@@ -1615,6 +1615,14 @@ message CreateRunRequest {
   // recorded verbatim on the run when provided. An annotation, not an
   // identity — not unique, not validated beyond trimming.
   string release_name = 5;
+  // inherit_release_name, when true, makes an EMPTY release_name adopt the
+  // most recent NAMED run's release name (continuity for operator-driven
+  // re-runs: shipping the same thing again keeps its label instead of
+  // becoming an anonymous "Unnamed run"). Explicit names always win; the
+  // adoption is restricted to MANUAL/operator triggers (scheduled, webhook,
+  // and event triggers never inherit — a nightly build must not masquerade
+  // as yesterday's release). Applied inside the creation transaction.
+  bool inherit_release_name = 6;
 }
 
 // CreateRunResponse is the result of CreateRun: the created run plus the job
@@ -1733,6 +1741,12 @@ message UpdateRunRequest {
   // retarget_environment when both are set. Unknown KEYS are tolerated (a
   // typo simply matches nothing); an unknown ENVIRONMENT is rejected.
   map<string, string> retarget_by_key = 6;
+  // release_name, when set, OVERWRITES the run's release name (the
+  // bookkeeping twin of the retarget knobs: a run created before the
+  // inheritance feature — or any run whose label needs correcting — can be
+  // renamed after the fact). An EMPTY string is treated as unset (clearing a
+  // name is not supported; the run keeps its current label).
+  string release_name = 7;
 }
 
 // PipelineVersion is an immutable snapshot of a pipeline's definition at one

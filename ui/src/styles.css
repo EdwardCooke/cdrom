@@ -218,15 +218,21 @@ h2 { font-size: 16px; margin: 0; }
 .environment-summary-link { color: inherit; text-decoration: none; cursor: pointer; }
 .environment-summary-link:hover { border-color: var(--app-accent); }
 .environment-summary-link:hover .environment-version { color: var(--app-text); text-decoration: underline; }
-/* The faint "· vX pending" suffix: a NEWER attempt exists but has not landed
-   (gated / rolling out), so the bold-ish live version stays the headline. */
-.environment-version-pending { color: var(--app-text-faint); font-size: 12px; }
 .environment-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+/* Dot semantics: the FILL describes the LIVE deployment; the RING describes
+   the newest ATTEMPT. Green filled = something has landed here. Amber ring
+   (around a green fill) = a newer rollout is in flight or paused at a gate
+   and has NOT landed yet — the live deployment stands until it does. Hollow
+   grey ring = nothing has ever landed and no attempt is further along. */
+.env-dot-live { background: var(--app-accent); }
+.env-dot-live-pending { background: var(--app-accent); box-shadow: 0 0 0 2px var(--fgColor-attention, #9a6700); }
+.env-dot-none { background: transparent; border: 2px solid var(--app-text-faint); width: 7px; height: 7px; }
+/* Card borders frame the LIVE deployment: green when something has landed
+   (even while a newer attempt is pending — the pending hint lives in the
+   dot's ring, not the card chrome); amber only when the newest attempt is
+   pending and NOTHING is live yet; neutral otherwise. */
 .env-state-deployed { border-color: var(--app-accent); }
-.env-state-deployed .environment-dot { background: var(--app-accent); }
 .env-state-in_flight, .env-state-gated { border-color: var(--fgColor-attention, #9a6700); }
-.env-state-in_flight .environment-dot, .env-state-gated .environment-dot { background: transparent; border: 2px solid var(--fgColor-attention, #9a6700); width: 7px; height: 7px; }
-.env-state-not_started .environment-dot { background: transparent; border: 2px solid var(--app-text-faint); width: 7px; height: 7px; }
 /* ---- The run detail page (/pipelines/<id>/runs/<runId>) ------------------ */
 .run-detail-heading { margin-top: 16px; }
 .run-detail-times { color: var(--app-text-faint); font-size: 12px; }

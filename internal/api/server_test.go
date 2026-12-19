@@ -498,8 +498,10 @@ func TestCreateRunForwardsPipelineVersion(t *testing.T) {
 
 // TestCreateRunForwardsReleaseName verifies that a run request carrying a
 // release_name is forwarded to the scheduler (TRIMMED — the handler strips
-// surrounding whitespace so the stored label is clean), and that an omitted
-// release_name forwards empty (an unnamed run).
+// surrounding whitespace so the stored label is clean), that an omitted
+// release_name forwards empty (the DATABASE service then adopts the most
+// recent named run's name for manual triggers — continuity), and that the
+// inheritance flag is ALWAYS set by the API.
 func TestCreateRunForwardsReleaseName(t *testing.T) {
 	fake := &fakeScheduler{}
 	srv := New(Clients{Scheduler: fake}, nil)
@@ -522,8 +524,13 @@ func TestCreateRunForwardsReleaseName(t *testing.T) {
 	if got := fake.created.GetReleaseName(); got != "Q4-hardening" {
 		t.Errorf("release_name = %q, want trimmed %q", got, "Q4-hardening")
 	}
+	if !fake.created.GetInheritReleaseName() {
+		t.Error("inherit_release_name = false, want true (the API always asks for continuity)")
+	}
 
-	// An omitted release_name forwards empty (the run is unnamed).
+	// An omitted release_name forwards empty BUT flags inheritance: the
+	// database service adopts the most recent named run's name (manual
+	// triggers only) so a re-ship keeps its label instead of going anon.
 	fake2 := &fakeScheduler{}
 	srv2 := New(Clients{Scheduler: fake2}, nil)
 	ts2 := httptest.NewServer(srv2.Handler())
@@ -538,7 +545,10 @@ func TestCreateRunForwardsReleaseName(t *testing.T) {
 		t.Fatalf("status = %d, want 201 (body %s)", resp2.StatusCode, data)
 	}
 	if got := fake2.created.GetReleaseName(); got != "" {
-		t.Errorf("release_name = %q, want empty (unnamed run)", got)
+		t.Errorf("release_name = %q, want empty (adoption happens in the database service)", got)
+	}
+	if !fake2.created.GetInheritReleaseName() {
+		t.Error("inherit_release_name = false, want true")
 	}
 }
 

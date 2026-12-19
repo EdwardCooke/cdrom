@@ -679,6 +679,25 @@ func (s *Server) CreateRun(ctx context.Context, req *dbpb.CreateRunRequest) (*db
 		if requested := int(req.GetPipelineVersion()); requested > 0 {
 			pipelineVersion = requested
 		}
+		// Release-name CONTINUITY (operator-driven re-runs): when the caller
+		// asks for inheritance and supplies no name, the run adopts the most
+		// recent NAMED run's release name — shipping the same thing again
+		// keeps its label instead of becoming an anonymous "Unnamed run".
+		// Restricted to MANUAL/operator triggers: scheduled, webhook, and
+		// event triggers never inherit (a nightly build must not masquerade
+		// as yesterday's release). Inside the transaction so the adopted name
+		// commits atomically with the run.
+		releaseName := req.GetReleaseName()
+		if req.GetInheritReleaseName() && releaseName == "" && req.GetTrigger() == "manual" {
+			var latestNamed models.PipelineRun
+			err := tx.Where("pipeline_id = ? AND release_name <> ''", pipelineID).
+				Order("id DESC").First(&latestNamed).Error
+			if err == nil {
+				releaseName = latestNamed.ReleaseName
+			} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+		}
 		run := &models.PipelineRun{
 			PipelineID:      pipelineID,
 			PipelineVersion: pipelineVersion,
@@ -689,7 +708,7 @@ func (s *Server) CreateRun(ctx context.Context, req *dbpb.CreateRunRequest) (*db
 			// The run's free-form release label (verbatim; an annotation,
 			// not an identity — no uniqueness, no validation beyond the
 			// caller's own trimming).
-			ReleaseName: req.GetReleaseName(),
+			ReleaseName: releaseName,
 		}
 		// The version the run's job instances are created from (F-11): the
 		// specific version requested (a re-run of an old run reproduces that
@@ -1754,6 +1773,17 @@ func (s *Server) UpdateRun(ctx context.Context, req *dbpb.UpdateRunRequest) (*db
 		if err := s.db.WithContext(ctx).Model(&models.Job{}).
 			Where("run_id = ?", req.GetId()).
 			Update("environment", env).Error; err != nil {
+			return nil, grpcErr(err)
+		}
+	}
+	// RELEASE-NAME OVERWRITE (bookkeeping twin of the retarget knobs): a run
+	// created before the inheritance feature — or any run whose label needs
+	// correcting — can be RENAMED after the fact. An empty string is treated
+	// as unset (clearing a name is not supported).
+	if name := req.GetReleaseName(); name != "" {
+		if err := s.db.WithContext(ctx).Model(&models.PipelineRun{}).
+			Where("id = ?", req.GetId()).
+			Update("release_name", name).Error; err != nil {
 			return nil, grpcErr(err)
 		}
 	}

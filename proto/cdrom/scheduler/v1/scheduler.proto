@@ -338,6 +338,12 @@ message CreateRunRequest {
   // recorded verbatim on the run when provided. An annotation, not an
   // identity — not unique, not validated beyond trimming.
   string release_name = 5;
+  // inherit_release_name, when true, makes an EMPTY release_name adopt the
+  // most recent NAMED run's release name (continuity for operator-driven
+  // re-runs). Manual/operator triggers only; explicit names win. Forwarded
+  // to the Database service, which applies it inside the creation
+  // transaction.
+  bool inherit_release_name = 6;
 }
 
 // TriggerRunRequest is the request for the scheduler's TriggerRun RPC (F-09):

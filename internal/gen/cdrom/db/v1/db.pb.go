@@ -2790,9 +2790,17 @@ type CreateRunRequest struct {
 	// release_name is the run's free-form human label (the "release name"):
 	// recorded verbatim on the run when provided. An annotation, not an
 	// identity — not unique, not validated beyond trimming.
-	ReleaseName   string `protobuf:"bytes,5,opt,name=release_name,json=releaseName,proto3" json:"release_name,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ReleaseName string `protobuf:"bytes,5,opt,name=release_name,json=releaseName,proto3" json:"release_name,omitempty"`
+	// inherit_release_name, when true, makes an EMPTY release_name adopt the
+	// most recent NAMED run's release name (continuity for operator-driven
+	// re-runs: shipping the same thing again keeps its label instead of
+	// becoming an anonymous "Unnamed run"). Explicit names always win; the
+	// adoption is restricted to MANUAL/operator triggers (scheduled, webhook,
+	// and event triggers never inherit — a nightly build must not masquerade
+	// as yesterday's release). Applied inside the creation transaction.
+	InheritReleaseName bool `protobuf:"varint,6,opt,name=inherit_release_name,json=inheritReleaseName,proto3" json:"inherit_release_name,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *CreateRunRequest) Reset() {
@@ -2858,6 +2866,13 @@ func (x *CreateRunRequest) GetReleaseName() string {
 		return x.ReleaseName
 	}
 	return ""
+}
+
+func (x *CreateRunRequest) GetInheritReleaseName() bool {
+	if x != nil {
+		return x.InheritReleaseName
+	}
+	return false
 }
 
 // CreateRunResponse is the result of CreateRun: the created run plus the job
@@ -3294,6 +3309,12 @@ type UpdateRunRequest struct {
 	// retarget_environment when both are set. Unknown KEYS are tolerated (a
 	// typo simply matches nothing); an unknown ENVIRONMENT is rejected.
 	RetargetByKey map[string]string `protobuf:"bytes,6,rep,name=retarget_by_key,json=retargetByKey,proto3" json:"retarget_by_key,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// release_name, when set, OVERWRITES the run's release name (the
+	// bookkeeping twin of the retarget knobs: a run created before the
+	// inheritance feature — or any run whose label needs correcting — can be
+	// renamed after the fact). An EMPTY string is treated as unset (clearing a
+	// name is not supported; the run keeps its current label).
+	ReleaseName   string `protobuf:"bytes,7,opt,name=release_name,json=releaseName,proto3" json:"release_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3368,6 +3389,13 @@ func (x *UpdateRunRequest) GetRetargetByKey() map[string]string {
 		return x.RetargetByKey
 	}
 	return nil
+}
+
+func (x *UpdateRunRequest) GetReleaseName() string {
+	if x != nil {
+		return x.ReleaseName
+	}
+	return ""
 }
 
 // PipelineVersion is an immutable snapshot of a pipeline's definition at one
@@ -21505,14 +21533,15 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"fromJobKey\"f\n" +
 	"\x12RestartRunResponse\x12*\n" +
 	"\x03run\x18\x01 \x01(\v2\x18.cdrom.db.v1.PipelineRunR\x03run\x12$\n" +
-	"\x04jobs\x18\x02 \x03(\v2\x10.cdrom.db.v1.JobR\x04jobs\"\x99\x02\n" +
+	"\x04jobs\x18\x02 \x03(\v2\x10.cdrom.db.v1.JobR\x04jobs\"\xcb\x02\n" +
 	"\x10CreateRunRequest\x12\x1f\n" +
 	"\vpipeline_id\x18\x01 \x01(\x03R\n" +
 	"pipelineId\x12\x18\n" +
 	"\atrigger\x18\x02 \x01(\tR\atrigger\x12A\n" +
 	"\x06params\x18\x03 \x03(\v2).cdrom.db.v1.CreateRunRequest.ParamsEntryR\x06params\x12)\n" +
 	"\x10pipeline_version\x18\x04 \x01(\x05R\x0fpipelineVersion\x12!\n" +
-	"\frelease_name\x18\x05 \x01(\tR\vreleaseName\x1a9\n" +
+	"\frelease_name\x18\x05 \x01(\tR\vreleaseName\x120\n" +
+	"\x14inherit_release_name\x18\x06 \x01(\bR\x12inheritReleaseName\x1a9\n" +
 	"\vParamsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"e\n" +
@@ -21546,7 +21575,7 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"@\n" +
 	"\x10ListRunsResponse\x12,\n" +
-	"\x04runs\x18\x01 \x03(\v2\x18.cdrom.db.v1.PipelineRunR\x04runs\"\x99\x03\n" +
+	"\x04runs\x18\x01 \x03(\v2\x18.cdrom.db.v1.PipelineRunR\x04runs\"\xbc\x03\n" +
 	"\x10UpdateRunRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12.\n" +
 	"\x06status\x18\x02 \x01(\x0e2\x16.cdrom.db.v1.RunStatusR\x06status\x129\n" +
@@ -21555,7 +21584,8 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\vfinished_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"finishedAt\x121\n" +
 	"\x14retarget_environment\x18\x05 \x01(\tR\x13retargetEnvironment\x12X\n" +
-	"\x0fretarget_by_key\x18\x06 \x03(\v20.cdrom.db.v1.UpdateRunRequest.RetargetByKeyEntryR\rretargetByKey\x1a@\n" +
+	"\x0fretarget_by_key\x18\x06 \x03(\v20.cdrom.db.v1.UpdateRunRequest.RetargetByKeyEntryR\rretargetByKey\x12!\n" +
+	"\frelease_name\x18\a \x01(\tR\vreleaseName\x1a@\n" +
 	"\x12RetargetByKeyEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa8\a\n" +
