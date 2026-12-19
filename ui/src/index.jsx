@@ -298,9 +298,8 @@ function PipelineEdit({id, pipelines, sourceByPipeline, systemInfo, onChange, on
     <>
       <div className="page-heading">
         <div>
-          <div className="eyebrow">WORKSPACE / PIPELINES / EDIT</div>
+          <div className="eyebrow">WORKSPACE / PIPELINES / VIEW</div>
           <h1>{pipeline ? pipelineName(pipeline) : `Pipeline ${id}`}</h1>
-          <p className="subtitle">{pipelineDescription(pipeline) || "The pipeline's runs and source."}</p>
         </div>
         <div className="heading-actions">
           <Button onClick={onBack}>Back</Button>
@@ -347,14 +346,6 @@ const ENV_CHIP_TITLES = {
   in_flight: 'Rolling out — a job is executing in this environment right now.',
   gated: 'Paused at a gate (approval / manual proceed) — nothing has landed here yet.',
   not_started: 'Not started — the job has not run in this environment.',
-};
-
-// Screen-reader phrases for the summary cards' state dots.
-const ENV_SUMMARY_STATES = {
-  deployed: 'deployed',
-  in_flight: 'rolling out',
-  gated: 'paused at a gate',
-  not_started: 'not started',
 };
 
 // Format a protobuf Timestamp for display. The API marshals a Timestamp as
@@ -570,12 +561,14 @@ function PipelineRuns({pipelineId}) {
         next.state = state;
         next.latestVersion = version;
       }
-      // The LIVE version advances only on an actual deploy: a newer gated /
-      // in-flight / not-started attempt does NOT replace it.
+      // The LIVE deployment advances only on an actual deploy: a newer gated /
+      // in-flight / not-started attempt does NOT replace it. Its run is the
+      // LAST RUN DEPLOYED HERE — remembered so the card can deep-link to it.
       if (state === JOB_STATE_DEPLOYED &&
           (existing.deployedRunId === undefined || runNum > existing.deployedRunId)) {
         next.deployedVersion = version;
         next.deployedRunId = runNum;
+        next.deployedName = field(run, 'release_name', 'ReleaseName') || '';
       }
       environmentSummary.set(environment, next);
     }
@@ -667,33 +660,55 @@ function PipelineRuns({pipelineId}) {
           <h3>Current deployments</h3>
           <div className="environment-summary-grid">
             {Array.from(environmentSummary.entries()).map(([environment, info]) => {
-              // The version shown is the one LIVE in the environment (the
-              // last run that actually deployed there), NOT the newest
-              // attempt's version — a gated/rolling-out successor has not
-              // replaced it. When the newest attempt differs, a faint suffix
-              // previews it ("· v14 pending").
-              const liveVersion = info.deployedVersion;
-              const pendingVersion = info.latestVersion !== undefined && info.latestVersion !== liveVersion
+              // The card shows the RELEASE NAME of the last run that actually
+              // deployed here (NOT the pipeline version — a gated /
+              // rolling-out successor has not replaced it). Clicking the card
+              // jumps to THAT run (the last deployment to this environment);
+              // a pending preview hints at the newest attempt without
+              // replacing the live one.
+              const liveName = info.deployedName;
+              const pendingVersion = info.latestVersion !== undefined && info.latestVersion !== info.deployedVersion
                 ? info.latestVersion : null;
-              return (
-                <div className={`environment-summary-item env-state-${info.state}`} key={environment}>
+              const linked = info.deployedRunId !== undefined;
+              const inner = (
+                <>
                   <span className="environment-name">{environment}</span>
                   <span className="environment-version">
-                    {liveVersion !== undefined ? `v${liveVersion}` : '—'}
+                    {linked ? (liveName || 'Unnamed run') : '—'}
                     {pendingVersion !== null && <span className="environment-version-pending">{' '}· v{pendingVersion} pending</span>}
                   </span>
                   {/* The dot colors the card by deployment state: GREEN = the
                       newest rollout LANDED here; AMBER = still rolling out or
                       PAUSED at a gate (approval / manual proceed) — the live
-                      version above is unaffected until it lands. Shape
+                      deployment above is unaffected until it lands. Shape
                       carries the meaning TOO (filled vs ringed dot), so the
                       palette never stands alone for color-vision deficiencies. */}
                   <span className="environment-dot" aria-hidden="true"/>
+                  {!linked && (
+                    <VisuallyHidden>Nothing deployed here yet.</VisuallyHidden>
+                  )}
+                </>
+              );
+              const cardClass = `environment-summary-item env-state-${info.state}`;
+              const cardTitle = `${environment}: ${(ENV_CHIP_TITLES[info.state] || '').split('—')[0].trim()}${linked ? ` — last deployed by ${liveName || 'an unnamed run'}` : ''}`;
+              if (!linked) return <div className={cardClass} key={environment} title={cardTitle}>{inner}</div>;
+              return (
+                <a
+                  className={`${cardClass} environment-summary-link`}
+                  key={environment}
+                  title={cardTitle}
+                  href={`/pipelines/${encodeURIComponent(pipelineId)}/runs/${encodeURIComponent(info.deployedRunId)}`}
+                  onClick={event => {
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    navigate({page: 'pipelines', view: 'run', id: String(pipelineId), runId: String(info.deployedRunId)});
+                  }}
+                >
+                  {inner}
                   <VisuallyHidden>
-                    {(ENV_SUMMARY_STATES[info.state] || info.state) +
-                      (liveVersion !== undefined ? `, v${liveVersion} live` : ', nothing deployed yet')}
+                    Last deployed by {liveName || 'an unnamed run'} — opens that run.
                   </VisuallyHidden>
-                </div>
+                </a>
               );
             })}
           </div>

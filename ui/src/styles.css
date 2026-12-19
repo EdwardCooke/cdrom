@@ -213,6 +213,11 @@ h2 { font-size: 16px; margin: 0; }
 .environment-summary-item { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--app-border); border-radius: 6px; background: var(--app-surface); font-size: 13px; }
 .environment-summary-item .environment-name { font-weight: 600; }
 .environment-summary-item .environment-version { color: var(--app-text-muted); }
+/* Linked summary cards (jump to the last run deployed here): inherit the
+   card chrome, underline the release name on hover, pointer cursor. */
+.environment-summary-link { color: inherit; text-decoration: none; cursor: pointer; }
+.environment-summary-link:hover { border-color: var(--app-accent); }
+.environment-summary-link:hover .environment-version { color: var(--app-text); text-decoration: underline; }
 /* The faint "· vX pending" suffix: a NEWER attempt exists but has not landed
    (gated / rolling out), so the bold-ish live version stays the headline. */
 .environment-version-pending { color: var(--app-text-faint); font-size: 12px; }
