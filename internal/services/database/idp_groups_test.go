@@ -343,7 +343,23 @@ func TestIDPGroupListPredicates(t *testing.T) {
 		mvIds = append(mvIds, grp.GetId())
 	}
 	sort.Strings(mvIds)
-	if !reflect.DeepEqual(mvIds, []string{ids["Alpha Squad"], ids["GAMMA squad"]}) {
+	// Compare as SETS, not sequences: the seeding iterates a MAP (random
+	// order per run), so WHICH of the two squads drew the lower id varies —
+	// sorting both sides makes the assertion order-independent (the
+	// 2026-12-18 "flake" was this assumption, not a delivery pathology).
+	wantMV := strSet([]string{ids["Alpha Squad"], ids["GAMMA squad"]})
+	if !reflect.DeepEqual(mvIds, wantMV) {
+		// DIAGNOSTIC DUMP (the members_value arm failed unexpectedly — the
+		// 2026-12-18 builder flake): show the SEEDED ids, the full group
+		// roster, and the junction rows so a mismatch is readable without
+		// re-archaeology.
+		t.Logf("seeded ids: alpha=%q gamma=%q beta=%q nomembers=%q",
+			ids["Alpha Squad"], ids["GAMMA squad"], ids["Beta Squad"], ids["No Members"])
+		all, _ := client.ListGroups(ctx, &dbpb.ListGroupsRequest{})
+		for _, g := range all.GetGroups() {
+			t.Logf("roster: id=%q display=%q ext=%q members=%v",
+				g.GetId(), g.GetDisplayName(), g.GetExternalId(), g.GetMemberValues())
+		}
 		t.Errorf("members_value exact = %v, want alpha + gamma squads", mvIds)
 	}
 

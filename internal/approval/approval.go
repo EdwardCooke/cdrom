@@ -41,12 +41,12 @@ func New(api apipb.APIClient, jobID int64, token string) *Gate {
 // the decision-time authorization can resolve the authorized set.
 func (g *Gate) ReportAwaitingApproval(ctx context.Context, message string, gate executor.GateInfo) error {
 	_, err := g.api.ReportJobStatus(grpcutil.WithBearerToken(ctx, g.token), &apipb.ReportJobStatusRequest{
-		JobId:              g.jobID,
-		Status:             dbpb.JobStatus_JOB_STATUS_AWAITING_APPROVAL,
-		ApprovalMessage:    message,
-		ApprovalApprovers:  gate.Approvers,
-		ApprovalQuorum:     int32(gate.Quorum),
-		ApprovalStep:       gate.Step,
+		JobId:             g.jobID,
+		Status:            dbpb.JobStatus_JOB_STATUS_AWAITING_APPROVAL,
+		ApprovalMessage:   message,
+		ApprovalApprovers: gate.Approvers,
+		ApprovalQuorum:    int32(gate.Quorum),
+		ApprovalStep:      gate.Step,
 	})
 	return err
 }

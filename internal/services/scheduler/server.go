@@ -788,7 +788,7 @@ func toProtoJob(job *dbpb.Job) *schedpb.Job {
 		// it (staleness visible without the timeout clock punishing it).
 		ApprovalRequestedAt: job.GetApprovalRequestedAt(),
 		Environment:         job.GetEnvironment(),
-		Labels:            job.GetLabels(),
+		Labels:              job.GetLabels(),
 		// CarriedOver (F-22): marks a carry-over clone in a resumption run so
 		// the UI (and the API's job views) can render the assumed prefix
 		// distinctly from freshly-executed jobs.

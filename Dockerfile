@@ -1,4 +1,9 @@
 FROM ubuntu:26.04 AS build
+# git is a TEST-TIME dependency only: go-git's FILE transport shells out to
+# git-upload-pack for local-path clones (the pipelinesource git tests clone
+# from t.TempDir() fixtures), so the builder needs the binary even though the
+# shipped service speaks pure go-git. Runtime stages are scratch — git never
+# ships.
 RUN apt-get update && apt-get install -y \
     sqlite3 \
     curl \
@@ -9,7 +14,8 @@ RUN apt-get update && apt-get install -y \
     gcc \
     libc6-dev \
     make \
-    pkg-config
+    pkg-config \
+    git
 RUN curl -sL https://go.dev/dl/go1.27.1.linux-amd64.tar.gz | tar -C / -xzf -
 ENV PATH="/go/bin:${PATH}"
 ENV GOPATH="/go"

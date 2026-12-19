@@ -1051,6 +1051,12 @@ func (w *Agent) pollOnce(base context.Context) {
 		Group:        w.group,
 		Environments: w.environments,
 		Incarnation:  w.incarnation,
+		// Wake-up catch-up (F-13.1): the poll ALSO offers parked jobs whose
+		// approval gate was approved, so a lost wake-up nudge cannot strand a
+		// parked job forever (the 2026-12-18 incident). supervise()'s start
+		// auto-detects the resume pose and revives the parked execution
+		// idempotently; a job that is no longer a wake-up candidate declines.
+		IncludeWakeupJobs: true,
 	})
 	if err != nil {
 		w.logger.Warn("agent: list pending jobs", "err", err)

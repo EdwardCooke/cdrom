@@ -134,6 +134,12 @@ type GRPCServer struct {
 	mu       sync.Mutex
 	live     map[string]*liveAgent // agent name -> live agent
 	watchers map[string]chan *apipb.WatchMessage
+	// streamGen counts the WatchJobs streams opened per agent name (monotonic,
+	// guarded by mu). It makes the registry TAKEOVER-SAFE: a departing stream
+	// prunes the live entry only while it still owns the name's generation, so
+	// a superseding stream's install is never erased by the stream it replaced
+	// (that erasure silenced every push path — the 2026-12-18 incident).
+	streamGen map[string]int64
 
 	// tailCursor is this pod's position in the shared event log (the last
 	// event id it has fanned out). It is per-pod: each pod tails independently
@@ -247,6 +253,7 @@ func NewGRPCServer(db dbpb.DatabaseClient, artifacts artifactspb.ArtifactsClient
 		logger:      logger,
 		live:        make(map[string]*liveAgent),
 		watchers:    make(map[string]chan *apipb.WatchMessage),
+		streamGen:   make(map[string]int64),
 		logCursors:  make(map[string]int64),
 		coalescer:   newLogCoalescer(logCoalesceWindow),
 		published:   make(map[int64]struct{}),
@@ -731,7 +738,20 @@ func (s *GRPCServer) WatchJobs(req *apipb.WatchJobsRequest, stream grpc.ServerSt
 	name := req.GetAgentName()
 	assignmentChannel := make(chan *apipb.WatchMessage, assignmentQueueSize)
 
+	// TAKEOVER-SAFE INSTALL: the watcher entry and the live entry are swapped
+	// UNDER ONE LOCK, and the replaced stream's channel is closed OUTSIDE it
+	// (closing a channel runs no user code, but keeping the critical section
+	// tight avoids handing the lock to a departing stream mid-install). The
+	// generation counter stamps WHICH stream owns the name's registry entries:
+	// a departing stream prunes ONLY its own generation, so a superseding
+	// stream's install is never undone by the stream it replaced. (Without
+	// this, the OLD stream's defer deleted the live entry the NEW stream had
+	// JUST installed — the agent vanished from every push path (nudgeAgents /
+	// dispatch walk s.live) while its healthy stream stayed registered, and
+	// parked-job wake-ups went nowhere: the 2026-12-18 incident.)
 	s.mu.Lock()
+	s.streamGen[name]++
+	gen := s.streamGen[name]
 	if existing, ok := s.watchers[name]; ok {
 		// An agent should have at most one stream; replace the stale one.
 		close(existing)
@@ -747,7 +767,13 @@ func (s *GRPCServer) WatchJobs(req *apipb.WatchJobsRequest, stream grpc.ServerSt
 		if current := s.watchers[name]; current == assignmentChannel {
 			delete(s.watchers, name)
 		}
-		delete(s.live, name)
+		// PRUNE THE LIVE ENTRY GENERATION-SAFELY: delete it only when this
+		// stream still OWNS the name's registry (no newer stream took over).
+		// A superseded stream must NOT erase its successor's live entry —
+		// that erasure silenced every push path for the agent (see above).
+		if s.streamGen[name] == gen {
+			delete(s.live, name)
+		}
 		s.mu.Unlock()
 	}()
 
@@ -976,7 +1002,54 @@ func (s *GRPCServer) ListPendingJobs(ctx context.Context, req *apipb.ListPending
 	for _, job := range resp.GetJobs() {
 		result.Jobs = append(result.Jobs, toAPIJob(job))
 	}
+	// WAKE-UP CATCH-UP (F-13.1): when the caller asks for wakeup jobs, ALSO
+	// offer the PARKED jobs whose approval gate has been APPROVED and that
+	// route to the caller (group or environment). The wake-up nudge is
+	// best-effort (a dropped push must not strand a parked job forever — the
+	// 2026-12-18 incident), so the poll doubles as the catch-up path: the
+	// agent's StartJobExecution resume flavor revives the parked execution
+	// idempotently (holding a parked execution for (job, agent, attempt) is
+	// itself the authorization — only the agent that parked can revive it).
+	if req.GetIncludeWakeupJobs() {
+		wakeups, err := s.listWakeupJobs(ctx, req.GetGroup(), req.GetEnvironments())
+		if err != nil {
+			// Best-effort: a failed wakeup listing degrades to the pending-only
+			// poll (the next poll retries; the nudge path may still deliver).
+			s.logger.Warn("api: wakeup job listing failed", "err", err)
+		} else {
+			result.Jobs = append(result.Jobs, wakeups...)
+		}
+	}
 	return result, nil
+}
+
+// listWakeupJobs returns the PARKED jobs whose approval gate has been APPROVED
+// and that route to the caller's group or environments (F-13.1 wake-up
+// catch-up). Routing mirrors ListPendingByGroup's OR-semantics: a job that
+// targets the caller's group, or one of the caller's environments, is offered.
+// The authoritative arbitration stays in StartJobExecution (the resume lane
+// checks the caller HOLDS a parked execution for the coordinate).
+func (s *GRPCServer) listWakeupJobs(ctx context.Context, group string, environments []string) ([]*apipb.Job, error) {
+	if s.db == nil {
+		return nil, status.Error(codes.Unavailable, "database service is not configured")
+	}
+	resp, err := s.db.ListJobs(ctx, &dbpb.ListJobsRequest{Status: dbpb.JobStatus_JOB_STATUS_PARKED})
+	if err != nil {
+		return nil, err
+	}
+	var out []*apipb.Job
+	for _, job := range resp.GetJobs() {
+		if job.GetApprovalDecision() != "approved" {
+			continue // undecided (or rejected-finalizing): not a wake-up candidate
+		}
+		routed := (group != "" && job.GetTargetGroup() == group) ||
+			slices.Contains(environments, job.GetEnvironment())
+		if !routed {
+			continue
+		}
+		out = append(out, toAPIJob(job))
+	}
+	return out, nil
 }
 
 // ReportJobStatus updates a job's status (and timestamps) via the Database

@@ -696,6 +696,14 @@ message ListPendingJobsRequest {
   // is admitted only for the incarnation that holds the name's lease (a
   // displaced agent must not draw work for a contested name).
   string incarnation = 3;
+  // include_wakeup_jobs widens the poll beyond PENDING jobs to also offer
+  // PARKED jobs whose approval gate has been APPROVED (F-13.1): the agent's
+  // resume lane. The wake-up nudge is best-effort (a dropped push must not
+  // strand a parked job forever), so the poll doubles as the catch-up path:
+  // the agent's StartJobExecution resume flavor revives the parked
+  // execution idempotently. Off by default (the plain pending poll is the
+  // hot path); the agent sets it on every poll.
+  bool include_wakeup_jobs = 4;
 }
 
 message ListPendingJobsResponse {

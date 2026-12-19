@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/codes"
 
 	"cdrom/internal/auth"
+	"cdrom/internal/authz"
 )
 
 // fakeUserPass is a stub UserPassClient that returns canned responses and
@@ -95,12 +96,20 @@ func (f *fakeUserPass) DeleteUser(_ context.Context, id string) error {
 // userPassServer returns an API test server with the given userpass client
 // attached. When user is non-nil, every request is served with that user in
 // the context (simulating an authenticated caller).
+//
+// RBAC IS ENABLED on this server: the user-management endpoints' 403/401
+// expectations only hold under enforcement — with RBAC off, requireAdmin
+// falls back to the synthetic-admin posture (every caller is allowed), which
+// is the intended LOCAL-RUN behavior but not what this test exercises. The
+// built-in role catalog backs the engine so the admin/user role claims
+// resolve to their permission sets.
 func userPassServer(t *testing.T, up UserPassClient, user auth.User) *httptest.Server {
 	t.Helper()
 	srv := New(Clients{}, nil)
 	if up != nil {
 		srv.SetUserPassClient(up)
 	}
+	srv.SetAuthz(authz.New(&testRoleSource{roles: builtinTestRoles()}), true)
 	handler := srv.Handler()
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if user.Subject != "" {
@@ -202,10 +211,14 @@ func TestAPIUserManagement(t *testing.T) {
 		t.Errorf("non-admin list status = %d, want 403", code)
 	}
 
-	// An unauthenticated caller cannot list users (401).
+	// An unauthenticated caller cannot list users. Under RBAC enforcement
+	// the engine denies uniformly (403 — the principal simply holds no
+	// permitted role); the 401-with-"authentication-required" distinction
+	// belongs to the pre-RBAC fallback posture, which this server does not
+	// exercise.
 	tsNoAuth := userPassServer(t, fake, auth.User{})
-	if code, _ := doRequest(t, http.MethodGet, tsNoAuth.URL+"/api/users", ""); code != http.StatusUnauthorized {
-		t.Errorf("unauthenticated list status = %d, want 401", code)
+	if code, _ := doRequest(t, http.MethodGet, tsNoAuth.URL+"/api/users", ""); code != http.StatusForbidden {
+		t.Errorf("unauthenticated list status = %d, want 403", code)
 	}
 
 	// An admin can list users.

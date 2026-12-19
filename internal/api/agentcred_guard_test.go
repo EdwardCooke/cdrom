@@ -35,6 +35,9 @@ type fakeAgentDB struct {
 	hbCalls   int
 	pollCalls int
 	bearers   []string
+	// parkedJobs scripts ListJobs(status=PARKED) for the wake-up catch-up
+	// (F-13.1): the jobs the API's wakeup listing filters.
+	parkedJobs []*dbpb.Job
 }
 
 func (f *fakeAgentDB) GetAgentCredential(_ context.Context, in *dbpb.GetAgentCredentialRequest, _ ...grpc.CallOption) (*dbpb.AgentCredential, error) {
@@ -78,6 +81,15 @@ func (f *fakeAgentDB) ListPendingByGroup(ctx context.Context, _ *dbpb.ListPendin
 	f.pollCalls++
 	f.bearers = append(f.bearers, bearerToken(ctx))
 	return &dbpb.ListJobsResponse{}, nil
+}
+
+// ListJobs scripts the wake-up catch-up (F-13.1): the API's wakeup listing
+// asks for the PARKED jobs; the fake returns the scripted set regardless of
+// the requested status (the filter under test lives in the API, not here).
+func (f *fakeAgentDB) ListJobs(_ context.Context, _ *dbpb.ListJobsRequest, _ ...grpc.CallOption) (*dbpb.ListJobsResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return &dbpb.ListJobsResponse{Jobs: f.parkedJobs}, nil
 }
 
 func (f *fakeAgentDB) MarkAgentCredentialSeen(_ context.Context, _ *dbpb.MarkAgentCredentialSeenRequest, _ ...grpc.CallOption) (*emptypb.Empty, error) {

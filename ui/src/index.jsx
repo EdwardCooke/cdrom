@@ -248,16 +248,28 @@ function App() {
                   const id = pipelineId(pipeline);
                   return (
                     <div className="pipeline-item" key={id}>
-                      <div className="pipeline-row">
+                      <div className="pipeline-row row-linked">
                         <span className="pipeline-icon"><GitBranchIcon size={16} /></span>
-                        <div><strong>{pipelineName(pipeline)}</strong>{pipelineDescription(pipeline) && <p>{pipelineDescription(pipeline)}</p>}</div>
-                        <span className="pipeline-id">#{id}</span>
-                        <Button
-                          size="small"
-                          onClick={() => navigate({page: 'pipelines', view: 'edit', id: String(id)})}
-                        >
-                          View
-                        </Button>
+                        <div>
+                          {/* STRETCHED LINK (the card-link pattern, same as
+                              the runs rows): the NAME is a real anchor
+                              (modifier-clicks / middle-click work), stretched
+                              over the WHOLE ROW by ::after — the pointer
+                              target is the entire row. Plain left-clicks are
+                              intercepted for SPA-speed navigation. */}
+                          <a
+                            className="stretch-link"
+                            href={`/pipelines/${encodeURIComponent(id)}/source`}
+                            onClick={event => {
+                              if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                              event.preventDefault();
+                              navigate({page: 'pipelines', view: 'edit', id: String(id)});
+                            }}
+                          >
+                            <strong>{pipelineName(pipeline)}</strong>
+                          </a>
+                          {pipelineDescription(pipeline) && <p>{pipelineDescription(pipeline)}</p>}
+                        </div>
                       </div>
                     </div>
                   );
@@ -622,22 +634,28 @@ function PipelineRuns({pipelineId}) {
           const environments = environmentsByRun.get(String(runId)) || [];
           const createdAt = field(run, 'created_at', 'CreatedAt');
           return (
-            <div
-              className="pipeline-row run-row run-row-clickable"
-              key={runId}
-              role="link"
-              tabIndex={0}
-              aria-label={`Open run #${runId}`}
-              onClick={() => navigate({page: 'pipelines', view: 'run', id: String(pipelineId), runId: String(runId)})}
-              onKeyDown={event => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault();
-                  navigate({page: 'pipelines', view: 'run', id: String(pipelineId), runId: String(runId)});
-                }
-              }}
-            >
+            <div className="pipeline-row run-row row-linked" key={runId}>
               <span className="pipeline-icon"><PlayIcon size={16} /></span>
-              <div className="run-cell run-cell-id"><strong>Run #{runId}</strong></div>
+              {/* STRETCHED LINK (the card-link pattern): the TITLE is a real
+                  anchor (real href — middle-click / open-in-new-tab / copy-link
+                  all work), stretched over the WHOLE ROW by ::after so the
+                  pointer target is the entire row (fat target, easy to hit).
+                  Plain left-clicks are intercepted for SPA-speed navigation;
+                  modifier-clicks fall through to the browser. Screen readers
+                  announce ONE labelled link (the title), not the whole row. */}
+              <div className="run-cell run-cell-id">
+                <a
+                  className="stretch-link"
+                  href={`/pipelines/${encodeURIComponent(pipelineId)}/runs/${encodeURIComponent(runId)}`}
+                  onClick={event => {
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    navigate({page: 'pipelines', view: 'run', id: String(pipelineId), runId: String(runId)});
+                  }}
+                >
+                  <strong>Run #{runId}</strong>
+                </a>
+              </div>
               <div className="run-cell run-cell-version">v{version}</div>
               <div className="run-cell run-cell-status">
                 <span className={`kind-chip run-status-${runStatus}`}>

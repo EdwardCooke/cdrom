@@ -2131,9 +2131,17 @@ type ListPendingJobsRequest struct {
 	// incarnation is the polling agent's identity token (F-31 §4); the poll
 	// is admitted only for the incarnation that holds the name's lease (a
 	// displaced agent must not draw work for a contested name).
-	Incarnation   string `protobuf:"bytes,3,opt,name=incarnation,proto3" json:"incarnation,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Incarnation string `protobuf:"bytes,3,opt,name=incarnation,proto3" json:"incarnation,omitempty"`
+	// include_wakeup_jobs widens the poll beyond PENDING jobs to also offer
+	// PARKED jobs whose approval gate has been APPROVED (F-13.1): the agent's
+	// resume lane. The wake-up nudge is best-effort (a dropped push must not
+	// strand a parked job forever), so the poll doubles as the catch-up path:
+	// the agent's StartJobExecution resume flavor revives the parked
+	// execution idempotently. Off by default (the plain pending poll is the
+	// hot path); the agent sets it on every poll.
+	IncludeWakeupJobs bool `protobuf:"varint,4,opt,name=include_wakeup_jobs,json=includeWakeupJobs,proto3" json:"include_wakeup_jobs,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ListPendingJobsRequest) Reset() {
@@ -2185,6 +2193,13 @@ func (x *ListPendingJobsRequest) GetIncarnation() string {
 		return x.Incarnation
 	}
 	return ""
+}
+
+func (x *ListPendingJobsRequest) GetIncludeWakeupJobs() bool {
+	if x != nil {
+		return x.IncludeWakeupJobs
+	}
+	return false
 }
 
 type ListPendingJobsResponse struct {
@@ -3977,11 +3992,12 @@ const file_cdrom_api_v1_api_proto_rawDesc = "" +
 	"\x05valid\x18\x01 \x01(\bR\x05valid\x12\x1d\n" +
 	"\n" +
 	"agent_name\x18\x02 \x01(\tR\tagentName\x12\x18\n" +
-	"\aenabled\x18\x03 \x01(\bR\aenabled\"t\n" +
+	"\aenabled\x18\x03 \x01(\bR\aenabled\"\xa4\x01\n" +
 	"\x16ListPendingJobsRequest\x12\x14\n" +
 	"\x05group\x18\x01 \x01(\tR\x05group\x12\"\n" +
 	"\fenvironments\x18\x02 \x03(\tR\fenvironments\x12 \n" +
-	"\vincarnation\x18\x03 \x01(\tR\vincarnation\"@\n" +
+	"\vincarnation\x18\x03 \x01(\tR\vincarnation\x12.\n" +
+	"\x13include_wakeup_jobs\x18\x04 \x01(\bR\x11includeWakeupJobs\"@\n" +
 	"\x17ListPendingJobsResponse\x12%\n" +
 	"\x04jobs\x18\x01 \x03(\v2\x11.cdrom.api.v1.JobR\x04jobs\"\xe3\x04\n" +
 	"\x16ReportJobStatusRequest\x12\x15\n" +

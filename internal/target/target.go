@@ -30,7 +30,7 @@ import (
 // agent group); it is nil for an agent and for a job that runs unbarriered.
 type Context struct {
 	API         apipb.APIClient
-	AgentName  string
+	AgentName   string
 	Token       string
 	StepBarrier executor.StepBarrier
 	// Metrics, when set, is the target's step/job metric set (F-20). RunJob
@@ -189,9 +189,9 @@ func RunJob(ctx context.Context, tc *Context, job *apipb.Job, collector *executo
 // the API records the start against the target's execution (fan-out).
 func ReportRunning(ctx context.Context, tc *Context, jobID int64) {
 	if _, err := tc.API.ReportJobStatus(grpcutil.WithBearerToken(ctx, tc.Token), &apipb.ReportJobStatusRequest{
-		JobId:      jobID,
-		Status:     dbpb.JobStatus_JOB_STATUS_RUNNING,
-		StartedAt:  timestamppb.Now(),
+		JobId:     jobID,
+		Status:    dbpb.JobStatus_JOB_STATUS_RUNNING,
+		StartedAt: timestamppb.Now(),
 		AgentName: tc.AgentName,
 	}); err != nil {
 		tc.Logger.Error("target: report running", "job", jobID, "err", err)
@@ -210,7 +210,7 @@ func ReportStatus(ctx context.Context, tc *Context, jobID int64, status dbpb.Job
 		FinishedAt:  timestamppb.Now(),
 		StepResults: collector.ToProto(),
 		Outputs:     collector.JobOutputs(),
-		AgentName:  tc.AgentName,
+		AgentName:   tc.AgentName,
 	}); err != nil {
 		tc.Logger.Error("target: report status", "job", jobID, "status", status, "err", err)
 	}

@@ -199,7 +199,7 @@ func (f *fakeWakeDB) PublishJobStatus(ctx context.Context, in *dbpb.PublishJobSt
 func TestResolveApprovalWakesParkedJob(t *testing.T) {
 	// Approved + still parked post-resolution → the nudge fires.
 	db := &fakeWakeDB{
-		resolved:   true,
+		resolved:       true,
 		postResolution: &dbpb.Job{Id: 42, Status: dbpb.JobStatus_JOB_STATUS_PARKED, TargetGroup: "linux"},
 	}
 	s := &Server{db: db, logger: testLogger()}

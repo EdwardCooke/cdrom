@@ -144,7 +144,24 @@ h2 { font-size: 16px; margin: 0; }
 .pipeline-row { display: flex; align-items: center; gap: 14px; padding: 20px; font-size: 14px; }
 .pipeline-row p { margin: 4px 0 0; color: var(--app-text-muted); }
 .pipeline-icon { color: var(--app-accent); }
-.pipeline-id { margin-left: auto; color: var(--app-text-faint); font-size: 12px; }
+/* STRETCHED LINK (the card-link pattern): the row's TITLE is a real anchor
+   (real href — middle-click / open-in-new-tab / copy-link all work), and its
+   ::after overlay stretches the CLICK TARGET over the whole row (fat target,
+   easy to hit). The overlay sits above the row's paint but BELOW any inner
+   interactive element (buttons/chips raise themselves with z-index), so those
+   keep working. Keyboard users Tab to the anchor itself (visually the title);
+   the focus ring draws around the title, not the whole row. Modifier-clicks
+   fall through to the browser (the click handler only intercepts plain
+   left-clicks). */
+.stretch-link { position: static; color: inherit; text-decoration: none; cursor: pointer; }
+.stretch-link::after { content: ""; position: absolute; inset: 0; z-index: 1; }
+.row-linked { position: relative; }
+.row-linked:hover { background: var(--app-chip-bg); }
+.stretch-link:hover strong { text-decoration: underline; }
+.stretch-link:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; border-radius: 4px; }
+/* Inner interactive elements (buttons, chips) rise ABOVE the stretched
+   overlay so their own clicks are not stolen by the row's link. */
+.row-linked button, .row-linked .kind-chip, .row-linked .role-chip { position: relative; z-index: 2; }
 /* The shared column template: icon column, four data columns (fixed / 1.4 /
    1 / 1), and a FIXED trailing actions column wide enough for the widest
    button pair (Edit+Delete). A fixed width (not max-content) is what keeps
@@ -158,13 +175,11 @@ h2 { font-size: 16px; margin: 0; }
    columns. The runs list has no trailing actions column, so the grid is just
    the icon column plus the five data columns. */
 .run-row { --list-cols: 100px 80px 110px minmax(0, 1fr) 170px; display: grid; grid-template-columns: 16px var(--list-cols); align-items: center; gap: 14px; }
-/* Clickable run rows (the runs tab): the whole row opens the run detail page.
-   Keyboard-focusable (role=link + tabindex in markup); the affordance is a
-   hover wash + pointer, and the chevron-free layout keeps the columns lined
-   up. */
-.run-row-clickable { cursor: pointer; }
-.run-row-clickable:hover { background: var(--app-chip-bg); }
-.run-row-clickable:focus-visible { outline: 2px solid var(--app-accent); outline-offset: -2px; }
+/* Linked rows (the runs tab + the pipelines list): the row's TITLE anchor is
+   stretched over the whole row (::after overlay — see .stretch-link), so the
+   POINTER target is the entire row while the ACCESSIBLE target stays the one
+   labelled link. The hover wash signals the big target; the positioning
+   context for the overlay lives on .row-linked. */
 .run-cell { min-width: 0; overflow-wrap: anywhere; }
 .run-cell-id { display: flex; align-items: center; gap: 8px; }
 .run-cell-version { color: var(--app-text-muted); font-weight: 600; }
