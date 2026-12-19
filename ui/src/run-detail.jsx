@@ -163,6 +163,28 @@ function normalizeAgent(agents, preferred) {
   return [...agents].sort()[0] || '';
 }
 
+// pickPreferredLog chooses the file the pane shows for a (generation, agent)
+// pair from the job's log listing: the pair's COMBINED log when present,
+// else the pair's first record; when the pair is empty, the generation's
+// combined log, else its first record; null when the generation has no
+// records at all. Candidate filtering ALWAYS runs over the FULL listing —
+// deriving candidates from a subset filtered by a DIFFERENT dimension (the
+// stale-closure trap: genFiles is filtered by the OLD generation, so
+// intersecting it with the NEW one is provably empty) yields an empty pool
+// and blanks the pane with "(no output ...)".
+function pickPreferredLog(files, gen, agent) {
+  const pair = files.filter(f => {
+    const dims = splitLogName(f.name);
+    return dims.gen === gen && dims.agent === agent;
+  });
+  const genOnly = files.filter(f => splitLogName(f.name).gen === gen);
+  const candidates = pair.length > 0 ? pair : genOnly;
+  return candidates.find(f => splitLogName(f.name).combined)
+    || candidates.find(f => f.name === 'job.log')
+    || candidates[0]
+    || null;
+}
+
 function RunJobRow({job, onChanged}) {
   const jobId = field(job, 'id', 'Id');
   const jobStatus = field(job, 'status', 'Status');
@@ -174,19 +196,26 @@ function RunJobRow({job, onChanged}) {
   // Which attempt GENERATION the log pane displays (F-04 log history): 0 =
   // the current attempt (canonical names), N>0 = archived records "#N".
   const [logGen, setLogGen] = useState(0);
-  // Mirror of logGen for the refetch effect (reading the STATE in the effect
-  // would re-trigger it on every picker change; the ref does not).
-  const logGenRef = useRef(0);
-  logGenRef.current = logGen;
   // Which AGENT's logs the pane displays (F-02 log separation): '' = the
   // job-level (blended) log, otherwise an agent-scoped record's agent.
   const [logAgent, setLogAgent] = useState('');
-  const logAgentRef = useRef('');
-  logAgentRef.current = logAgent;
+  // The user's EXPLICIT picker intents, distinct from what the pane ENDS UP
+  // showing: a re-run archives the current attempt, so a refetch may SNAP
+  // the view somewhere else (e.g. the newest archived generation, when gen 0
+  // has no records yet). Recording the intent separately lets the refetch
+  // honour the pick when the listing offers it again — and snap BACK to
+  // "Current" once the incoming attempt's logs land — instead of mistaking
+  // a forced snap for a deliberate choice.
+  const userGenIntent = useRef(0);
+  const userAgentIntent = useRef('');
   const [acting, setActing] = useState('');     // which action is in flight
   const [actionError, setActionError] = useState('');
   const [reason, setReason] = useState('');
   const [showReason, setShowReason] = useState(false);
+  // Monotonic guard for OUT-OF-ORDER body fetches: a re-run/refetch storm can
+  // overlap several log fetches; only the LATEST request may write the pane,
+  // so a slow stale response can never overwrite (blank out) fresh content.
+  const bodySeq = useRef(0);
 
   const awaitingApproval = jobStatus === 8;
   const awaitingProceed = jobStatus === 9;
@@ -225,46 +254,74 @@ function RunJobRow({job, onChanged}) {
       logsLoaded.current = false; // the listing changed underneath us
     }
   }, [jobSignature]);
+  // Fetch one log file's body into the pane. The seq guard discards STALE
+  // responses: a re-run/refetch storm overlaps several fetches, and only
+  // the LATEST request may write — a slow loser can never blank fresh
+  // content. A failed fetch is distinguished from an empty file.
   const loadLogFile = useCallback((name) => {
+    const seq = ++bodySeq.current;
     setLogName(name);
     fetch(`/api/jobs/${jobId}/logs/${encodeURIComponent(name)}`)
-      .then(response => (response.ok ? response.text() : ''))
-      .then(text => setLogBody(text || '(empty)'));
+      .then(response => (response.ok ? response.text() : null))
+      .then(text => {
+        if (seq !== bodySeq.current) return;
+        setLogBody(text === null ? '(unable to load)' : (text || '(empty)'));
+      });
   }, [jobId]);
   useEffect(() => {
     if (!expanded || logsLoaded.current) return undefined;
     logsLoaded.current = true;
     let mounted = true;
-    fetch(`/api/jobs/${jobId}/logs`)
+    let retryTimer = null;
+    // One listing pass: fetch the file list, resolve the picks, fetch the
+    // chosen body. Invoked AGAIN (bounded, once) when the CURRENT attempt
+    // has no records yet — a re-run archives them moments before the
+    // incoming attempt's logs land, and a fast job can finish before the
+    // records become visible, so the status-event-driven refetch races the
+    // log finalization. The delayed retry catches "Current" when the records
+    // arrive, with no manual refresh.
+    const loadOnce = () => {
+      const seq = ++bodySeq.current;
+      fetch(`/api/jobs/${jobId}/logs`)
       .then(response => (response.ok ? response.json() : []))
       .then(list => {
         if (!mounted) return;
         const files = Array.isArray(list) ? list : [];
         setLogs(files);
-        // Honor the user's generation PICK across refetches when it still
-        // exists in the fresh listing (e.g. they were studying "Previous
-        // (#1)" when a re-run completed); otherwise snap to the current
-        // attempt (gen 0).
+        // Generation resolution, in priority order:
+        //   1. the USER'S INTENT when the fresh listing still offers it
+        //      (studying "Previous (#1)" across a re-run keeps it);
+        //   2. the CURRENT attempt (gen 0) — INCLUDING when the pane was
+        //      snapped elsewhere by an EARLIER refetch: the incoming
+        //      attempt's logs arriving restores "Current" automatically,
+        //      so the user never stares at an archived generation while
+        //      the new run's output lands;
+        //   3. when gen 0 has NO records yet (a re-run JUST archived the
+        //      outgoing attempt and the incoming one has not logged), the
+        //      NEWEST archived generation — the logs must not disappear
+        //      under the user.
         const gens = [...new Set(files.map(f => logBaseName(f.name).gen))];
-        const effGen = gens.includes(logGenRef.current) ? logGenRef.current : 0;
+        const effGen = gens.includes(userGenIntent.current) ? userGenIntent.current
+          : gens.includes(0) ? 0
+            : (gens.length > 0 ? Math.max(...gens) : 0);
         setLogGen(effGen);
         // Honor the user's AGENT pick across refetches when that agent still
         // has records in the fresh listing; otherwise normalize to a view
         // the listing actually offers (job-level when present, else the
-        // first agent — fan-out records are all agent-scoped).
-        const agents = [...new Set(files.map(f => splitLogName(f.name).agent))];
-        const effAgent = normalizeAgent(agents, logAgentRef.current);
+        // first agent — fan-out records are all agent-scoped). The agent
+        // universe is the SELECTED GENERATION'S records: normalizing across
+        // ALL generations could pick an agent with no records in effGen —
+        // an empty pane.
+        const agents = [...new Set(
+          files.filter(f => splitLogName(f.name).gen === effGen)
+            .map(f => splitLogName(f.name).agent))];
+        const effAgent = normalizeAgent(agents, userAgentIntent.current);
         setLogAgent(effAgent);
         // Show that generation's + agent's COMBINED log when present (else
-        // the generation's first listed file).
-        const pool = files.filter(f => {
-          const dims = splitLogName(f.name);
-          return dims.gen === effGen && dims.agent === effAgent;
-        });
-        const fallback = files.filter(f => splitLogName(f.name).gen === effGen);
-        const chosen = pool.length > 0 ? pool : fallback;
-        const preferred = chosen.find(file => splitLogName(file.name).combined)
-          || chosen.find(file => file.name === 'job.log') || chosen[0];
+        // the generation's first listed file). Candidates are drawn from
+        // the FULL listing — never from a subset pre-filtered by a stale
+        // dimension.
+        const preferred = pickPreferredLog(files, effGen, effAgent);
         if (!preferred) {
           setLogBody('No output.');
           return null;
@@ -274,14 +331,41 @@ function RunJobRow({job, onChanged}) {
           .then(response => (response.ok ? response.text() : ''));
       })
       .then(text => {
+        // The seq guard: a newer fetch (a file-tab click, a later refetch)
+        // owns the pane — discard this stale response.
+        if (seq !== bodySeq.current) return;
         if (mounted && text !== null && text !== undefined) setLogBody(text || 'No output.');
       })
       .catch(() => {
         // Surface the failure AND reset the latch so a later expand retries.
         logsLoaded.current = false;
-        if (mounted) setLogBody('Unable to load logs.');
+        if (mounted && seq === bodySeq.current) setLogBody('Unable to load logs.');
       });
-    return () => { mounted = false; };
+    };
+    loadOnce();
+    // BOUNDED RETRY: when the CURRENT attempt has no records yet (the
+    // re-run raced the log finalization), re-check twice (~1 s apart) so
+    // "Current" appears the moment the incoming attempt's logs land. The
+    // retry is capped so a job that legitimately produces no output does
+    // not spin forever.
+    retryTimer = setTimeout(function retry(pass) {
+      if (!mounted) return;
+      fetch(`/api/jobs/${jobId}/logs`)
+        .then(response => (response.ok ? response.json() : []))
+        .then(list => {
+          if (!mounted) return;
+          const files = Array.isArray(list) ? list : [];
+          const hasCurrent = files.some(f => logBaseName(f.name).gen === 0);
+          if (hasCurrent || pass >= 2) return;
+          loadOnce();
+          retryTimer = setTimeout(() => retry(pass + 1), 1000);
+        })
+        .catch(() => {});
+    }, 1000);
+    return () => {
+      mounted = false;
+      clearTimeout(retryTimer);
+    };
   }, [expanded, jobId, jobSignature]);
 
   const act = useCallback(async (path, body) => {
@@ -426,10 +510,6 @@ function RunJobRow({job, onChanged}) {
               if (da.combined !== db.combined) return da.combined ? -1 : 1;
               return da.stem.localeCompare(db.stem);
             });
-            const pickWithin = (pred) => {
-              const candidates = genFiles.filter(pred);
-              return candidates.find(l => dims.get(l.name).combined) || candidates[0];
-            };
             return (
               <>
                 {gens.length > 1 && (
@@ -440,19 +520,26 @@ function RunJobRow({job, onChanged}) {
                       value={logGen}
                       onChange={event => {
                         const gen = Number.parseInt(event.target.value, 10);
+                        userGenIntent.current = gen;
                         setLogGen(gen);
                         // Keep the agent pick when that agent has records in
                         // the new generation; otherwise normalize to a view
-                        // the generation offers.
+                        // the generation offers. The agent universe is the
+                        // TARGET generation's records (drawn from the FULL
+                        // listing — genFiles is keyed by the OLD generation
+                        // and intersects the new one to nothing).
                         const agentInGen = [...new Set(
-                          genFiles.filter(l => dims.get(l.name).gen === gen)
-                            .map(l => dims.get(l.name).agent))];
-                        const effAgent = normalizeAgent(agentInGen, logAgent);
+                          (logs || [])
+                            .filter(l => logBaseName(l.name).gen === gen)
+                            .map(l => splitLogName(l.name).agent))];
+                        const effAgent = normalizeAgent(agentInGen, userAgentIntent.current);
+                        userAgentIntent.current = effAgent;
                         setLogAgent(effAgent);
-                        const preferred = pickWithin(l => {
-                          const d = dims.get(l.name);
-                          return d.gen === gen && d.agent === effAgent;
-                        });
+                        // Resolve the file over the FULL listing: a momentary
+                        // mismatch (records not settled yet) snaps to the
+                        // generation's newest record instead of blanking the
+                        // pane — the logs must not disappear on a re-run.
+                        const preferred = pickPreferredLog(logs || [], gen, effAgent);
                         if (preferred) loadLogFile(preferred.name);
                         else setLogBody('(no output for this attempt)');
                       }}
@@ -473,8 +560,12 @@ function RunJobRow({job, onChanged}) {
                       value={logAgent}
                       onChange={event => {
                         const agent = event.target.value;
+                        userAgentIntent.current = agent;
                         setLogAgent(agent);
-                        const preferred = pickWithin(l => dims.get(l.name).agent === agent);
+                        // Same full-listing resolution as the generation
+                        // picker: never blank the pane on a momentary
+                        // mismatch.
+                        const preferred = pickPreferredLog(logs || [], logGen, agent);
                         if (preferred) loadLogFile(preferred.name);
                         else setLogBody('(no output from this agent)');
                       }}
