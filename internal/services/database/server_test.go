@@ -733,7 +733,7 @@ func TestRerunJobArchivesLogs(t *testing.T) {
 // execution row of the job, so every agent of the group can start the fresh
 // episode.
 func TestRerunJobHardDisplacesEpisode(t *testing.T) {
-	client := startServer(t)
+	client, gdb := startServerDB(t)
 	ctx := context.Background()
 	job := newGroupJob(t, client, ctx, "fanout-rerun", "pool-a")
 
@@ -754,6 +754,26 @@ func TestRerunJobHardDisplacesEpisode(t *testing.T) {
 			t.Fatalf("terminate %s: %v", agent, err)
 		}
 	}
+	// SEED SOFT-DELETED RUNNING ROWS (the witness for the unscoped-delete
+	// bug): a prior displacement that only SET deleted_at (a scoped GORM
+	// delete on the gorm.Model-embedding JobExecution) leaves the row's
+	// STATUS = running — and the active-coordinate unique index filters on
+	// STATUS, not liveness, so the tombstoned row STILL OCCUPIES its
+	// coordinate. Every fresh start would then be declined by the index
+	// ("coordinate held by a racer") forever, and the re-run would sit
+	// pending. The re-run's delete must be UNSCOPED (physical).
+	for _, agent := range []string{"w1", "w2"} {
+		zombie := &models.JobExecution{
+			JobID: uint(job.GetId()), AgentName: agent, Attempt: 1,
+			Status: models.JobStatusRunning, StartedAt: ptrTime(time.Now().UTC()),
+		}
+		if err := gdb.Create(zombie).Error; err != nil {
+			t.Fatalf("seed zombie execution (%s): %v", agent, err)
+		}
+		if err := gdb.Model(zombie).Update("deleted_at", time.Now().UTC()).Error; err != nil {
+			t.Fatalf("soft-delete zombie (%s): %v", agent, err)
+		}
+	}
 	// The derived loop marks the job terminal, then the user re-runs it.
 	if _, err := client.UpdateJob(ctx, &dbpb.UpdateJobRequest{Id: job.GetId(), Status: dbpb.JobStatus_JOB_STATUS_SUCCEEDED}); err != nil {
 		t.Fatalf("UpdateJob (terminal): %v", err)
@@ -762,8 +782,18 @@ func TestRerunJobHardDisplacesEpisode(t *testing.T) {
 		t.Fatalf("RerunJob: %v", err)
 	}
 
-	// The displacement: NO execution rows survive the re-run (the guard
-	// counts rows, so even terminal leftovers must be gone).
+	// The displacement: NO execution rows survive the re-run — INCLUDING
+	// soft-deleted ones (the guard counts rows, and the active-coordinate
+	// index counts RUNNING rows REGARDLESS of liveness, so even
+	// tombstoned running rows must be physically gone). Assert on the raw
+	// table (the RPC listings hide tombstones by design).
+	var rawCount int64
+	if err := gdb.Table("job_executions").Where("job_id = ?", job.GetId()).Count(&rawCount).Error; err != nil {
+		t.Fatalf("count raw executions: %v", err)
+	}
+	if rawCount != 0 {
+		t.Errorf("raw executions after rerun = %d, want 0 (even soft-deleted rows must be PHYSICALLY displaced)", rawCount)
+	}
 	list, err := client.ListJobExecutions(ctx, &dbpb.ListJobExecutionsRequest{JobId: job.GetId()})
 	if err != nil {
 		t.Fatalf("ListJobExecutions: %v", err)
@@ -774,7 +804,8 @@ func TestRerunJobHardDisplacesEpisode(t *testing.T) {
 
 	// BOTH agents can start the fresh episode — the crux of the bug: the
 	// second agent's start must NOT be declined as a duplicate of the
-	// displaced episode's terminal rows.
+	// displaced episode's terminal rows NOR as an active-coordinate
+	// collision with tombstoned running rows.
 	for _, agent := range []string{"w1", "w2"} {
 		resp, err := client.StartJobExecution(ctx, &dbpb.StartJobExecutionRequest{JobId: job.GetId(), AgentName: agent})
 		if err != nil {
@@ -783,6 +814,149 @@ func TestRerunJobHardDisplacesEpisode(t *testing.T) {
 		if !resp.GetStarted() {
 			t.Errorf("StartJobExecution(%s) after rerun started = false, want true (displacement must reopen the coordinate)", agent)
 		}
+	}
+}
+
+// TestRerunJobClearsApprovalState verifies the F-13 invariant that a re-run
+// is a FRESH EPISODE with respect to approval gates: the outgoing attempt's
+// decision (and its whole gate fingerprint) is WIPED, so the re-run's gate
+// must be earned anew. The witness for the bug: a gated job approved in its
+// first life, re-run, and then sailing THROUGH its gate without anybody
+// deciding — CheckApproval answered Resolved from the stale decision, and
+// the lingering decision also blocked ParkExecution's recheck (a mid-job
+// gate could never park). ClaimJobRetry (the automatic retry path) carries
+// the same obligation.
+func TestRerunJobClearsApprovalState(t *testing.T) {
+	client, gdb := startServerDB(t)
+	ctx := context.Background()
+
+	// A gated job that reached a TERMINAL state carrying a recorded approval
+	// (the shape a completed gated run leaves behind: the decision, actor,
+	// reason, message, and gate identity all stamped on the job row).
+	job, err := client.CreateJob(ctx, &dbpb.CreateJobRequest{
+		Name: "gated-then-rerun",
+		Spec: &dbpb.JobSpec{Steps: []*dbpb.JobStep{
+			{Type: "approval", Params: map[string]*dbpb.ParamValue{"message": {String_: "Ship it?"}}},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+	if _, err := client.UpdateJob(ctx, &dbpb.UpdateJobRequest{
+		Id:              job.GetId(),
+		Status:          dbpb.JobStatus_JOB_STATUS_SUCCEEDED,
+		StartedAt:       timestamppb.Now(),
+		FinishedAt:      timestamppb.Now(),
+		ApprovalMessage: "Ship it?",
+	}); err != nil {
+		t.Fatalf("UpdateJob (terminal, gated): %v", err)
+	}
+	// Stamp the decision residue directly (ResolveApproval only fires on
+	// awaiting/parked jobs — simulate what a completed gated run leaves on
+	// the row). ApprovalApprovers rides the SERIALIZED column, so it is
+	// written through the model (GORM runs the field serializer).
+	decidedAt := time.Now().UTC().Add(-time.Hour)
+	requestedAt := time.Now().UTC().Add(-2 * time.Hour)
+	if err := gdb.Model(&models.Job{}).Where("id = ?", job.GetId()).Updates(map[string]any{
+		"approval_decision":     "approved",
+		"approval_actor":        "alice",
+		"approval_reason":       "LGTM",
+		"approval_decided_at":   decidedAt,
+		"approval_requested_at": requestedAt,
+		"approval_quorum":       2,
+		"approval_step":         "ship",
+	}).Error; err != nil {
+		t.Fatalf("stamp decision residue: %v", err)
+	}
+	if err := gdb.Model(&models.Job{}).Where("id = ?", job.GetId()).
+		Update("approval_approvers", `["role:operator"]`).Error; err != nil {
+		t.Fatalf("stamp approvers: %v", err)
+	}
+	// The re-run: pending, attempt 1, and the gate fingerprint GONE.
+	rerun, err := client.RerunJob(ctx, &dbpb.RerunJobRequest{Id: job.GetId()})
+	if err != nil {
+		t.Fatalf("RerunJob: %v", err)
+	}
+	if rerun.GetStatus() != dbpb.JobStatus_JOB_STATUS_PENDING {
+		t.Errorf("status = %v, want PENDING", rerun.GetStatus())
+	}
+	if rerun.GetApprovalDecision() != "" {
+		t.Errorf("approval_decision = %q, want empty (the fresh attempt must earn its own decision)", rerun.GetApprovalDecision())
+	}
+	if rerun.GetApprovalMessage() != "" {
+		t.Errorf("approval_message = %q, want empty (cleared with the episode)", rerun.GetApprovalMessage())
+	}
+	if rerun.GetApprovalActor() != "" || rerun.GetApprovalReason() != "" {
+		t.Errorf("actor/reason survived the re-run (%q/%q), want both cleared", rerun.GetApprovalActor(), rerun.GetApprovalReason())
+	}
+	if rerun.GetApprovalDecidedAt() != nil || rerun.GetApprovalRequestedAt() != nil {
+		t.Error("approval timestamps survived the re-run, want both cleared")
+	}
+	if rerun.GetApprovalQuorum() != 0 || rerun.GetApprovalStep() != "" {
+		t.Errorf("quorum/step survived the re-run (%d/%q), want both cleared", rerun.GetApprovalQuorum(), rerun.GetApprovalStep())
+	}
+	if len(rerun.GetApprovalApprovers()) != 0 {
+		t.Errorf("approvers survived the re-run (%v), want cleared", rerun.GetApprovalApprovers())
+	}
+}
+
+// TestParkedUndecidedStartDeclines verifies the wedge-prevention guard: a
+// PARKED job whose gate is NOT durably approved must DECLINE a plain
+// (non-resume) start instead of falling through to the fresh-start lane —
+// where the parked execution trips the duplicate-episode guard and the job
+// sits in limbo with nobody owning the wake-up. The sanctioned wake (the
+// resume flavor with an approved gate) is covered by
+// TestStartJobExecutionResumeFlavor.
+func TestParkedUndecidedStartDeclines(t *testing.T) {
+	client, gdb := startServerDB(t)
+	ctx := context.Background()
+
+	job, err := client.CreateJob(ctx, &dbpb.CreateJobRequest{Name: "parked-undecided"})
+	if err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+	if _, err := client.UpdateJob(ctx, &dbpb.UpdateJobRequest{
+		Id: job.GetId(), Status: dbpb.JobStatus_JOB_STATUS_RUNNING, StartedAt: timestamppb.Now(),
+	}); err != nil {
+		t.Fatalf("UpdateJob: %v", err)
+	}
+	exec := &models.JobExecution{
+		JobID: uint(job.GetId()), AgentName: "dev-agent", Attempt: 1,
+		Status: models.JobStatusRunning, StartedAt: ptrTime(time.Now().UTC()),
+	}
+	if err := gdb.Create(exec).Error; err != nil {
+		t.Fatalf("seed execution: %v", err)
+	}
+	if _, err := client.ParkExecution(ctx, &dbpb.ParkExecutionRequest{
+		JobId: job.GetId(), AgentName: "dev-agent", GateStep: "approve",
+	}); err != nil {
+		t.Fatalf("ParkExecution: %v", err)
+	}
+
+	// A PLAIN start (no resume directive, no decision) must decline — and
+	// crucially must NOT corrupt the parked execution or the job's status.
+	resp, err := client.StartJobExecution(ctx, &dbpb.StartJobExecutionRequest{
+		JobId: job.GetId(), AgentName: "dev-agent",
+	})
+	if err != nil {
+		t.Fatalf("StartJobExecution: %v", err)
+	}
+	if resp.GetStarted() {
+		t.Error("plain start on an undecided parked job reported started=true, want false (the wake lane owns the park)")
+	}
+	var reloaded models.JobExecution
+	if err := gdb.First(&reloaded, exec.ID).Error; err != nil {
+		t.Fatalf("reload execution: %v", err)
+	}
+	if reloaded.Status != models.JobStatusParked {
+		t.Errorf("execution status = %q, want parked (untouched by the declined start)", reloaded.Status)
+	}
+	fetched, err := client.GetJob(ctx, &dbpb.GetJobRequest{Id: job.GetId()})
+	if err != nil {
+		t.Fatalf("GetJob: %v", err)
+	}
+	if fetched.GetStatus() != dbpb.JobStatus_JOB_STATUS_PARKED {
+		t.Errorf("job status = %v, want PARKED (still awaiting its decision)", fetched.GetStatus())
 	}
 }
 

@@ -252,6 +252,34 @@ h2 { font-size: 16px; margin: 0; }
 /* ---- The run detail page (/pipelines/<id>/runs/<runId>) ------------------ */
 .run-detail-heading { margin-top: 16px; }
 .run-detail-times { color: var(--app-text-faint); font-size: 12px; }
+/* The job rail's ROW: the job button stretches, its icon ACTIONS hug the
+   right edge (STOP cancels, PLAY approves via dialog, SYNC re-runs). The
+   SECTION OF THE HEADER THAT HOLDS THE BUTTONS wears the accent GREENwash
+   (--app-accent-bg — the same green the selected job / success chips use),
+   so the action cluster reads as one cohesive control strip; the buttons
+   THEMSELVES keep the neutral chip grey, which stands out crisply against
+   the green. */
+.run-logs-rail-row { display: flex; align-items: stretch; border-bottom: 1px solid var(--app-border); }
+.run-logs-rail-row:last-child { border-bottom: 0; }
+.run-logs-rail-row .run-logs-rail-item { flex: 1; min-width: 0; border-bottom: 0; }
+.run-logs-rail-actions { display: flex; align-items: center; gap: 4px; padding: 0 10px; background: var(--app-accent-bg); }
+/* The icon-only action buttons: SOLID, legible at rest (the faint-grey
+   ghost treatment read as DISABLED — the opposite of the intent). Neutral
+   CHIP GREY against the green action strip, muted-but-clear foreground, a
+   visible border; hovering deepens the tint toward the action's meaning
+   (approve = success green, cancel = danger red, re-run = accent). Sized
+   up to sit comfortably beside the job row. Disabled (an action in
+   flight) fades gently — distinguishable from the resting state. */
+.run-logs-rail-action { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--app-border); border-radius: 6px; background: var(--app-chip-bg); color: var(--app-text-muted); cursor: pointer; }
+.run-logs-rail-action:hover:not(:disabled) { background: var(--app-bg); color: var(--app-text); border-color: var(--app-text-faint); }
+.run-logs-rail-action.approve:hover:not(:disabled) { color: var(--fgColor-success, #1a7f37); border-color: var(--fgColor-success, #1a7f37); background: var(--app-chip-bg); }
+.run-logs-rail-action.cancel:hover:not(:disabled) { color: var(--fgColor-danger, #d1242f); border-color: var(--fgColor-danger, #d1242f); background: var(--app-chip-bg); }
+.run-logs-rail-action.rerun:hover:not(:disabled) { color: var(--app-accent); border-color: var(--app-accent); background: var(--app-chip-bg); }
+.run-logs-rail-action:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 1px; }
+.run-logs-rail-action:disabled { opacity: 0.45; cursor: default; }
+/* The approve dialog's reason field. */
+.run-logs-dialog-reason-label { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--app-text-muted); }
+.run-logs-reason { display: block; width: 100%; padding: 8px 10px; border: 1px solid var(--app-border); border-radius: 6px; background: var(--app-bg); color: var(--app-text); font: inherit; font-size: 13px; resize: vertical; }
 /* ---- The LOGS page (/pipelines/<id>/runs/<runId>, run-logs.jsx) ----------
    A full-page log viewer: a vertical JOB RAIL on the left (one clickable
    row per job — name, environment, status chip — with the selected job's

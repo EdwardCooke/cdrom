@@ -2884,6 +2884,20 @@ func (s *Server) StartJobExecution(ctx context.Context, req *dbpb.StartJobExecut
 		if parkedCount > 0 {
 			return s.resumeJobExecution(ctx, req, &job)
 		}
+	} else if job.Status == models.JobStatusParked {
+		// A PARKED job whose gate is NOT durably approved must not start:
+		// the wake-up lane (above) is the ONLY sanctioned way out of a park,
+		// and it requires the decision. Without this guard a stray pull-path
+		// start (an agent's periodic poll of a job it still holds an
+		// execution for) would fall through to the fresh-start lane BELOW —
+		// tripping the duplicate-episode guard (a parked execution EXISTS at
+		// the coordinate) and declining opaquely, leaving the job wedged in
+		// parked/pending limbo with nobody owning the wake-up (the witness:
+		// approving "within a bit" never escaping the gate — the decision
+		// landed, the nudge raced the poll, and the job sat). Decline
+		// plainly: the scheduler's nudge (or the agent's own resume-directive
+		// poll) owns the wake.
+		return &dbpb.StartJobExecutionResponse{Started: false}, nil
 	}
 	// The DUPLICATE-EPISODE guard (an execution exists for this
 	// (job, agent, attempt) while the job is not pending ⇒ a duplicate
@@ -3768,15 +3782,32 @@ func (s *Server) ClaimJobRetry(ctx context.Context, req *dbpb.ClaimJobRetryReque
 		if _, aerr := archiveJobLogs(tx, namespace, nextAttempt); aerr != nil {
 			return aerr
 		}
+		// CLEAR THE OUTGOING ATTEMPT'S GATE STATE (F-13): same reasoning as
+		// RerunJob — a retry is a fresh episode and must earn its own
+		// approval decision; a lingering decision would auto-resolve the
+		// retry's gate (and block its park recheck). ApprovalApprovers rides
+		// a Select patch (JSON-serializer column — a raw map bypasses GORM's
+		// serializer).
+		clearPatch := &models.Job{
+			Status:            models.JobStatusPending,
+			Attempt:           nextAttempt,
+			ApprovalDecision:  "",
+			ApprovalActor:     "",
+			ApprovalReason:    "",
+			ApprovalMessage:   "",
+			ApprovalApprovers: nil,
+			ApprovalQuorum:    0,
+			ApprovalStep:      "",
+			UpdatedAt:         time.Now().UTC(),
+		}
 		result := tx.Model(&models.Job{}).
 			Where("id = ? AND status IN ? AND attempt = ?", req.GetId(),
 				[]models.JobStatus{models.JobStatusPending, models.JobStatusRunning, models.JobStatusFailed, models.JobStatusTimedOut}, job.Attempt).
-			Updates(map[string]any{
-				"status":      models.JobStatusPending,
-				"attempt":     nextAttempt,
-				"finished_at": nil, // clear the previous attempt's finished timestamp
-				"updated_at":  time.Now().UTC(),
-			})
+			Select("Status", "Attempt", "FinishedAt",
+				"ApprovalDecision", "ApprovalActor", "ApprovalReason",
+				"ApprovalDecidedAt", "ApprovalMessage", "ApprovalApprovers",
+				"ApprovalQuorum", "ApprovalStep", "ApprovalRequestedAt", "UpdatedAt").
+			Updates(clearPatch)
 		if result.Error != nil {
 			return grpcErr(result.Error)
 		}
@@ -3851,18 +3882,51 @@ func (s *Server) RerunJob(ctx context.Context, req *dbpb.RerunJobRequest) (*dbpb
 		// decision to displace the episode, and the job-status loop
 		// re-derives the job from the FRESH executions alone. Hard-delete
 		// (not a status flip) because the guard counts rows, not statuses.
-		if err := tx.Where("job_id = ?", req.GetId()).Delete(&models.JobExecution{}).Error; err != nil {
+		// UNSCOPED is LOAD-BEARING: JobExecution embeds gorm.Model (soft
+		// delete), so a scoped Delete would only SET deleted_at — and the
+		// active-coordinate unique index (uk_job_execution_active_coordinate,
+		// F-30.4 slice 3) filters on STATUS, not liveness: a soft-deleted
+		// RUNNING row still occupies its coordinate, and every fresh start
+		// would be declined by the index forever (the witness: a re-run of
+		// a job whose first episode left running rows — the re-run sat
+		// pending while agents' polls were declined "coordinate held by a
+		// racer" once per second).
+		if err := tx.Unscoped().Where("job_id = ?", req.GetId()).Delete(&models.JobExecution{}).Error; err != nil {
 			return grpcErr(err)
+		}
+		// CLEAR THE PREVIOUS EPISODE'S GATE STATE (F-13): the displacement
+		// wipes the execution rows, but the JOB row still carries the
+		// outgoing attempt's approval fingerprint (decision/actor/reason/
+		// timestamps/message/quorum/step/approvers/requested-at). Leaving it
+		// behind makes the re-run AUTO-RESOLVE its gate: CheckApproval
+		// answers Resolved from the stale decision (the witness: a re-run of
+		// a gated job sailed THROUGH the gate without anyone deciding — the
+		// approval handler's first poll saw the old "approved" and continued;
+		// worse, a lingering decision also blocks ParkExecution's recheck,
+		// so a mid-job gate could never park). The fresh attempt must earn
+		// its own decision. ApprovalApprovers is a JSON-serializer column, so
+		// it rides a Select patch (a raw map would bypass GORM's serializer —
+		// the same lesson as ParkExecution's checkpoint).
+		clearPatch := &models.Job{
+			Status:            models.JobStatusPending,
+			Attempt:           1,
+			ApprovalDecision:  "",
+			ApprovalActor:     "",
+			ApprovalReason:    "",
+			ApprovalMessage:   "",
+			ApprovalApprovers: nil,
+			ApprovalQuorum:    0,
+			ApprovalStep:      "",
+			UpdatedAt:         time.Now().UTC(),
 		}
 		result := tx.Model(&models.Job{}).
 			Where("id = ? AND status IN ?", req.GetId(),
 				[]models.JobStatus{models.JobStatusSucceeded, models.JobStatusFailed, models.JobStatusCancelled, models.JobStatusTimedOut, models.JobStatusSkipped}).
-			Updates(map[string]any{
-				"status":      models.JobStatusPending,
-				"attempt":     1,
-				"finished_at": nil, // clear the previous attempt's finished timestamp
-				"updated_at":  time.Now().UTC(),
-			})
+			Select("Status", "Attempt", "FinishedAt",
+				"ApprovalDecision", "ApprovalActor", "ApprovalReason",
+				"ApprovalDecidedAt", "ApprovalMessage", "ApprovalApprovers",
+				"ApprovalQuorum", "ApprovalStep", "ApprovalRequestedAt", "UpdatedAt").
+			Updates(clearPatch)
 		if result.Error != nil {
 			return grpcErr(result.Error)
 		}

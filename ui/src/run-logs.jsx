@@ -1,6 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {Banner, Button, SegmentedControl, SelectPanel, TextInput} from '@primer/react';
-import {ArrowLeftIcon, PlayIcon, SyncIcon} from '@primer/octicons-react';
+import {Banner, Button, Dialog, SegmentedControl, SelectPanel, TextInput} from '@primer/react';
+import {ArrowLeftIcon, CheckIcon, PlayIcon, StopIcon, SyncIcon, XIcon} from '@primer/octicons-react';
 import {
   field,
   timestampMillis,
@@ -555,6 +555,15 @@ export default function RunLogs({pipelineId, runId, onBack}) {
   // that step's log when it matches. Fresh object identity each click, so
   // repeat clicks on the same step re-fire.
   const [focusStep, setFocusStep] = useState(null);
+  // The SELECTED job's ACTION state (restore of the run-detail page's job
+  // actions, lost in the logs-page reshape): acting = the in-flight action
+  // name (disables sibling buttons), actionError = the last failure (banner),
+  // reason/dialogOpen = the optional decision reason collected in a DIALOG
+  // popped up when the approve play-button is pressed.
+  const [acting, setActing] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [reason, setReason] = useState('');
+  const [approveDialogOpen, setApproveDialogOpen] = useState(false);
   // Stable callbacks: the viewer reports its step model up; the rail's step
   // click sets the jump directive (fresh object identity each click, so repeat
   // clicks on the same step re-fire).
@@ -637,6 +646,41 @@ export default function RunLogs({pipelineId, runId, onBack}) {
     || jobs[0]
     || null;
 
+  // Fire ONE job action (POST /api/jobs/{id}/<verb>) and refresh afterwards;
+  // failures surface as a dismissible banner. Mirrors the run-detail page's
+  // act(): the actions the logs page owes the user (re-run a finished job,
+  // cancel a live one, decide a gate).
+  const act = useCallback(async (jobId, verb, body) => {
+    setActing(verb);
+    setActionError('');
+    try {
+      const response = await fetch(`/api/jobs/${jobId}/${verb}`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body || {}),
+      });
+      if (!response.ok) {
+        const detail = await response.json().catch(() => null);
+        throw new Error(detail?.error || `Request failed (${response.status})`);
+      }
+      setReason('');
+      setApproveDialogOpen(false);
+      refresh();
+    } catch (cause) {
+      setActionError(cause.message);
+    } finally {
+      setActing('');
+    }
+  }, [refresh]);
+
+  // The selected job's action eligibility (statuses mirror the run-detail
+  // page's copies): FINISHED = terminal family eligible for RE-RUN;
+  // CANCELLABLE = queued/running; gate states (8/10) get APPROVE/REJECT.
+  const selectedJobStatus = selectedJob ? field(selectedJob, 'status', 'Status') : undefined;
+  const selectedFinished = [3, 4, 5, 6, 7].includes(selectedJobStatus);
+  const selectedAwaitingApproval = selectedJobStatus === 8 || selectedJobStatus === 10;
+  const selectedCanCancel = [1, 2].includes(selectedJobStatus);
+
   return (
     <>
       <div className="page-heading run-logs-heading">
@@ -679,6 +723,9 @@ export default function RunLogs({pipelineId, runId, onBack}) {
               <span className="run-detail-times">finished {formatTimestamp(field(run, 'finished_at', 'FinishedAt'))}</span>
             )}
           </div>
+          {actionError && (
+            <Banner variant="critical" title={actionError} onDismiss={() => setActionError('')}/>
+          )}
           {jobs.length === 0 ? (
             <div className="message empty">
               <span className="empty-icon"><PlayIcon size={20} /></span>
@@ -693,26 +740,84 @@ export default function RunLogs({pipelineId, runId, onBack}) {
               <nav className="run-logs-rail" aria-label="Jobs in this run">
                 {jobs.map(job => {
                   const jobId = field(job, 'id', 'Id');
-                  const jobStatusMeta = JOB_STATUS_META[field(job, 'status', 'Status')]
-                    || {label: String(field(job, 'status', 'Status') ?? ''), tone: 'muted'};
+                  const jobStatusCode = field(job, 'status', 'Status');
+                  const jobStatusMeta = JOB_STATUS_META[jobStatusCode]
+                    || {label: String(jobStatusCode ?? ''), tone: 'muted'};
                   const isSelected = selectedJob && String(jobId) === String(field(selectedJob, 'id', 'Id'));
-                  const gated = [8, 9, 10].includes(field(job, 'status', 'Status'));
+                  const gated = [8, 9, 10].includes(jobStatusCode);
+                  // The job's OWN actions ride beside it in the rail: STOP
+                  // cancels a live job, PLAY approves a waiting gate (via a
+                  // reason dialog), SYNC re-runs a finished one. Icon-only
+                  // buttons with tooltips — the rail stays compact.
+                  const jobFinished = [3, 4, 5, 6, 7].includes(jobStatusCode);
+                  const jobAwaitingApproval = jobStatusCode === 8 || jobStatusCode === 10;
+                  const jobCanCancel = [1, 2].includes(jobStatusCode);
                   return (
                     <div className="run-logs-rail-group" key={jobId}>
-                      <button
-                        type="button"
-                        className={`run-logs-rail-item${isSelected ? ' active' : ''}${gated ? ' gated' : ''}`}
-                        aria-current={isSelected ? 'true' : undefined}
-                        onClick={() => setSelectedJobId(jobId)}
-                      >
-                        <span className="run-logs-rail-name">{field(job, 'name', 'Name')}</span>
-                        <span className="run-logs-rail-chips">
-                          {field(job, 'environment', 'Environment') && (
-                            <span className="role-chip">{field(job, 'environment', 'Environment')}</span>
+                      <div className="run-logs-rail-row">
+                        <button
+                          type="button"
+                          className={`run-logs-rail-item${isSelected ? ' active' : ''}${gated ? ' gated' : ''}`}
+                          aria-current={isSelected ? 'true' : undefined}
+                          onClick={() => setSelectedJobId(jobId)}
+                        >
+                          <span className="run-logs-rail-name">{field(job, 'name', 'Name')}</span>
+                          <span className="run-logs-rail-chips">
+                            {field(job, 'environment', 'Environment') && (
+                              <span className="role-chip">{field(job, 'environment', 'Environment')}</span>
+                            )}
+                            <span className={`kind-chip job-status-${jobStatusMeta.tone}`}>{jobStatusMeta.label}</span>
+                          </span>
+                        </button>
+                        <span className="run-logs-rail-actions">
+                          {jobAwaitingApproval && (
+                            <button
+                              type="button"
+                              className="run-logs-rail-action approve"
+                              title="Approve this job's gate"
+                              aria-label="Approve"
+                              disabled={!!acting}
+                              onClick={event => {
+                                event.stopPropagation();
+                                setReason('');
+                                setApproveDialogOpen(true);
+                              }}
+                            >
+                              <PlayIcon size={14}/>
+                            </button>
                           )}
-                          <span className={`kind-chip job-status-${jobStatusMeta.tone}`}>{jobStatusMeta.label}</span>
+                          {jobCanCancel && (
+                            <button
+                              type="button"
+                              className="run-logs-rail-action cancel"
+                              title="Cancel this job"
+                              aria-label="Cancel"
+                              disabled={!!acting}
+                              onClick={event => {
+                                event.stopPropagation();
+                                act(jobId, 'cancel');
+                              }}
+                            >
+                              <StopIcon size={14}/>
+                            </button>
+                          )}
+                          {jobFinished && (
+                            <button
+                              type="button"
+                              className="run-logs-rail-action rerun"
+                              title="Re-run this job"
+                              aria-label="Re-run"
+                              disabled={!!acting}
+                              onClick={event => {
+                                event.stopPropagation();
+                                act(jobId, 'rerun');
+                              }}
+                            >
+                              <SyncIcon size={14}/>
+                            </button>
+                          )}
                         </span>
-                      </button>
+                      </div>
                       {/* The SELECTED job's STEPS nest beneath it (the
                           job→steps tree). Only the selected job expands — the
                           rail stays scannable with many jobs. The step model
@@ -763,6 +868,44 @@ export default function RunLogs({pipelineId, runId, onBack}) {
             </div>
           )}
         </>
+      )}
+      {/* The APPROVE reason dialog: popping up when the gate's play-button
+          is pressed, collecting the optional decision reason, and submitting
+          on confirm. Escape/backdrop/X cancel without deciding. */}
+      {approveDialogOpen && selectedJob && (
+        <Dialog
+          title="Approve gate"
+          subtitle={`${field(selectedJob, 'name', 'Name')} is waiting at an approval gate.${field(selectedJob, 'approval_message', 'ApprovalMessage') ? ` ${field(selectedJob, 'approval_message', 'ApprovalMessage')}` : ''}`}
+          width="medium"
+          onClose={() => setApproveDialogOpen(false)}
+          footerButtons={[
+            {
+              content: 'Cancel',
+              buttonType: 'default',
+              onClick: () => setApproveDialogOpen(false),
+            },
+            {
+              content: acting === 'approve' ? 'Approving…' : 'Approve',
+              buttonType: 'primary',
+              autoFocus: true,
+              disabled: !!acting,
+              onClick: () => act(field(selectedJob, 'id', 'Id'), 'approve', reason ? {reason} : {}),
+            },
+          ]}
+        >
+          <Dialog.Body>
+            <label className="run-logs-dialog-reason-label" htmlFor="approve-reason">Reason (optional)</label>
+            <textarea
+              id="approve-reason"
+              className="run-logs-reason"
+              value={reason}
+              onChange={event => setReason(event.target.value)}
+              placeholder="Why is this gate approved?"
+              rows={3}
+              autoFocus
+            />
+          </Dialog.Body>
+        </Dialog>
       )}
     </>
   );
