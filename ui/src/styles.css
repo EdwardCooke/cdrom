@@ -184,13 +184,13 @@ h2 { font-size: 16px; margin: 0; }
    run's id is never displayed) and takes the flexible share. The runs list
    has no trailing actions column, so the grid is just the icon column plus
    the four data columns. */
-.run-row { --list-cols: minmax(0, 1.2fr) 110px minmax(0, 1fr) 170px; display: grid; grid-template-columns: 16px var(--list-cols); align-items: center; gap: 14px; }
+.run-row { --list-cols: minmax(0, 1.2fr) 110px minmax(0, 1fr) 170px 90px; display: grid; grid-template-columns: 16px var(--list-cols); align-items: center; gap: 14px; }
 /* The runs list's HEADER row shares .run-row's column template (icon gutter +
-   the four data columns; no trailing actions column), so the header labels
+   the five data columns; no trailing actions column), so the header labels
    sit exactly over their columns. Declared with the same specificity trick as
    the other header overrides: the class combo beats the generic
    .list-header-row template. */
-.run-header-row { --list-cols: minmax(0, 1.2fr) 110px minmax(0, 1fr) 170px; display: grid; grid-template-columns: 16px var(--list-cols); align-items: center; gap: 14px; }
+.run-header-row { --list-cols: minmax(0, 1.2fr) 110px minmax(0, 1fr) 170px 90px; display: grid; grid-template-columns: 16px var(--list-cols); align-items: center; gap: 14px; }
 /* Linked rows (the runs tab + the pipelines list): the row's TITLE anchor is
    stretched over the whole row (::after overlay — see .stretch-link), so the
    POINTER target is the entire row while the ACCESSIBLE target stays the one
@@ -212,6 +212,9 @@ h2 { font-size: 16px; margin: 0; }
 .run-rename-error { color: var(--fgColor-danger, #cf222e); font-size: 12px; }
 .run-cell-environments { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .run-cell-created { color: var(--app-text-faint); font-size: 12px; }
+/* The runs table's Duration column: a quiet, tabular-figure numeral so the
+   column scans vertically without jitter. */
+.run-cell-duration { color: var(--app-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .run-cell-empty { color: var(--app-text-faint); }
 /* The "Current deployments" cards: tinted by state with a leading DOT whose
    COLOR and SHAPE both encode the state (filled = landed, ringed = rolled
@@ -249,6 +252,59 @@ h2 { font-size: 16px; margin: 0; }
 /* ---- The run detail page (/pipelines/<id>/runs/<runId>) ------------------ */
 .run-detail-heading { margin-top: 16px; }
 .run-detail-times { color: var(--app-text-faint); font-size: 12px; }
+/* ---- The LOGS page (/pipelines/<id>/runs/<runId>, run-logs.jsx) ----------
+   A full-page log viewer: a vertical JOB RAIL on the left (one clickable
+   row per job — name, environment, status chip) beside a tall MONO body
+   that fills the viewport's lower half. The pickers (Attempt / Agent /
+   file tabs) sit in a strip ABOVE the body, so the output itself gets the
+   room the cramped inline pane never had. */
+.run-logs-heading { margin-bottom: 24px; }
+.run-logs-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 860px) { .run-logs-layout { grid-template-columns: 1fr; } }
+/* The job rail: a bordered list sharing .pipeline-list's chrome; the
+   selected item wears the accent rail + wash, gated items the attention
+   tone so decision points pop out of the list. */
+.run-logs-rail { display: flex; flex-direction: column; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-surface); overflow: hidden; position: sticky; top: 16px; }
+.run-logs-rail-item { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--app-border); border-left: 3px solid transparent; background: transparent; color: var(--app-text); text-align: left; font: inherit; cursor: pointer; }
+.run-logs-rail-item:last-child { border-bottom: 0; }
+.run-logs-rail-item:hover { background: var(--app-chip-bg); }
+.run-logs-rail-item.active { border-left-color: var(--app-accent); background: var(--app-accent-bg); }
+.run-logs-rail-item.gated:not(.active) { border-left-color: var(--fgColor-attention, #9a6700); }
+.run-logs-rail-name { font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
+.run-logs-rail-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+/* The viewer: the picker strip above, the mono body filling the rest. The
+   body scrolls INTERNALLY (its own scrollbar) at a generous height — the
+   page itself barely moves while logs stream. */
+.run-logs-main { min-width: 0; }
+.run-logs-viewer { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-surface); padding: 14px; }
+.run-logs-pickers { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }
+.run-logs-picker { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--app-text-muted); }
+.run-logs-picker select { padding: 4px 10px; border: 1px solid var(--app-border); border-radius: 6px; background: var(--app-bg); color: var(--app-text); font-size: 12px; max-width: 320px; }
+/* The file tabs: pill buttons (combined log first), the active one washed. */
+.run-logs-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.run-logs-tab { padding: 3px 12px; border: 1px solid var(--app-border); border-radius: 12px; background: transparent; color: var(--app-text-muted); font-size: 12px; cursor: pointer; }
+.run-logs-tab:hover { background: var(--app-chip-bg); color: var(--app-text); }
+.run-logs-tab.active { background: var(--app-chip-bg); color: var(--app-text); border-color: var(--app-text-faint); }
+/* The BIG mono body: tall (fills most of the viewport), internally scrolling,
+   tabular-friendly wrapping. tabIndex makes it keyboard-focusable so its
+   scrollbar is reachable without a pointer. */
+.run-logs-body { margin: 0; padding: 14px; border-radius: 6px; background: var(--app-bg); border: 1px solid var(--app-border); color: var(--app-text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.55; height: calc(100vh - 340px); min-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The COLLAPSIBLE invocation block (GitHub-Actions-style): the shell handler
+   frames the job's echoed parameters with ruled dividers; the logs page folds
+   that block into a <details> (COLLAPSED by default — the output is what
+   matters, the invocation is reference) sitting ABOVE the output body. The
+   wrapper stacks the disclosure over the body; the body keeps its own height
+   so the output stays the dominant element. */
+.run-logs-collapse { display: flex; flex-direction: column; gap: 10px; }
+.run-logs-invocation { border: 1px solid var(--app-border); border-radius: 6px; background: var(--app-surface); }
+.run-logs-invocation > summary { display: flex; align-items: center; gap: 8px; padding: 8px 12px; cursor: pointer; color: var(--app-text-muted); font-size: 12px; font-weight: 600; list-style: none; user-select: none; }
+.run-logs-invocation > summary::-webkit-details-marker { display: none; }
+.run-logs-invocation > summary:hover { color: var(--app-text); }
+/* The chevron ROTATES to point down when the block is open (the affordance
+   GitHub's collapsed step groups use). */
+.run-logs-invocation-chevron { display: inline-block; transition: transform 0.12s ease; font-size: 11px; }
+.run-logs-invocation[open] .run-logs-invocation-chevron { transform: rotate(90deg); }
+.run-logs-invocation-body { margin: 0; padding: 12px 14px; border-top: 1px solid var(--app-border); color: var(--app-text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Job rows: a bordered list (sharing .pipeline-list's chrome) where each job
    is a titled band with its meta line, optional gate message, and actions on
    the right. Gated jobs (awaiting approval / proceed) get an amber left rail

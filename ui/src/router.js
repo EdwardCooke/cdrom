@@ -2,8 +2,10 @@
 // the app state:
 //   /                      pipelines list
 //   /pipelines/new         the new-pipeline form
-//   /pipelines/<id>/source the edit page for pipeline <id> (its source)
-//   /pipelines/<id>/runs/<runId> the run detail page (its jobs, approval
+//   /pipelines/<id>        the pipeline VIEW page (tabs: Runs / Settings)
+//   /pipelines/<id>/runs   legacy alias: the view page's Runs tab
+//   /pipelines/<id>/source legacy alias: the view page's Settings tab
+//   /pipelines/<id>/runs/<runId> the run's LOGS page (its jobs, approval
 //                                 gates, and actions)
 //   /credentials           the credentials list
 //   /credentials/new       the new-credential form
@@ -29,7 +31,8 @@
 export const ROUTES = {
   pipelines: 'pipelines',
   newPipeline: 'pipelines/new',
-  editPipeline: 'pipelines/:id/source',
+  viewPipeline: 'pipelines/:id',
+  pipelineRuns: 'pipelines/:id/runs',
   runDetail: 'pipelines/:id/runs/:runId',
   credentials: 'credentials',
   newCredential: 'credentials/new',
@@ -70,11 +73,20 @@ export function parsePath(pathname) {
   if (segments[0] === 'auth') return {page: 'auth', view: null};
   // Default to the pipelines page.
   if (segments[0] === 'pipelines' && segments[1] === 'new') return {page: 'pipelines', view: 'new'};
-  if (segments[0] === 'pipelines' && segments[1] && segments[2] === 'source') {
-    return {page: 'pipelines', view: 'edit', id: decodeURIComponent(segments[1])};
-  }
-  if (segments[0] === 'pipelines' && segments[1] && segments[2] === 'runs' && segments[3]) {
+  if (segments[0] === 'pipelines' && segments[1] && segments[2] === 'runs') {
+    // /pipelines/<id>/runs is a LEGACY alias for the view page's Runs tab;
+    // /pipelines/<id>/runs/<runId> drills into ONE run's LOGS page.
+    if (!segments[3]) return {page: 'pipelines', view: 'view', id: decodeURIComponent(segments[1]), tab: 'runs'};
     return {page: 'pipelines', view: 'run', id: decodeURIComponent(segments[1]), runId: decodeURIComponent(segments[3])};
+  }
+  if (segments[0] === 'pipelines' && segments[1] && segments[2] === 'source') {
+    // /pipelines/<id>/source is a LEGACY alias for the view page's Settings
+    // tab (the pipeline source lives under Settings now).
+    return {page: 'pipelines', view: 'view', id: decodeURIComponent(segments[1]), tab: 'settings'};
+  }
+  if (segments[0] === 'pipelines' && segments[1]) {
+    // /pipelines/<id> is the pipeline VIEW page (tabs: Runs / Settings).
+    return {page: 'pipelines', view: 'view', id: decodeURIComponent(segments[1]), tab: 'runs'};
   }
   return {page: 'pipelines', view: null};
 }
@@ -104,7 +116,12 @@ export function buildPath(route) {
   }
   if (route.page === 'auth') return '/auth';
   if (route.view === 'new') return '/pipelines/new';
-  if (route.view === 'edit' && route.id) return `/pipelines/${encodeURIComponent(route.id)}/source`;
+  if (route.view === 'view' && route.id) {
+    // The canonical path is /pipelines/<id>; the tab is UI state carried in
+    // the route object (defaults to Runs). Legacy aliases (/runs, /source)
+    // still PARSE into this shape, but navigation emits the canonical form.
+    return `/pipelines/${encodeURIComponent(route.id)}`;
+  }
   if (route.view === 'run' && route.id && route.runId) {
     return `/pipelines/${encodeURIComponent(route.id)}/runs/${encodeURIComponent(route.runId)}`;
   }

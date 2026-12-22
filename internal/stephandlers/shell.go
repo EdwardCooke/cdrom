@@ -142,7 +142,16 @@ func runShellStep(ctx context.Context, step *dbpb.JobStep, logger *slog.Logger) 
 		// Echo the invocation as ONE newline-delimited block (readable logs):
 		// empty fields (shell, workdir) are OMITTED, and every line terminates
 		// with a newline so successive output never glues onto the preamble.
+		//
+		// The block is framed by RULED DIVIDERS so the job's PARAMETERS are
+		// visually separable from the command's OUTPUT in the plain-text log:
+		// a leading rule announces "the invocation follows", and a trailing
+		// rule marks "output begins here". Without the dividers the echoed
+		// command and the first output line ran together, making it hard to
+		// tell where the parameters ended and the output started.
+		const divider = "------------------------------------------------------------------------"
 		var preamble strings.Builder
+		preamble.WriteString(divider + "\n")
 		preamble.WriteString("$ ")
 		preamble.WriteString(executable)
 		for _, arg := range args {
@@ -156,6 +165,7 @@ func runShellStep(ctx context.Context, step *dbpb.JobStep, logger *slog.Logger) 
 		if workdir := step.GetWorkdir(); workdir != "" {
 			preamble.WriteString("workdir: " + workdir + "\n")
 		}
+		preamble.WriteString(divider + "\n")
 		sink.WriteStepOutput(stepName, "stdout", []byte(preamble.String()))
 	}
 

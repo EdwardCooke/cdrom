@@ -8,13 +8,13 @@ import {createRoot} from 'react-dom/client';
 import '@primer/primitives/dist/css/functional/themes/light.css';
 import '@primer/primitives/dist/css/functional/themes/dark.css';
 import {BaseStyles, Banner, Button, Select, TextInput, ThemeProvider, UnderlineNav, VisuallyHidden} from '@primer/react';
-import {GitBranchIcon, KeyIcon, LockIcon, OrganizationIcon, PackageIcon, PencilIcon, PersonIcon, PlusIcon, PlayIcon, RocketIcon, ShieldIcon, ShieldLockIcon, SyncIcon} from '@primer/octicons-react';
+import {GearIcon, GitBranchIcon, KeyIcon, LockIcon, OrganizationIcon, PackageIcon, PencilIcon, PersonIcon, PlusIcon, PlayIcon, RocketIcon, ShieldIcon, ShieldLockIcon, SyncIcon} from '@primer/octicons-react';
 import Auth from './auth';
 import CreatePipeline from './create-pipeline';
 import {SortableHeader, sortItems} from './list-controls';
 import {PipelineSource} from './pipeline-source';
 import Roles, {RoleBindings} from './roles';
-import RunDetail from './run-detail';
+import RunLogs from './run-logs';
 import ServiceAccounts from './service-accounts';
 import SourceCredentials from './source-credentials';
 import Users from './users';
@@ -216,9 +216,10 @@ function App() {
                     setRevision(value => value + 1);
                   }}
                 />
-              ) : route.view === 'edit' ? (
-                <PipelineEdit
+              ) : route.view === 'view' ? (
+                <PipelineView
                   id={route.id}
+                  tab={route.tab}
                   pipelines={pipelines}
                   sourceByPipeline={sourceByPipeline}
                   systemInfo={systemInfo}
@@ -226,10 +227,10 @@ function App() {
                   onBack={() => navigate({page: 'pipelines'})}
                 />
               ) : route.view === 'run' ? (
-                <RunDetail
+                <RunLogs
                   pipelineId={route.id}
                   runId={route.runId}
-                  onBack={() => navigate({page: 'pipelines', view: 'edit', id: route.id})}
+                  onBack={() => navigate({page: 'pipelines', view: 'view', id: route.id})}
                 />
               ) : (
               <>
@@ -260,11 +261,11 @@ function App() {
                               intercepted for SPA-speed navigation. */}
                           <a
                             className="stretch-link"
-                            href={`/pipelines/${encodeURIComponent(id)}/source`}
+                            href={`/pipelines/${encodeURIComponent(id)}`}
                             onClick={event => {
                               if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                               event.preventDefault();
-                              navigate({page: 'pipelines', view: 'edit', id: String(id)});
+                              navigate({page: 'pipelines', view: 'view', id: String(id)});
                             }}
                           >
                             <strong>{pipelineName(pipeline)}</strong>
@@ -286,14 +287,23 @@ function App() {
   );
 }
 
-// The pipeline edit page: tabs for the pipeline's runs and source. The runs
-// tab (the main view) lists the pipeline's runs with their version and the
-// environments each run's jobs target. The source tab shows the pipeline's
-// source panel (F-21.5.1).
-function PipelineEdit({id, pipelines, sourceByPipeline, systemInfo, onChange, onBack}) {
-  const [tab, setTab] = useState('runs');
+// The pipeline VIEW page (/pipelines/<id>): the pipeline's home, organised
+// as TABS — Runs (the runs table, the default) and Settings (the pipeline's
+// configuration, headed by the Pipeline source section, F-21.5.1). The tab
+// is UI state: it SEEDS from the route (the legacy /runs and /source paths
+// alias into 'runs' / 'settings') but lives in component state afterwards,
+// so switching tabs does not churn the URL (the canonical path is
+// /pipelines/<id> for both tabs).
+function PipelineView({id, tab, pipelines, sourceByPipeline, systemInfo, onChange, onBack}) {
   const pipeline = pipelines.find(candidate => String(pipelineId(candidate)) === String(id));
   const source = sourceByPipeline.get(String(id));
+  const [activeTab, setActiveTab] = useState(tab === 'settings' ? 'settings' : 'runs');
+  // A route change that re-points at ANOTHER pipeline (or re-aliases this
+  // one through a legacy path) re-seeds the tab: the seed effect below keys
+  // on the route's id + tab.
+  useEffect(() => {
+    setActiveTab(tab === 'settings' ? 'settings' : 'runs');
+  }, [id, tab]);
   // INLINE RENAME of the PIPELINE itself (distinct from the run rename):
   // PATCH /api/pipelines/{id} {"name": ...} — the lightweight door that
   // carries ONLY the new name, so a cosmetic relabel does not churn the
@@ -387,22 +397,35 @@ function PipelineEdit({id, pipelines, sourceByPipeline, systemInfo, onChange, on
         </div>
       </div>
       <UnderlineNav aria-label="Pipeline views">
-        <UnderlineNav.Item as="button" aria-current={tab === 'runs' ? 'page' : undefined} onClick={() => setTab('runs')}>
+        <UnderlineNav.Item
+          as="button"
+          aria-current={activeTab === 'runs' ? 'page' : undefined}
+          onClick={() => setActiveTab('runs')}
+        >
           <PlayIcon size={16} /> Runs
         </UnderlineNav.Item>
-        <UnderlineNav.Item as="button" aria-current={tab === 'source' ? 'page' : undefined} onClick={() => setTab('source')}>
-          <GitBranchIcon size={16} /> Source
+        <UnderlineNav.Item
+          as="button"
+          aria-current={activeTab === 'settings' ? 'page' : undefined}
+          onClick={() => setActiveTab('settings')}
+        >
+          <GearIcon size={16} /> Settings
         </UnderlineNav.Item>
       </UnderlineNav>
-      {tab === 'runs' ? (
+      {activeTab === 'runs' ? (
         <PipelineRuns pipelineId={id} />
       ) : (
-        <PipelineSource
-          pipelineId={id}
-          source={source}
-          systemInfo={systemInfo}
-          onChange={onChange}
-        />
+        <div className="pipeline-settings">
+          <div className="section-heading settings-section-heading">
+            <h2>Pipeline source</h2>
+          </div>
+          <PipelineSource
+            pipelineId={id}
+            source={source}
+            systemInfo={systemInfo}
+            onChange={onChange}
+          />
+        </div>
       )}
     </>
   );
@@ -454,18 +477,36 @@ function formatTimestamp(timestamp) {
   return new Date(seconds * 1000).toLocaleString();
 }
 
-// The runs tab: the pipeline's runs (most recent first), each showing its
-// version and the environments its jobs target. Fetches the runs and the
-// pipeline's versions (to map version -> job environments) on mount. The
-// "Create release" button kicks off a run of the pipeline's current version
-// (POST /api/pipelines/{id}/runs).
+// Humanize a millisecond span as a coarse duration ("42s", "5m 12s", "2h
+// 4m", "3d 1h") for the runs table's Duration column. Sub-minute spans keep
+// seconds; longer ones drop to the largest two units so the column stays
+// narrow and skimmable.
+function formatDuration(ms) {
+  if (!(ms >= 0)) return '—';
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ${minutes % 60}m`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ${hours % 24}h`;
+}
+
+// The RUNS tab of the pipeline VIEW page (/pipelines/<id>): the pipeline's
+// runs as a TABLE — the same list grammar the admin pages use (sortable
+// header row, stretch-link rows, status chips) — one row per run with its
+// state, environments, created / started / finished times and duration.
+// Clicking a row opens the run's LOGS page (/pipelines/<id>/runs/<runId>).
+// The "Create release" button kicks off a run of the pipeline's current
+// version (POST /api/pipelines/{id}/runs).
 //
 // LIVENESS: the shared event bus (GET /api/ws) pushes job_status /
 // run_status events as jobs advance through environments and runs change
 // state; any event that could alter this tab's picture bumps a debounce
 // timer that re-fetches ONCE per burst, so the status chips, environment
 // chips, and deployment cards advance WITHOUT a manual refresh. The socket
-// is opportunistic: if it fails, the page still works (manual Refresh).
+// is opportunistic: if it fails, the tab still works (manual Refresh).
 function PipelineRuns({pipelineId}) {
   const [runs, setRuns] = useState([]);
   const [versions, setVersions] = useState([]);
@@ -802,6 +843,11 @@ function PipelineRuns({pipelineId}) {
       const seconds = field(field(run, 'created_at', 'CreatedAt'), 'seconds', 'Seconds');
       return seconds === undefined ? 0 : seconds * 1000;
     },
+    duration: run => {
+      const start = tsMillis(field(run, 'started_at', 'StartedAt'));
+      const finish = tsMillis(field(run, 'finished_at', 'FinishedAt'));
+      return Number.isFinite(start) && Number.isFinite(finish) && finish >= start ? finish - start : -1;
+    },
   };
   const orderedRuns = sort ? sortItems(runs, RUN_SORT_ACCESSORS[sort.column], sort.direction) : runs;
 
@@ -958,6 +1004,7 @@ function PipelineRuns({pipelineId}) {
             <SortableHeader label="Status" column="status" sort={sort} onSort={changeSort} />
             <SortableHeader label="Environments" column="environments" sort={sort} onSort={changeSort} />
             <SortableHeader label="Created" column="created" sort={sort} onSort={changeSort} />
+            <SortableHeader label="Duration" column="duration" sort={sort} onSort={changeSort} />
           </div>
         )}
         {status === 'loading' && <div className="message">Loading runs...</div>}
@@ -987,7 +1034,19 @@ function PipelineRuns({pipelineId}) {
           // the chip paints accordingly (green = landed, amber = rolling out
           // or paused at a gate, grey = untouched).
           const environments = environmentsByRun.get(String(runId)) || [];
+          // The run's TIMELINE: created (when the run was booked), started
+          // (when its first job began), finished (when it reached a terminal
+          // state). The DURATION is the run's WALL-CLOCK SPAN (finish −
+          // start); a run that never started (pending / gated-before-any-
+          // job) shows an em dash rather than a misleading zero.
           const createdAt = field(run, 'created_at', 'CreatedAt');
+          const startedAt = field(run, 'started_at', 'StartedAt');
+          const finishedAt = field(run, 'finished_at', 'FinishedAt');
+          const startMs = tsMillis(startedAt);
+          const finishMs = tsMillis(finishedAt);
+          const durationMs = Number.isFinite(startMs) && Number.isFinite(finishMs) && finishMs >= startMs
+            ? finishMs - startMs
+            : null;
           return (
             <div className="pipeline-row run-row row-linked" key={runId}>
               <span className="pipeline-icon"><PlayIcon size={16} /></span>
@@ -1028,8 +1087,13 @@ function PipelineRuns({pipelineId}) {
                   </span>
                 ) : <span className="run-cell-empty">—</span>}
               </div>
-              <div className="run-cell run-cell-created">
+              <div className="run-cell run-cell-created" title={formatTimestamp(createdAt)}>
                 {formatTimestamp(createdAt)}
+              </div>
+              <div className="run-cell run-cell-duration">
+                {durationMs === null
+                  ? <span className="run-cell-empty">—</span>
+                  : formatDuration(durationMs)}
               </div>
             </div>
           );

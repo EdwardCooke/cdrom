@@ -1,0 +1,169 @@
+// Shared log-name parsing + resolution helpers for the run detail page's
+// embedded log panes AND the dedicated logs page. Keeping them in one module
+// guarantees the two surfaces interpret the API's log-record names IDENTICALLY
+// (the F-04 generation suffix and the F-02 agent segment are a contract
+// between the API's storage layer and every UI consumer).
+
+// The API marshals protobuf messages with encoding/json, so proto fields
+// arrive in their Go struct form (PascalCase); read either casing.
+export function field(object, ...names) {
+  for (const name of names) {
+    if (object && object[name] !== undefined && object[name] !== null) return object[name];
+  }
+  return undefined;
+}
+
+// Extract a protobuf Timestamp's epoch millis from either JSON casing
+// ({seconds}/{Seconds}); NaN when absent.
+export function timestampMillis(timestamp) {
+  if (!timestamp) return Number.NaN;
+  const seconds = timestamp.seconds !== undefined ? timestamp.seconds
+    : timestamp.Seconds !== undefined ? timestamp.Seconds : undefined;
+  if (typeof seconds !== 'number') return Number.NaN;
+  return seconds * 1000;
+}
+
+// Archived log-record names carry a "#<gen>" suffix (F-04 log history): a
+// re-run or automatic retry seals the outgoing attempt's records and frees
+// the canonical names for the fresh attempt. Fan-out jobs additionally
+// persist each agent's output under AGENT-SCOPED names (F-02 log
+// separation): the combined log "job.log.<agent>" and per-step
+// "<step>.<agent>.log". Parsing BOTH dimensions lets a log pane offer an
+// Attempt picker AND an Agent picker; generation 0 is the CURRENT attempt,
+// and an empty agent is the job-level (blended) log.
+export function logBaseName(name) {
+  const idx = name.lastIndexOf('#');
+  if (idx <= 0 || idx === name.length - 1) return {stem: name, gen: 0};
+  const gen = Number.parseInt(name.slice(idx + 1), 10);
+  if (!Number.isInteger(gen) || gen < 0) return {stem: name, gen: 0};
+  return {stem: name.slice(0, idx), gen};
+}
+
+// splitLogName decomposes a log record's name into its dimensions: the
+// attempt generation ("#N" suffix, F-04), the producing agent (the trailing
+// ".<segment>" of a combined log, F-02 log separation; '' = job-level),
+// whether the record is a COMBINED log (vs a per-step log), and the STEM
+// (the name minus the generation suffix — what the file tabs display).
+//
+// Shapes (mirror the API's agentScopedLogNames): a COMBINED log is
+// "job.log" or "job.log.<agent>" (the ".log" is EMBEDDED, not trailing);
+// a PER-STEP log is "<step>.log" or "<step>.<agent>.log" (trailing ".log",
+// agent segment before it). Discriminate on the embedded/trailing ".log".
+export const COMBINED_BASE = 'job.log'; // mirrors the API's jobLogName constant
+
+export function splitLogName(name) {
+  const {stem, gen} = logBaseName(name);
+  if (stem === COMBINED_BASE) return {gen, agent: '', combined: true, stem};
+  if (stem.startsWith(COMBINED_BASE + '.')) {
+    return {gen, agent: stem.slice(COMBINED_BASE.length + 1), combined: true, stem};
+  }
+  if (stem.endsWith('.log')) {
+    // Per-step: "<step>[.<agent>].log". Strip the ".log", then peel a
+    // trailing agent segment if more than one dot remains.
+    const body = stem.slice(0, -4);
+    const dot = body.lastIndexOf('.');
+    if (dot > 0) return {gen, agent: body.slice(dot + 1), combined: false, stem};
+    return {gen, agent: '', combined: false, stem};
+  }
+  return {gen, agent: '', combined: false, stem};
+}
+
+// normalizeAgent picks the agent the pane should show: the user's preference
+// when the listing still offers it, else the job-level ('') view when the
+// listing has one, else the alphabetically first agent (a fan-out job's
+// records are ALL agent-scoped — there may be no blended view at all, and a
+// select whose value matches no option renders blank).
+export function normalizeAgent(agents, preferred) {
+  if (agents.includes(preferred)) return preferred;
+  if (agents.includes('')) return '';
+  return [...agents].sort()[0] || '';
+}
+
+// pickPreferredLog chooses the file the pane shows for a (generation, agent)
+// pair from the job's log listing: the pair's COMBINED log when present,
+// else the pair's first record; when the pair is empty, the generation's
+// combined log, else its first record; null when the generation has no
+// records at all. Candidate filtering ALWAYS runs over the FULL listing —
+// deriving candidates from a subset filtered by a DIFFERENT dimension (the
+// stale-closure trap: genFiles is filtered by the OLD generation, so
+// intersecting it with the NEW one is provably empty) yields an empty pool
+// and blanks the pane with "(no output ...)".
+export function pickPreferredLog(files, gen, agent) {
+  const pair = files.filter(f => {
+    const dims = splitLogName(f.name);
+    return dims.gen === gen && dims.agent === agent;
+  });
+  const genOnly = files.filter(f => splitLogName(f.name).gen === gen);
+  const candidates = pair.length > 0 ? pair : genOnly;
+  return candidates.find(f => splitLogName(f.name).combined)
+    || candidates.find(f => f.name === 'job.log')
+    || candidates[0]
+    || null;
+}
+
+// resolveLogDims computes everything a log pane needs to render its pickers
+// from ONE listing: the generation universe (newest first), the agent
+// universe (the UNION across ALL generations — a fan-out job's agents differ
+// BETWEEN attempts, and gating the picker on the selected generation made it
+// vanish whenever that generation held a single agent), the selected
+// generation's agent set (which decides which agent OPTIONS are ENABLED),
+// and the DEFENSIVE-BINDING clamps (safeGen/safeAgent): the <select> value
+// MUST be one of its rendered options, or React binds value="" (logging the
+// NaN warning) and the pane BLANKS — and stays blank because the stray state
+// never re-resolves. Clamping to the closest VALID option (derived, not
+// stored) keeps the pane coherent through a re-run storm; a later listing
+// that restores the drifted pick still honours it.
+export function resolveLogDims(logs, logGen, logAgent) {
+  const dims = new Map((logs || []).map(l => [l.name, splitLogName(l.name)]));
+  const gens = [...new Set([...dims.values()].map(d => d.gen))].sort((a, b) => b - a);
+  const safeGen = gens.includes(logGen) ? logGen : (gens.length > 0 ? gens[0] : 0);
+  const genFiles = (logs || []).filter(l => dims.get(l.name).gen === safeGen);
+  const agentsAcrossGens = new Set();
+  for (const dim of dims.values()) agentsAcrossGens.add(dim.agent);
+  const agents = [...agentsAcrossGens].sort();
+  const agentsInGen = new Set(genFiles.map(l => dims.get(l.name).agent));
+  const safeAgent = agentsInGen.has(logAgent)
+    ? logAgent
+    : (agentsInGen.has('') ? '' : ([...agentsInGen].sort()[0] ?? ''));
+  const agentFiles = genFiles.filter(l => dims.get(l.name).agent === safeAgent);
+  // Combined logs first (the job's whole-output view), then the per-step
+  // logs alphabetically.
+  const orderedTabs = [...agentFiles].sort((a, b) => {
+    const da = dims.get(a.name), db = dims.get(b.name);
+    if (da.combined !== db.combined) return da.combined ? -1 : 1;
+    return da.stem.localeCompare(db.stem);
+  });
+  return {dims, gens, safeGen, safeAgent, agents, agentsInGen, orderedTabs};
+}
+
+// genStartTimes maps each attempt GENERATION to the instant it started
+// (epoch millis; NaN when unknowable): gen 0 is the CURRENT attempt — its
+// start is the job's own started_at. An ARCHIVED generation's start is
+// recovered from its EARLIEST log record's createdAt (the first output of
+// the attempt ≈ when the attempt began; the listing carries the RFC3339
+// string). Consumed by the Attempt picker's option labels.
+export function genStartTimes(logs, job) {
+  const starts = new Map([[0, timestampMillis(field(job, 'started_at', 'StartedAt'))]]);
+  for (const logFile of logs || []) {
+    const gen = logBaseName(logFile.name).gen;
+    if (gen === 0) continue;
+    const at = Date.parse(logFile.createdAt || '');
+    if (!Number.isFinite(at)) continue;
+    const prev = starts.get(gen);
+    if (prev === undefined || at < prev) starts.set(gen, at);
+  }
+  return starts;
+}
+
+// formatAttemptStart renders an attempt's start instant for dense exhibit
+// text (the Attempt picker's option labels): the CLOCK TIME for an attempt
+// that started today, date + time for an older one (attempts routinely span
+// midnight). Empty when the instant is unknown, so callers fall back to a
+// bare label.
+export function formatAttemptStart(epochMillis) {
+  if (!Number.isFinite(epochMillis)) return '';
+  const when = new Date(epochMillis);
+  return when.toDateString() === new Date().toDateString()
+    ? when.toLocaleTimeString()
+    : `${when.toLocaleDateString()}, ${when.toLocaleTimeString()}`;
+}
