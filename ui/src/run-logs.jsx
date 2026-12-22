@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {Banner, Button, SegmentedControl, TextInput} from '@primer/react';
+import {Banner, Button, SegmentedControl, SelectPanel, TextInput} from '@primer/react';
 import {ArrowLeftIcon, PlayIcon, SyncIcon} from '@primer/octicons-react';
 import {
   field,
@@ -18,8 +18,9 @@ import {
 // run detail page used to embed. Layout:
 //
 //   ┌ heading: release name, status chip, timings, Back / Refresh ┐
-//   ├ job rail: one clickable row per job (name, status, env)   ┤
-//   └ viewer: Attempt ▸ Agent ▸ file tabs ▸ BIG mono body       ┘
+//   ├ job rail: one clickable row per job (name, status, env) +  ┤
+//   │  the selected job's steps nested beneath it                 ┤
+//   └ viewer: Attempt ▸ Agent ▸ BIG mono body                   ┘
 //
 // The selected job's logs are fetched LAZILY (the listing on selection, the
 // body per file/tab click) and kept LIVE: the shared event bus
@@ -77,16 +78,88 @@ const RUN_STATUS_TITLES = {
   6: 'Gated — every in-flight job is paused at a gate (approval / manual proceed); the run waits on a decision.',
 };
 
+// Derive a job's STEP MODEL from its spec + log listing, for the rail's
+// nested step list. A step's identity is POSITIONAL: friendly names do not
+// survive to the run (the spec's steps carry no name — verified — and the log
+// files are "step<i>"), so each step is labelled "Step <i+1>". The command is
+// surfaced as a subtitle (it IS available) so the step is recognizable. A
+// step counts as RAN once its per-step log file exists (steps run in order,
+// so "has logs" = "reached/ran") — an honest signal, NOT a fabricated
+// pass/fail (the job row carries no per-step results on this path).
+// Returns [] when the job has no spec steps.
+function deriveSteps(job, logs) {
+  const specSteps = field(field(job, 'spec', 'Spec'), 'steps', 'Steps') || [];
+  if (specSteps.length === 0) return [];
+  // The set of per-step log stems present in the CURRENT generation, for the
+  // selected agent view ('' = job-level). A step is "ran" iff its positional
+  // log file ("<i>.<agent>.log" / "<i>.log") is in the listing.
+  const ranStems = new Set();
+  for (const logFile of logs || []) {
+    const dims = splitLogName(logFile.name);
+    if (dims.gen !== 0 || dims.combined) continue; // per-step records only
+    const m = /^step(\d+)\./.exec(dims.stem);
+    if (m) ranStems.add(Number(m[1]));
+  }
+  return specSteps.map((step, i) => {
+    const command = field(field(step, 'params', 'Params'), 'command', 'Command');
+    const commandString = field(command, 'string', 'String') || '';
+    return {
+      index: i,
+      label: `Step ${i + 1}`,
+      command: commandString,
+      ran: ranStems.has(i),
+      // The log file this step's output lives under (positional), for the
+      // click-to-jump. Matches the API's "<step>.log" naming.
+      logStem: `step${i}`,
+    };
+  });
+}
+
+// The PICKER ANCHORS: a button dressed like the app's inputs (same height,
+// radius, border, and typography as the collapsed invocation box) that opens
+// a Primer SelectPanel. Native <select> POPUPS are painted by the OS/browser
+// and cannot be themed (square, unstyled lists); SelectPanel's popover CAN —
+// rounded panel, themed ActionList items, keyboard navigation included.
+// NB: AnchoredOverlay spreads ref/listeners/aria onto the anchor but passes
+// NO children — the selected text arrives via SelectPanel's closure, so the
+// factory takes it as an argument. The caret is ours.
+function makePickerAnchor(selectedText) {
+  return function PickerAnchor(props) {
+    const {children, ...rest} = props;
+    return (
+      <button type="button" {...rest}>
+        <span className="run-logs-picker-value">{selectedText}</span>
+        <span className="run-logs-picker-caret" aria-hidden="true">▾</span>
+      </button>
+    );
+  };
+}
+
 // One job's log viewer: the listing fetch, the pick resolution, the body
 // fetch, and the picker chrome. Mounted per selected job (keyed by the job
 // id), so switching jobs remounts with a clean slate — no stale picks bleed
-// across jobs.
-function JobLogViewer({job, onEvent}) {
+// across jobs. `onSelectStep` reports the derived step model up to the rail;
+// `focusStep` ({jobId, index}) is the rail's jump-to-step directive (null when
+// idle) — the viewer loads that step's log when it matches this job.
+function JobLogViewer({job, onEvent, onSelectStep, focusStep}) {
   const jobId = field(job, 'id', 'Id');
   const jobStatus = field(job, 'status', 'Status');
   const [logs, setLogs] = useState(null);       // null = not fetched yet
   const [logBody, setLogBody] = useState('');
   const [logName, setLogName] = useState('');
+  // Open/closed state of the Attempt and Agent SelectPanels (controlled so
+  // picking an item closes its panel deterministically). SelectPanel wires a
+  // CONTROLLED filter input into its list — even though the app HIDES that
+  // input (tiny lists never warrant a search box), the handler must exist or
+  // interaction crashes it; the setters simply swallow the (invisible)
+  // keystrokes.
+  const [genPanelOpen, setGenPanelOpen] = useState(false);
+  const [, setGenFilter] = useState('');
+  const [agentPanelOpen, setAgentPanelOpen] = useState(false);
+  // Type-ahead filter for the Agent picker's panel: the filter row is KEPT
+  // visible THERE (fleets grow; typing narrows the list) while the Attempt
+  // picker's panel hides its row (2–4 attempts never warrant a search box).
+  const [agentFilter, setAgentFilter] = useState('');
   // Which attempt GENERATION the pane displays (F-04 log history): 0 = the
   // current attempt (canonical names), N>0 = archived records "#N".
   const [logGen, setLogGen] = useState(0);
@@ -250,113 +323,164 @@ function JobLogViewer({job, onEvent}) {
     if (preferred) loadLogFile(preferred.name);
   }, [logs, logGen, loadLogFile]);
 
-  const {dims, gens, safeGen, safeAgent, agents, agentsInGen, orderedTabs} =
+  const {gens, safeGen, safeAgent, agents, agentsInGen} =
     resolveLogDims(logs, logGen, logAgent);
   const genStart = useMemo(() => genStartTimes(logs, job), [logs, job]);
+
+  // The step model for the rail's nested list (spec steps + which ran, judged
+  // by log presence). Reported UPWARD (in an effect — calling setState during
+  // render would risk a loop) so the rail can render it under the selected
+  // job; the rail's step click calls back in via focusStep.
+  const steps = useMemo(() => deriveSteps(job, logs), [job, logs]);
+  useEffect(() => {
+    onSelectStep?.(steps);
+  }, [steps, onSelectStep]);
+
+  // JUMP TO A STEP: the rail's step click names the step's positional log
+  // stem ("step<i>"); resolve it to the CONCRETE file in the current view
+  // (the agent-scoped "<i>.<agent>.log" when fanned out, else "<i>.log") and
+  // load it. Falls back to the combined log when the step has no file yet.
+  useEffect(() => {
+    // Compare as STRINGS: the job id arrives as a number from the API while
+    // the rail sets focusStep.jobId as a string, so a strict !== would never
+    // match and the jump would silently do nothing.
+    if (!focusStep || String(focusStep.jobId) !== String(jobId)) return;
+    const wanted = `step${focusStep.index}`;
+    const match = (logs || []).find(f => {
+      const d = splitLogName(f.name);
+      return d.gen === safeGen && !d.combined && d.stem.startsWith(wanted + '.');
+    }) || (logs || []).find(f => {
+      const d = splitLogName(f.name);
+      return d.gen === safeGen && d.stem === wanted;
+    });
+    if (match) loadLogFile(match.name);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusStep]);
 
   return (
     <div className="run-logs-viewer">
       <div className="run-logs-pickers">
-        {gens.length > 1 && (
-          <div className="run-logs-picker">
-            <label htmlFor={`logs-job-${jobId}-gen`}>Attempt</label>
-            <select
-              id={`logs-job-${jobId}-gen`}
-              value={safeGen}
-              onChange={event => {
-                const gen = Number.parseInt(event.target.value, 10);
-                userGenIntent.current = gen;
-                setLogGen(gen);
-                // Keep the agent pick when that agent has records in the new
-                // generation; otherwise normalize to a view the generation
-                // offers (the universe is the TARGET generation's records,
-                // drawn from the FULL listing).
-                const agentInGen = [...new Set(
-                  (logs || [])
-                    .filter(l => logBaseName(l.name).gen === gen)
-                    .map(l => splitLogName(l.name).agent))];
-                const effAgent = normalizeAgent(agentInGen, userAgentIntent.current);
-                userAgentIntent.current = effAgent;
-                setLogAgent(effAgent);
-                // Resolve the file over the FULL listing: a momentary
-                // mismatch snaps to the generation's newest record instead
-                // of blanking the pane.
-                const preferred = pickPreferredLog(logs || [], gen, effAgent);
-                if (preferred) loadLogFile(preferred.name);
-                else setLogBody('(no output for this attempt)');
-              }}
-            >
-              {gens.map(gen => {
-                // The option text carries WHEN the attempt started (clock
-                // time for today's attempts, date + time for older ones); an
-                // unknown start leaves the bare label.
-                const base = gen === 0 ? 'Current' : `Previous (#${gen})`;
-                const startedAt = genStart.get(gen);
-                const clock = formatAttemptStart(startedAt);
-                return (
-                  <option
-                    key={gen}
-                    value={gen}
-                    title={Number.isFinite(startedAt)
-                      ? `Started ${new Date(startedAt).toLocaleString()}`
-                      : undefined}
-                  >
-                    {clock ? `${base} — started ${clock}` : base}
-                  </option>
-                );
-              })}
-            </select>
-          </div>
-        )}
-        {agents.length > 1 && (
-          <div className="run-logs-picker">
-            <label htmlFor={`logs-job-${jobId}-agent`}>Agent</label>
-            <select
-              id={`logs-job-${jobId}-agent`}
-              value={safeAgent}
-              onChange={event => {
-                const agent = event.target.value;
-                userAgentIntent.current = agent;
-                setLogAgent(agent);
-                // Same full-listing resolution as the generation picker,
-                // resolved against the SAFE generation (the one actually
-                // rendered).
-                const preferred = pickPreferredLog(logs || [], safeGen, agent);
-                if (preferred) loadLogFile(preferred.name);
-                else setLogBody('(no output from this agent)');
-              }}
-            >
-              {agents.map(agent => (
-                <option
-                  key={agent}
-                  value={agent}
-                  disabled={!agentsInGen.has(agent)}
-                  title={agentsInGen.has(agent)
-                    ? undefined
-                    : 'No output from this agent in the selected attempt.'}
-                >
-                  {agent === '' ? 'All agents (blended)' : agent}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-        {orderedTabs.length > 1 && (
-          <div className="run-logs-tabs" role="tablist" aria-label="Log files">
-            {orderedTabs.map(logFile => (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={logFile.name === logName}
-                key={logFile.name}
-                className={logFile.name === logName ? 'run-logs-tab active' : 'run-logs-tab'}
-                onClick={() => loadLogFile(logFile.name)}
-              >
-                {dims.get(logFile.name).stem}
-              </button>
-            ))}
-          </div>
-        )}
+        {gens.length > 1 && (() => {
+          // The attempt items: text carries WHEN the attempt started (clock
+          // time for today's attempts, date + time for older ones); an
+          // unknown start leaves the bare label. Hoisted so the anchor can
+          // quote the SAME text for the selected generation.
+          const genItems = gens.map(gen => {
+            const base = gen === 0 ? 'Current' : `Previous (#${gen})`;
+            const startedAt = genStart.get(gen);
+            const clock = formatAttemptStart(startedAt);
+            return {
+              // SelectPanel compares selection by ITEM.ID (not key), so the
+              // selected prop and the items must agree on ids.
+              id: String(gen),
+              text: clock ? `${base} — started ${clock}` : base,
+              selected: gen === safeGen,
+            };
+          });
+          const selectedText = genItems.find(item => item.selected)?.text || '';
+          return (
+            <div className="run-logs-picker">
+              <span className="run-logs-picker-label" id={`logs-job-${jobId}-gen-label`}>Attempt</span>
+              {/* Themed popover picker (SelectPanel) replacing the native
+                  <select>: the OPTION LIST is a rounded, styled ActionList
+                  instead of the OS's square paint. Selection mirrors the old
+                  onChange semantics exactly (intent refs, agent
+                  renormalisation, full-listing file resolution). */}
+              <SelectPanel
+                variant="anchored"
+                className="run-logs-no-filter"
+                open={genPanelOpen}
+                onOpenChange={open => setGenPanelOpen(open)}
+                renderAnchor={makePickerAnchor(selectedText)}
+                aria-labelledby={`logs-job-${jobId}-gen-label`}
+                filterValue=""
+                onFilterChange={setGenFilter}
+                placeholder="Choose an attempt…"
+                selected={{id: String(safeGen)}}
+                onSelectedChange={item => {
+                  if (!item) return;
+                  const gen = Number.parseInt(item.id, 10);
+                  if (!Number.isNaN(gen)) {
+                    userGenIntent.current = gen;
+                    setLogGen(gen);
+                    // Keep the agent pick when that agent has records in the
+                    // new generation; otherwise normalize to a view the
+                    // generation offers (the universe is the TARGET
+                    // generation's records, drawn from the FULL listing).
+                    const agentInGen = [...new Set(
+                      (logs || [])
+                        .filter(l => logBaseName(l.name).gen === gen)
+                        .map(l => splitLogName(l.name).agent))];
+                    const effAgent = normalizeAgent(agentInGen, userAgentIntent.current);
+                    userAgentIntent.current = effAgent;
+                    setLogAgent(effAgent);
+                    // Resolve the file over the FULL listing: a momentary
+                    // mismatch snaps to the generation's newest record
+                    // instead of blanking the pane.
+                    const preferred = pickPreferredLog(logs || [], gen, effAgent);
+                    if (preferred) loadLogFile(preferred.name);
+                    else setLogBody('(no output for this attempt)');
+                  }
+                  setGenPanelOpen(false);
+                }}
+                items={genItems}
+              />
+            </div>
+          );
+        })()}
+        {agents.length > 1 && (() => {
+          // Agents WITHOUT records in the selected attempt stay listed
+          // (discoverability) but inert — mirroring the old <option
+          // disabled> behaviour. The type-ahead filter narrows the LIST
+          // only; the anchor quotes the UNFILTERED selection (a pick that
+          // the current filter hides must still show on the face).
+          const agentItemsAll = agents.map(agent => ({
+            id: agent,
+            text: agent === '' ? 'All agents (blended)' : agent,
+            selected: agent === safeAgent,
+            ...(agentsInGen.has(agent) ? {} : {inactive: true}),
+          }));
+          const selectedText = agentItemsAll.find(item => item.selected)?.text || '';
+          const needle = agentFilter.trim().toLowerCase();
+          const agentItems = needle
+            ? agentItemsAll.filter(item => item.text.toLowerCase().includes(needle))
+            : agentItemsAll;
+          return (
+            <div className="run-logs-picker">
+              <span className="run-logs-picker-label" id={`logs-job-${jobId}-agent-label`}>Agent</span>
+              <SelectPanel
+                variant="anchored"
+                open={agentPanelOpen}
+                onOpenChange={open => {
+                  setAgentPanelOpen(open);
+                  // A stale filter shouldn't greet the NEXT open.
+                  if (!open) setAgentFilter('');
+                }}
+                renderAnchor={makePickerAnchor(selectedText)}
+                aria-labelledby={`logs-job-${jobId}-agent-label`}
+                filterValue={agentFilter}
+                onFilterChange={setAgentFilter}
+                placeholder="Choose an agent…"
+                placeholderText="Filter agents…"
+                selected={{id: safeAgent}}
+                onSelectedChange={item => {
+                  if (!item) return;
+                  const agent = item.id;
+                  userAgentIntent.current = agent;
+                  setLogAgent(agent);
+                  // Same full-listing resolution as the generation picker,
+                  // resolved against the SAFE generation (the one actually
+                  // rendered).
+                  const preferred = pickPreferredLog(logs || [], safeGen, agent);
+                  if (preferred) loadLogFile(preferred.name);
+                  else setLogBody('(no output from this agent)');
+                  setAgentPanelOpen(false);
+                }}
+                items={agentItems}
+              />
+            </div>
+          );
+        })()}
       </div>
       {logs === null ? (
         <pre className="run-logs-body" tabIndex={0}>Loading logs…</pre>
@@ -424,6 +548,18 @@ export default function RunLogs({pipelineId, runId, onBack}) {
   const [tick, setTick] = useState(0);
   // The selected job's id (null = auto-select the first job once loaded).
   const [selectedJobId, setSelectedJobId] = useState(null);
+  // The SELECTED job's step model (reported up by its viewer): the rail
+  // renders it as a nested list under the job. Empty until the viewer loads.
+  const [stepModel, setStepModel] = useState([]);
+  // The rail's jump-to-step directive ({jobId, index, at}); the viewer loads
+  // that step's log when it matches. Fresh object identity each click, so
+  // repeat clicks on the same step re-fire.
+  const [focusStep, setFocusStep] = useState(null);
+  // Stable callbacks: the viewer reports its step model up; the rail's step
+  // click sets the jump directive (fresh object identity each click, so repeat
+  // clicks on the same step re-fire).
+  const handleSelectStep = useCallback((steps) => setStepModel(steps), []);
+  const jumpToStep = useCallback((jobId, index) => setFocusStep({jobId, index, at: Date.now()}), []);
 
   // Fetch the run + its jobs. The run comes from the pipeline's run list
   // (matched by id); the jobs from the pipeline's job list (filtered by
@@ -562,21 +698,51 @@ export default function RunLogs({pipelineId, runId, onBack}) {
                   const isSelected = selectedJob && String(jobId) === String(field(selectedJob, 'id', 'Id'));
                   const gated = [8, 9, 10].includes(field(job, 'status', 'Status'));
                   return (
-                    <button
-                      type="button"
-                      key={jobId}
-                      className={`run-logs-rail-item${isSelected ? ' active' : ''}${gated ? ' gated' : ''}`}
-                      aria-current={isSelected ? 'true' : undefined}
-                      onClick={() => setSelectedJobId(jobId)}
-                    >
-                      <span className="run-logs-rail-name">{field(job, 'name', 'Name')}</span>
-                      <span className="run-logs-rail-chips">
-                        {field(job, 'environment', 'Environment') && (
-                          <span className="role-chip">{field(job, 'environment', 'Environment')}</span>
-                        )}
-                        <span className={`kind-chip job-status-${jobStatusMeta.tone}`}>{jobStatusMeta.label}</span>
-                      </span>
-                    </button>
+                    <div className="run-logs-rail-group" key={jobId}>
+                      <button
+                        type="button"
+                        className={`run-logs-rail-item${isSelected ? ' active' : ''}${gated ? ' gated' : ''}`}
+                        aria-current={isSelected ? 'true' : undefined}
+                        onClick={() => setSelectedJobId(jobId)}
+                      >
+                        <span className="run-logs-rail-name">{field(job, 'name', 'Name')}</span>
+                        <span className="run-logs-rail-chips">
+                          {field(job, 'environment', 'Environment') && (
+                            <span className="role-chip">{field(job, 'environment', 'Environment')}</span>
+                          )}
+                          <span className={`kind-chip job-status-${jobStatusMeta.tone}`}>{jobStatusMeta.label}</span>
+                        </span>
+                      </button>
+                      {/* The SELECTED job's STEPS nest beneath it (the
+                          job→steps tree). Only the selected job expands — the
+                          rail stays scannable with many jobs. The step model
+                          is reported up by the viewer (empty until it loads,
+                          and cleared on job switch), so a single-step job
+                          shows no list (nothing to navigate). */}
+                      {isSelected && stepModel.length > 1 && (
+                        <ul className="run-logs-steps" aria-label="Steps in this job">
+                          {stepModel.map(step => {
+                            const isFocused = focusStep && focusStep.jobId === String(jobId) && focusStep.index === step.index;
+                            return (
+                              <li key={step.index}>
+                                <button
+                                  type="button"
+                                  className={`run-logs-step${isFocused ? ' active' : ''}${step.ran ? ' ran' : ''}`}
+                                  title={step.command || step.label}
+                                  onClick={() => jumpToStep(String(jobId), step.index)}
+                                >
+                                  <span className={`run-logs-step-dot${step.ran ? ' done' : ''}`} aria-hidden="true"/>
+                                  <span className="run-logs-step-label">{step.label}</span>
+                                  {step.command && (
+                                    <span className="run-logs-step-command">{step.command}</span>
+                                  )}
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
                   );
                 })}
               </nav>
@@ -589,6 +755,8 @@ export default function RunLogs({pipelineId, runId, onBack}) {
                     key={field(selectedJob, 'id', 'Id')}
                     job={selectedJob}
                     onEvent={bump}
+                    onSelectStep={handleSelectStep}
+                    focusStep={focusStep}
                   />
                 )}
               </div>

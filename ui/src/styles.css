@@ -254,10 +254,12 @@ h2 { font-size: 16px; margin: 0; }
 .run-detail-times { color: var(--app-text-faint); font-size: 12px; }
 /* ---- The LOGS page (/pipelines/<id>/runs/<runId>, run-logs.jsx) ----------
    A full-page log viewer: a vertical JOB RAIL on the left (one clickable
-   row per job — name, environment, status chip) beside a tall MONO body
-   that fills the viewport's lower half. The pickers (Attempt / Agent /
-   file tabs) sit in a strip ABOVE the body, so the output itself gets the
-   room the cramped inline pane never had. */
+   row per job — name, environment, status chip — with the selected job's
+   STEPS nested beneath it) beside a tall MONO body that fills the
+   viewport's lower half. The pickers (Attempt / Agent) sit in a strip
+   ABOVE the body, so the output itself gets the room the cramped inline
+   pane never had. Navigation between a job's log FILES happens through the
+   rail's step list, not a file-tab strip. */
 .run-logs-heading { margin-bottom: 24px; }
 .run-logs-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 860px) { .run-logs-layout { grid-template-columns: 1fr; } }
@@ -272,19 +274,58 @@ h2 { font-size: 16px; margin: 0; }
 .run-logs-rail-item.gated:not(.active) { border-left-color: var(--fgColor-attention, #9a6700); }
 .run-logs-rail-name { font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
 .run-logs-rail-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+/* The job→steps TREE: the selected job's steps nest beneath it as a compact
+   list (the rail stays scannable with many jobs — only the selected job
+   expands). Each step is a button: a status DOT (filled once the step's log
+   exists = it ran/reached; hollow before), the positional label, and the
+   step's COMMAND as a quiet subtitle (friendly names do not survive to the
+   run, so the command is the recognizable hint). The focused step (the one
+   whose log is showing) wears the accent. */
+.run-logs-rail-group { display: flex; flex-direction: column; }
+.run-logs-steps { list-style: none; margin: 0; padding: 2px 0 6px; display: flex; flex-direction: column; gap: 1px; border-bottom: 1px solid var(--app-border); }
+.run-logs-rail-group:last-child .run-logs-steps { border-bottom: 0; }
+.run-logs-step { display: grid; grid-template-columns: 10px minmax(0, 1fr); align-items: baseline; gap: 8px; width: 100%; padding: 5px 14px 5px 26px; border: 0; border-left: 3px solid transparent; background: transparent; color: var(--app-text-muted); text-align: left; font: inherit; cursor: pointer; }
+.run-logs-step:hover { background: var(--app-chip-bg); color: var(--app-text); }
+.run-logs-step.active { border-left-color: var(--app-accent); background: var(--app-accent-bg); color: var(--app-text); }
+/* The status dot: hollow grey before the step has run, filled accent once its
+   log exists (shape + colour redundancy for color-vision deficiency). */
+.run-logs-step-dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--app-text-faint); background: transparent; align-self: center; }
+.run-logs-step-dot.done { border-color: var(--app-accent); background: var(--app-accent); }
+.run-logs-step-label { font-size: 12px; font-weight: 600; }
+/* The command subtitle: one line, ellipsised, quieter than the label. */
+.run-logs-step-command { grid-column: 2; font-size: 11px; color: var(--app-text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 /* The viewer: the picker strip above, the mono body filling the rest. The
    body scrolls INTERNALLY (its own scrollbar) at a generous height — the
    page itself barely moves while logs stream. */
 .run-logs-main { min-width: 0; }
 .run-logs-viewer { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-surface); padding: 14px; }
+/* The picker strip: Attempt / Agent pickers aligned with the Buttons and the
+   collapsed invocation box. The pickers are Primer SelectPanel popovers (the
+   native <select>'s OS-painted popup cannot be themed — square, unstyled —
+   while SelectPanel's panel is a rounded, themed ActionList); the anchor
+   button is dressed to match the app's inputs exactly. */
 .run-logs-pickers { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }
-.run-logs-picker { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--app-text-muted); }
-.run-logs-picker select { padding: 4px 10px; border: 1px solid var(--app-border); border-radius: 6px; background: var(--app-bg); color: var(--app-text); font-size: 12px; max-width: 320px; }
-/* The file tabs: pill buttons (combined log first), the active one washed. */
-.run-logs-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
-.run-logs-tab { padding: 3px 12px; border: 1px solid var(--app-border); border-radius: 12px; background: transparent; color: var(--app-text-muted); font-size: 12px; cursor: pointer; }
-.run-logs-tab:hover { background: var(--app-chip-bg); color: var(--app-text); }
-.run-logs-tab.active { background: var(--app-chip-bg); color: var(--app-text); border-color: var(--app-text-faint); }
+.run-logs-picker { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--app-text-muted); }
+.run-logs-picker-label { font-size: 12px; color: var(--app-text-muted); }
+.run-logs-picker button { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 6px 12px; border: 1px solid var(--app-border); border-radius: 6px; background: var(--app-bg); color: var(--app-text); font-family: inherit; font-size: 13px; cursor: pointer; }
+.run-logs-picker button:hover { border-color: var(--app-text-faint); }
+.run-logs-picker button:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 1px; }
+.run-logs-picker-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.run-logs-picker-caret { color: var(--app-text-muted); font-size: 10px; }
+/* SelectPanel extras tuned for these tiny pickers. The PANEL portals to
+   <body> — outside .run-logs-picker — so these rules are GLOBAL, scoped
+   tightly by Primer's distinctive hashed class fragments (a version bump
+   degrades gracefully: worst case a cosmetic row reappears, everything
+   still works). The filter ROW is hidden ONLY on panels that opt out via
+   .run-logs-no-filter (the Attempt picker — 2–4 attempts never warrant a
+   search box); the Agent picker KEEPS its row for type-ahead over big
+   fleets. The panel's corners are softened to the app's radii. */
+.run-logs-no-filter [class*="SelectPanel-Header"],
+.run-logs-no-filter [class*="FilteredActionList-Header"] { display: none; }
+[class*="SelectPanel-Overlay"] { border-radius: 8px; }
+/* The panel's TITLE doubles as the listbox's aria-labelledby target — keep
+   it in the accessibility tree even though its header row is hidden. */
+[class*="SelectPanel-Title"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* The BIG mono body: tall (fills most of the viewport), internally scrolling,
    tabular-friendly wrapping. tabIndex makes it keyboard-focusable so its
    scrollbar is reachable without a pointer. */

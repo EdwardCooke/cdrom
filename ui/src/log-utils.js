@@ -127,7 +127,8 @@ export function resolveLogDims(logs, logGen, logAgent) {
     : (agentsInGen.has('') ? '' : ([...agentsInGen].sort()[0] ?? ''));
   const agentFiles = genFiles.filter(l => dims.get(l.name).agent === safeAgent);
   // Combined logs first (the job's whole-output view), then the per-step
-  // logs alphabetically.
+  // logs alphabetically. Consumed by the LEGACY run-detail page's file tabs;
+  // the logs page navigates via its rail's step list instead.
   const orderedTabs = [...agentFiles].sort((a, b) => {
     const da = dims.get(a.name), db = dims.get(b.name);
     if (da.combined !== db.combined) return da.combined ? -1 : 1;
