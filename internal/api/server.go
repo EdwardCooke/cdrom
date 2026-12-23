@@ -934,6 +934,7 @@ func (s *Server) updatePipeline(w http.ResponseWriter, r *http.Request) {
 		Id:              pipelineID,
 		Name:            req.Name,
 		Description:     req.Description,
+		HasDescription:  true,
 		FailureMode:     failureModeFromName(req.FailureMode),
 		Jobs:            jobs,
 		Triggers:        triggersToProto(req.Triggers),
@@ -974,19 +975,23 @@ func (s *Server) updatePipeline(w http.ResponseWriter, r *http.Request) {
 }
 
 // patchPipelineRequest is the body of PATCH /api/pipelines/{id}: the
-// LIGHTWEIGHT rename door. Carrying ONLY the new name avoids the full
-// definition body a PUT demands — a cosmetic relabel should not churn the
-// pipeline's version history (every PUT snapshots a new version, F-11).
+// LIGHTWEIGHT door for the pipeline's cosmetic facets — name and description.
+// Carrying ONLY those avoids the full definition body a PUT demands — a
+// cosmetic relabel should not churn the pipeline's version history (every
+// PUT snapshots a new version, F-11). Both fields are optional, but at
+// least one must be present; a present description (even an empty one, which
+// clears it) is distinguished from an absent one by pointer presence.
 type patchPipelineRequest struct {
-	Name string `json:"name"`
+	Name        *string `json:"name,omitempty"`
+	Description *string `json:"description,omitempty"`
 }
 
-// patchPipeline renames a pipeline (the lightweight counterpart of
-// updatePipeline): the body carries ONLY the new name, and the Database
-// service's sparse-update semantics apply it without touching the
-// definition, triggers, params, or any other facet. Audited distinctly
-// (pipeline.rename) so a relabel is separable from a substantive update in
-// the audit log.
+// patchPipeline edits a pipeline's name and/or description (the lightweight
+// counterpart of updatePipeline): the body carries ONLY those facets, and
+// the Database service's sparse-update semantics apply them without touching
+// the definition, triggers, params, or any other facet. Audited distinctly
+// (pipeline.rename) so a cosmetic relabel is separable from a substantive
+// update in the audit log.
 func (s *Server) patchPipeline(w http.ResponseWriter, r *http.Request) {
 	pipelineID, ok := pathID(w, r)
 	if !ok {
@@ -1002,18 +1007,27 @@ func (s *Server) patchPipeline(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	name := strings.TrimSpace(req.Name)
-	if name == "" {
-		httpError(w, http.StatusBadRequest, "name is required")
+	if req.Name == nil && req.Description == nil {
+		httpError(w, http.StatusBadRequest, "name or description is required")
 		return
+	}
+	update := &dbpb.UpdatePipelineRequest{Id: pipelineID}
+	if req.Name != nil {
+		name := strings.TrimSpace(*req.Name)
+		if name == "" {
+			httpError(w, http.StatusBadRequest, "name is required")
+			return
+		}
+		update.Name = name
+	}
+	if req.Description != nil {
+		update.Description = strings.TrimSpace(*req.Description)
+		update.HasDescription = true
 	}
 	// Fetch the current state first so the audit records old vs new (a
 	// concurrent deletion surfacing as an error below is fine).
 	oldPipeline, _ := s.clients.Database.GetPipeline(r.Context(), &dbpb.GetPipelineRequest{Id: pipelineID})
-	pipeline, err := s.clients.Database.UpdatePipeline(r.Context(), &dbpb.UpdatePipelineRequest{
-		Id:   pipelineID,
-		Name: name,
-	})
+	pipeline, err := s.clients.Database.UpdatePipeline(r.Context(), update)
 	if err != nil {
 		grpcError(w, err)
 		return

@@ -1438,6 +1438,12 @@ message UpdatePipelineRequest {
   // annotations, when present, replaces the pipeline's annotations (F-21.7).
   // When absent the pipeline's annotations are left unchanged.
   map<string, string> annotations = 21;
+  // has_description, when true, directs the update to REPLACE the pipeline's
+  // description with the request's value (which may be empty — clearing it).
+  // When false (the default) the description is left unchanged, so a partial
+  // update that does not mention it (e.g. the lightweight rename door) never
+  // wipes it.
+  bool has_description = 22;
 }
 
 message DeletePipelineRequest {

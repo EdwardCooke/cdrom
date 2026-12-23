@@ -7,12 +7,12 @@ import {createRoot} from 'react-dom/client';
 // ThemeProvider via data-color-mode) resolves.
 import '@primer/primitives/dist/css/functional/themes/light.css';
 import '@primer/primitives/dist/css/functional/themes/dark.css';
-import {BaseStyles, Banner, Button, TextInput, ThemeProvider, UnderlineNav, VisuallyHidden} from '@primer/react';
+import {BaseStyles, Banner, Button, TextInput, Textarea, ThemeProvider, UnderlineNav, VisuallyHidden} from '@primer/react';
 import {SelectPicker} from './select-picker';
 import {GearIcon, GitBranchIcon, KeyIcon, LockIcon, OrganizationIcon, PackageIcon, PencilIcon, PersonIcon, PlusIcon, PlayIcon, RocketIcon, ShieldIcon, ShieldLockIcon, SyncIcon} from '@primer/octicons-react';
 import Auth from './auth';
 import CreatePipeline from './create-pipeline';
-import {SortableHeader, sortItems} from './list-controls';
+import {ListSearch, SortableHeader, filterItems, sortItems} from './list-controls';
 import {PipelineSource} from './pipeline-source';
 import Roles, {RoleBindings} from './roles';
 import RunLogs from './run-logs';
@@ -52,6 +52,10 @@ function App() {
   const [status, setStatus] = useState('loading');
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
+  // The pipeline list's filter query: a case-insensitive substring matched
+  // against each pipeline's name AND description (client-side — the list is
+  // small and already fully loaded).
+  const [pipelineQuery, setPipelineQuery] = useState('');
   const [colorMode, setColorMode] = useState(initialColorMode);
   // The route (page / sub-view / expanded pipeline) lives in the URL pathname
   // (clean URLs) so a refresh or a copied URL returns to the same place.
@@ -117,6 +121,13 @@ function App() {
   const sourceByPipeline = new Map(
     sources.map(source => [String(field(source, 'pipelineId', 'PipelineId', 'pipeline_id')), source]),
   );
+
+  // The filtered view of the (already alphabetized) pipeline list: the
+  // filter only ever REMOVES rows, so the alphabetical order survives.
+  const visiblePipelines = filterItems(pipelines, pipelineQuery, [
+    pipeline => pipelineName(pipeline),
+    pipeline => pipelineDescription(pipeline),
+  ]);
 
   return (
     <ThemeProvider colorMode={colorMode === 'dark' ? 'night' : colorMode === 'light' ? 'light' : 'auto'}>
@@ -249,12 +260,18 @@ function App() {
                   <Button leadingVisual={SyncIcon} onClick={() => setRevision(value => value + 1)} disabled={status === 'loading'}>Refresh</Button>
                 </div>
               </div>
-              <div className="section-heading"><h2>All pipelines</h2>{status === 'ready' && <span className="count">{pipelines.length}</span>}</div>
+              <div className="section-heading"><h2>All pipelines</h2>{status === 'ready' && <span className="count">{visiblePipelines.length}{pipelineQuery.trim() ? ` of ${pipelines.length}` : ''}</span>}</div>
+              {status === 'ready' && (
+                <div className="pipeline-filter">
+                  <ListSearch query={pipelineQuery} onQueryChange={setPipelineQuery} />
+                </div>
+              )}
               <section className="pipeline-list" aria-live="polite">
                 {status === 'loading' && <div className="message">Loading pipelines...</div>}
                 {status === 'error' && <div className="message error"><strong>Unable to load pipelines.</strong><span>{error}</span></div>}
                 {status === 'ready' && pipelines.length === 0 && <div className="message empty"><span className="empty-icon"><GitBranchIcon size={20} /></span><strong>No pipelines yet</strong><span>Pipelines will appear here when they are created.</span></div>}
-                {status === 'ready' && pipelines.map(pipeline => {
+                {status === 'ready' && pipelines.length > 0 && visiblePipelines.length === 0 && <div className="message empty"><span className="empty-icon"><GitBranchIcon size={20} /></span><strong>No pipelines match “{pipelineQuery.trim()}”</strong><span>Try a different name or description.</span></div>}
+                {status === 'ready' && visiblePipelines.map(pipeline => {
                   const id = pipelineId(pipeline);
                   return (
                     <div className="pipeline-item" key={id}>
@@ -320,6 +337,12 @@ function PipelineView({id, tab, pipelines, sourceByPipeline, systemInfo, onChang
   const [pipelineNameDraft, setPipelineNameDraft] = useState('');
   const [savingPipelineName, setSavingPipelineName] = useState(false);
   const [pipelineNameError, setPipelineNameError] = useState('');
+  // INLINE DESCRIPTION EDIT, mirroring the rename above: the same PATCH
+  // door, carrying ONLY the description (an empty value clears it).
+  const [editingDescription, setEditingDescription] = useState(false);
+  const [descriptionDraft, setDescriptionDraft] = useState('');
+  const [savingDescription, setSavingDescription] = useState(false);
+  const [descriptionError, setDescriptionError] = useState('');
 
   async function submitPipelineRename() {
     const trimmed = pipelineNameDraft.trim();
@@ -345,6 +368,30 @@ function PipelineView({id, tab, pipelines, sourceByPipeline, systemInfo, onChang
       setPipelineNameError(reason.message);
     } finally {
       setSavingPipelineName(false);
+    }
+  }
+
+  async function submitPipelineDescription() {
+    setSavingDescription(true);
+    setDescriptionError('');
+    try {
+      const response = await fetch(`/api/pipelines/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: {'Content-Type': 'application/json'},
+        // An empty description is a legitimate CLEAR (the API distinguishes
+        // "present but empty" from "absent" by key presence).
+        body: JSON.stringify({description: descriptionDraft.trim()}),
+      });
+      if (!response.ok) {
+        const detail = await response.json().catch(() => null);
+        throw new Error(detail?.error || `Request failed (${response.status})`);
+      }
+      setEditingDescription(false);
+      onChange();
+    } catch (reason) {
+      setDescriptionError(reason.message);
+    } finally {
+      setSavingDescription(false);
     }
   }
 
@@ -398,6 +445,51 @@ function PipelineView({id, tab, pipelines, sourceByPipeline, systemInfo, onChang
                 }}
               />
             </h1>
+          )}
+          {/* The pipeline's DESCRIPTION, under the name: the current text (or
+              a muted placeholder when unset — never a bare empty line), with
+              the same pencil affordance as the name. */}
+          {editingDescription ? (
+            <div className="run-rename-editor pipeline-description-editor">
+              <Textarea
+                autoFocus
+                value={descriptionDraft}
+                rows={2}
+                placeholder="What does this pipeline do?"
+                disabled={savingDescription}
+                aria-label="Pipeline description"
+                onChange={event => setDescriptionDraft(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === 'Escape' && !savingDescription) setEditingDescription(false);
+                }}
+              />
+              <div className="run-rename-actions">
+                <Button size="small" variant="primary" disabled={savingDescription} onClick={submitPipelineDescription}>
+                  {savingDescription ? 'Saving…' : 'Save'}
+                </Button>
+                <Button size="small" disabled={savingDescription} onClick={() => setEditingDescription(false)}>
+                  Cancel
+                </Button>
+              </div>
+              {descriptionError && <span className="run-rename-error">{descriptionError}</span>}
+            </div>
+          ) : (
+            <p className="pipeline-description">
+              {pipelineDescription(pipeline) || <span className="pipeline-description-placeholder">No description yet</span>}
+              <Button
+                size="small"
+                variant="invisible"
+                leadingVisual={PencilIcon}
+                aria-label="Edit this pipeline's description"
+                title="Edit this pipeline's description"
+                className="run-rename-pencil"
+                onClick={() => {
+                  setDescriptionDraft(pipeline ? pipelineDescription(pipeline) || '' : '');
+                  setDescriptionError('');
+                  setEditingDescription(true);
+                }}
+              />
+            </p>
           )}
         </div>
         <div className="heading-actions">

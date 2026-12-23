@@ -567,7 +567,7 @@ func TestCreateRunRequiresReleaseName(t *testing.T) {
 	}
 }
 
-// TestPatchPipelineRenames verifies the LIGHTWEIGHT rename door
+// TestPatchPipelineRenames verifies the LIGHTWEIGHT door
 // (PATCH /api/pipelines/{id}): the body carries ONLY the new name, the
 // handler TRIMS it, forwards a sparse UpdatePipelineRequest (name only — no
 // definition facets, so the relabel does not perturb them), and refuses an
@@ -599,8 +599,11 @@ func TestPatchPipelineRenames(t *testing.T) {
 		t.Errorf("name = %q, want trimmed %q", got, "renamed")
 	}
 	// SPARSE: only the id and the name travel — every other facet stays nil
-	// so the database service leaves the definition untouched.
-	if fake.updatedPipeline.GetDescription() != "" || fake.updatedPipeline.GetJobs() != nil ||
+	// so the database service leaves the definition untouched. In
+	// particular has_description stays false so the stored description is
+	// not wiped by a rename.
+	if fake.updatedPipeline.GetDescription() != "" || fake.updatedPipeline.GetHasDescription() ||
+		fake.updatedPipeline.GetJobs() != nil ||
 		fake.updatedPipeline.GetTriggers() != nil || fake.updatedPipeline.GetParams() != nil {
 		t.Error("PATCH forwarded extra facets; want name-only (sparse)")
 	}
@@ -619,6 +622,79 @@ func TestPatchPipelineRenames(t *testing.T) {
 	if resp2.StatusCode != http.StatusBadRequest {
 		data, _ := io.ReadAll(resp2.Body)
 		t.Fatalf("empty-name status = %d, want 400 (body %s)", resp2.StatusCode, data)
+	}
+
+	// An empty body (neither name nor description) is refused.
+	req3, err := http.NewRequest(http.MethodPatch, ts.URL+"/api/pipelines/7", bytes.NewBufferString(`{}`))
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req3.Header.Set("Content-Type", "application/json")
+	resp3, err := (&http.Client{}).Do(req3)
+	if err != nil {
+		t.Fatalf("do: %v", err)
+	}
+	defer resp3.Body.Close()
+	if resp3.StatusCode != http.StatusBadRequest {
+		data, _ := io.ReadAll(resp3.Body)
+		t.Fatalf("empty-body status = %d, want 400 (body %s)", resp3.StatusCode, data)
+	}
+}
+
+// TestPatchPipelineDescription verifies the description half of the
+// LIGHTWEIGHT door: a description-only PATCH forwards the trimmed value
+// with has_description set (so the Database service replaces it — an empty
+// string clears it), and leaves the name untouched.
+func TestPatchPipelineDescription(t *testing.T) {
+	fake := &fakeDatabase{pipeline: &dbpb.Pipeline{Id: 7, Name: "keep-me"}}
+	srv := New(Clients{Database: fake}, nil)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	req, err := http.NewRequest(http.MethodPatch, ts.URL+"/api/pipelines/7", bytes.NewBufferString(`{"description": "  ships the web app  "}`))
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{}).Do(req)
+	if err != nil {
+		t.Fatalf("do: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		data, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d, want 200 (body %s)", resp.StatusCode, data)
+	}
+	if fake.updatedPipeline == nil {
+		t.Fatal("database.UpdatePipeline was not called")
+	}
+	if got := fake.updatedPipeline.GetDescription(); got != "ships the web app" {
+		t.Errorf("description = %q, want trimmed %q", got, "ships the web app")
+	}
+	if !fake.updatedPipeline.GetHasDescription() {
+		t.Error("has_description = false, want true (a description-only PATCH must replace it)")
+	}
+	if fake.updatedPipeline.GetName() != "" {
+		t.Errorf("name = %q, want empty (a description-only PATCH must not touch the name)", fake.updatedPipeline.GetName())
+	}
+
+	// An empty description CLEARS it (has_description still set).
+	req2, err := http.NewRequest(http.MethodPatch, ts.URL+"/api/pipelines/7", bytes.NewBufferString(`{"description": ""}`))
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req2.Header.Set("Content-Type", "application/json")
+	resp2, err := (&http.Client{}).Do(req2)
+	if err != nil {
+		t.Fatalf("do: %v", err)
+	}
+	defer resp2.Body.Close()
+	if resp2.StatusCode != http.StatusOK {
+		data, _ := io.ReadAll(resp2.Body)
+		t.Fatalf("clear status = %d, want 200 (body %s)", resp2.StatusCode, data)
+	}
+	if !fake.updatedPipeline.GetHasDescription() || fake.updatedPipeline.GetDescription() != "" {
+		t.Errorf("clear: description = %q has_description = %v, want empty + true", fake.updatedPipeline.GetDescription(), fake.updatedPipeline.GetHasDescription())
 	}
 }
 

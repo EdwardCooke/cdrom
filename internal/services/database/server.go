@@ -344,7 +344,12 @@ func (s *Server) UpdatePipeline(ctx context.Context, req *dbpb.UpdatePipelineReq
 	if req.GetName() != "" {
 		pipeline.Name = req.GetName()
 	}
-	pipeline.Description = req.GetDescription()
+	// The description is replaced ONLY when the request carries it
+	// (has_description): a partial update that does not mention it — e.g. the
+	// lightweight rename door — must not wipe the stored description.
+	if req.GetHasDescription() {
+		pipeline.Description = req.GetDescription()
+	}
 	if req.GetFailureMode() != dbpb.FailureMode_FAILURE_MODE_UNSPECIFIED {
 		pipeline.FailureMode = failureModeFromProto(req.GetFailureMode())
 	}

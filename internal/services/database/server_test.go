@@ -4805,6 +4805,48 @@ func TestUpdatePipelineReplacesParams(t *testing.T) {
 	}
 }
 
+// TestUpdatePipelineDescriptionPresence verifies the description's presence
+// semantics: an update WITHOUT has_description leaves the stored description
+// untouched (the lightweight rename door must not wipe it), while an update
+// WITH has_description replaces it — including clearing it with an empty
+// string.
+func TestUpdatePipelineDescriptionPresence(t *testing.T) {
+	client := startSourceCredentialServer(t)
+	ctx := context.Background()
+
+	created, err := client.CreatePipeline(ctx, &dbpb.CreatePipelineRequest{Name: "desc-p", Description: "original"})
+	if err != nil {
+		t.Fatalf("CreatePipeline: %v", err)
+	}
+	// A rename-only update (no has_description) must preserve the description.
+	renamed, err := client.UpdatePipeline(ctx, &dbpb.UpdatePipelineRequest{Id: created.GetId(), Name: "desc-p-renamed"})
+	if err != nil {
+		t.Fatalf("UpdatePipeline (rename): %v", err)
+	}
+	if renamed.GetName() != "desc-p-renamed" {
+		t.Errorf("name = %q, want desc-p-renamed", renamed.GetName())
+	}
+	if renamed.GetDescription() != "original" {
+		t.Errorf("description after rename = %q, want preserved %q", renamed.GetDescription(), "original")
+	}
+	// A has_description update replaces it.
+	updated, err := client.UpdatePipeline(ctx, &dbpb.UpdatePipelineRequest{Id: created.GetId(), Description: "new", HasDescription: true})
+	if err != nil {
+		t.Fatalf("UpdatePipeline (description): %v", err)
+	}
+	if updated.GetDescription() != "new" {
+		t.Errorf("description = %q, want new", updated.GetDescription())
+	}
+	// An empty has_description update clears it.
+	cleared, err := client.UpdatePipeline(ctx, &dbpb.UpdatePipelineRequest{Id: created.GetId(), HasDescription: true})
+	if err != nil {
+		t.Fatalf("UpdatePipeline (clear): %v", err)
+	}
+	if cleared.GetDescription() != "" {
+		t.Errorf("description after clear = %q, want empty", cleared.GetDescription())
+	}
+}
+
 // TestCreateRunDenormalizesRunParams verifies that a run's concrete parameter
 // values (F-10) are denormalized onto each of its job instances: a parameter
 // supplied by the run uses the supplied value, a parameter not supplied falls

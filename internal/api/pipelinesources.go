@@ -564,6 +564,7 @@ func (s *Server) reimportPipelineFile(ctx context.Context, pipelineID int64, nam
 		Id:              pipelineID,
 		Name:            name, // keep the pipeline's existing name (see above)
 		Description:     req.Description,
+		HasDescription:  true,
 		FailureMode:     failureModeFromName(req.FailureMode),
 		Jobs:            jobs,
 		Triggers:        triggersToProto(req.Triggers),

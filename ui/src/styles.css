@@ -237,6 +237,16 @@ h2 { font-size: 16px; margin: 0; }
 .run-rename-editor { display: flex; flex-direction: column; gap: 6px; max-width: 420px; }
 .run-rename-actions { display: flex; gap: 8px; }
 .run-rename-error { color: var(--fgColor-danger, #cf222e); font-size: 12px; }
+/* The pipeline list's filter row: the shared ListSearch, capped like the
+   admin lists' search boxes. */
+.pipeline-filter { margin-bottom: 14px; }
+.pipeline-filter .list-search { max-width: 320px; }
+/* The pipeline view's description line, under the name: muted body text with
+   the same quiet pencil affordance; the placeholder keeps the line present
+   (and editable) when no description is set. */
+.pipeline-description { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font-size: 14px; color: var(--app-text-muted); }
+.pipeline-description-placeholder { font-style: italic; }
+.pipeline-description-editor { margin-top: 6px; }
 .run-cell-environments { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .run-cell-created { color: var(--app-text-faint); font-size: 12px; }
 /* The runs table's Duration column: a quiet, tabular-figure numeral so the
