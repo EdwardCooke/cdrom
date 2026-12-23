@@ -622,14 +622,13 @@ function PipelineEnabledToggle({pipeline, onChange}) {
         {error && <span className="run-rename-error">{error}</span>}
       </div>
       <div className="danger-zone-card-action">
-        <span className="danger-zone-action-label" id="pipeline-enabled-label">Enabled</span>
         <ToggleSwitch
           id="pipeline-enabled"
           checked={!disabled}
           onChange={setChecked => setDisabled(!setChecked)}
           size="small"
           disabled={saving}
-          aria-labelledby="pipeline-enabled-label"
+          aria-label="Pipeline enabled"
           buttonLabelOn="Enabled"
           buttonLabelOff="Disabled"
         />

@@ -102,6 +102,9 @@ h1 { margin: 0; font-size: 30px; line-height: 1.2; }
    section headings (which carry no actions) are untouched. */
 .runs-heading { margin-top: 16px; }
 .runs-heading .heading-actions { margin-left: auto; }
+/* The Settings tab's section headings: the same breathing room below the
+   underline-nav tabs as the runs tab's heading. */
+.settings-section-heading { margin-top: 16px; }
 /* The release panel (F-11): the version picker disclosed by "Create release".
    A bordered card sitting between the heading and the runs list; the version
    Select is sized to comfortably show "v<N> (current)" labels, and the action
@@ -261,17 +264,18 @@ h2 { font-size: 16px; margin: 0; }
 .danger-zone-card { display: flex; align-items: center; gap: 24px; padding: 16px 20px; border: 1px solid var(--fgColor-danger, #d1242f); border-radius: 6px; background: var(--app-surface); }
 .danger-zone-card-body { flex: 1 1 auto; min-width: 0; }
 .danger-zone-card-title { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
-.danger-zone-card-text { margin: 0; font-size: 13px; color: var(--app-text-muted); max-width: 640px; }
+.danger-zone-card-text { margin: 0; font-size: 13px; color: var(--app-text-muted); }
 .danger-zone-card-action { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; }
-.danger-zone-action-label { font-size: 14px; font-weight: 600; }
 .pipeline-labels { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .label-chip { display: inline-flex; align-items: baseline; gap: 4px; padding: 2px 8px; border: 1px solid var(--app-border); border-radius: 12px; background: var(--app-chip-bg); font-size: 12px; color: var(--app-text-muted); }
 .label-chip-key { font-weight: 600; color: var(--app-text); }
 .label-chip-value { overflow-wrap: anywhere; }
 /* The Settings tab's labels editor (F-29): one key/value row per label,
-   with an Add/Save action row. */
-.labels-editor { margin-bottom: 28px; }
-.labels-editor-hint { margin: 0 0 12px; font-size: 13px; color: var(--app-text-muted); max-width: 640px; }
+   with an Add/Save action row. The dashed top rule + padding mirror the
+   Pipeline source panel below it (.source-panel), so each Settings section
+   reads as its own block under its heading. */
+.labels-editor { margin-bottom: 28px; padding: 12px 20px 16px 50px; background: var(--app-bg); border-top: 1px dashed var(--app-border); }
+.labels-editor-hint { margin: 0 0 12px; font-size: 13px; color: var(--app-text-muted); }
 .labels-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .labels-row .TextInput, .labels-row input { flex: 1 1 0; min-width: 0; }
 .labels-row-separator { color: var(--app-text-muted); }
