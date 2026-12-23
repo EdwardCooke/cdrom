@@ -2859,21 +2859,32 @@ func (s *Server) StartJobExecution(ctx context.Context, req *dbpb.StartJobExecut
 	if isTerminalJobStatus(job.Status) {
 		return &dbpb.StartJobExecutionResponse{Started: false}, nil
 	}
-	// THE RESUME FLAVOR (F-13.1): the job's execution is PARKED at an approval
-	// gate and the gate has been APPROVED — revive the parked execution
-	// instead of starting a fresh one. The pose is AUTO-DETECTED (the wake-up
-	// nudge carries only the job id — the agent cannot know the pose — so the
-	// request's flag is ADVISORY: the parked execution's existence + the
-	// durable approval decide). Placement BEFORE the routing gates is
-	// deliberate: HOLDING a parked execution for (job, agent, attempt) is
-	// itself the authorization — only the agent that parked can revive it —
-	// so the resume lane does not depend on the group/environment routing
-	// (an ephemeral-parked job has no target group, yet its owner must still
-	// be able to resume). Revival is transactional with the job's flip back
-	// to running and the park duration's banking (the same arithmetic
-	// ResumeExecution performs); the fresh job token is minted by the API
-	// after the start.
-	if job.Status == models.JobStatusParked && job.ApprovalDecision == "approved" {
+	// THE RESUME FLAVOR (F-13.1): the caller HOLDS a PARKED execution for
+	// this (job, agent, attempt) and the gate has been APPROVED — revive THAT
+	// execution instead of starting a fresh one. The pose is AUTO-DETECTED
+	// (the wake-up nudge carries only the job id — the agent cannot know the
+	// pose — so the request's flag is ADVISORY: the caller's own parked
+	// execution's existence + the durable approval decide). Placement BEFORE
+	// the routing gates is deliberate: HOLDING a parked execution for
+	// (job, agent, attempt) is itself the authorization — only the agent that
+	// parked can revive it — so the resume lane does not depend on the
+	// group/environment routing (an ephemeral-parked job has no target group,
+	// yet its owner must still be able to resume). Revival is transactional
+	// with the park duration's banking (the same arithmetic ResumeExecution
+	// performs); the fresh job token is minted by the API after the start.
+	//
+	// ELIGIBILITY IS KEYED ON THE CALLER'S OWN PARKED EXECUTION, NOT THE JOB
+	// ROW'S STATUS (F-13.1 fan-out fix): in a fan-out job EACH agent parks its
+	// own execution, and the FIRST agent to wake flips the JOB ROW out of
+	// parked (back to running) — so a job-row-keyed gate would LOCK OUT every
+	// sibling whose start arrives afterwards (its execution stays parked
+	// forever; the job hangs running with a phantom parked execution — the
+	// witnessed deadlock). Holding a parked execution for the coordinate is the
+	// durable, per-agent truth; the job row is shared and mutated by rivals.
+	// The job row's status is consulted ONLY to recognize the "still parked,
+	// nobody woke yet" pose (so an UNDECIDED park declines below) — never to
+	// veto a legitimately-parked caller.
+	if job.ApprovalDecision == "approved" {
 		var parkedCount int64
 		if err := db.Model(&models.JobExecution{}).
 			Where("job_id = ? AND agent_name = ? AND attempt = ? AND status = ?",
@@ -2884,19 +2895,22 @@ func (s *Server) StartJobExecution(ctx context.Context, req *dbpb.StartJobExecut
 		if parkedCount > 0 {
 			return s.resumeJobExecution(ctx, req, &job)
 		}
-	} else if job.Status == models.JobStatusParked {
-		// A PARKED job whose gate is NOT durably approved must not start:
-		// the wake-up lane (above) is the ONLY sanctioned way out of a park,
-		// and it requires the decision. Without this guard a stray pull-path
-		// start (an agent's periodic poll of a job it still holds an
-		// execution for) would fall through to the fresh-start lane BELOW —
-		// tripping the duplicate-episode guard (a parked execution EXISTS at
-		// the coordinate) and declining opaquely, leaving the job wedged in
-		// parked/pending limbo with nobody owning the wake-up (the witness:
-		// approving "within a bit" never escaping the gate — the decision
-		// landed, the nudge raced the poll, and the job sat). Decline
-		// plainly: the scheduler's nudge (or the agent's own resume-directive
-		// poll) owns the wake.
+	}
+	// A PARKED job whose gate is NOT durably approved must not start: the
+	// wake-up lane (above) is the ONLY sanctioned way out of a park, and it
+	// requires the decision. Without this guard a stray pull-path start (an
+	// agent's periodic poll of a job it still holds an execution for) would
+	// fall through to the fresh-start lane BELOW — tripping the
+	// duplicate-episode guard (a parked execution EXISTS at the coordinate)
+	// and declining opaquely, leaving the job wedged in parked/pending limbo
+	// with nobody owning the wake-up (the witness: approving "within a bit"
+	// never escaping the gate — the decision landed, the nudge raced the poll,
+	// and the job sat). Decline plainly: the scheduler's nudge (or the agent's
+	// own resume-directive poll) owns the wake. (Reachable only while the job
+	// row is still parked — once any rival wakes, the job row leaves parked
+	// and a still-parked caller is caught by the resume lane ABOVE regardless
+	// of the decision having landed.)
+	if job.Status == models.JobStatusParked {
 		return &dbpb.StartJobExecutionResponse{Started: false}, nil
 	}
 	// The DUPLICATE-EPISODE guard (an execution exists for this
@@ -7784,6 +7798,12 @@ func specFromProto(spec *dbpb.JobSpec) models.JobSpec {
 	steps := make([]models.JobStep, 0, len(spec.GetSteps()))
 	for _, step := range spec.GetSteps() {
 		steps = append(steps, models.JobStep{
+			// Name rides the journey (F-21.1.2): the step's friendly identity
+			// survives the definition → instance → wire conversions so a run's
+			// steps keep their names (conditions, step results, and the UI's
+			// step labels all key off it). Dropping it here silently degraded
+			// every named step to its positional fallback ("step<i>").
+			Name:         step.GetName(),
 			Type:         step.GetType(),
 			Workdir:      step.GetWorkdir(),
 			Env:          step.GetEnv(),
@@ -7816,6 +7836,10 @@ func specToProto(spec models.JobSpec) *dbpb.JobSpec {
 	steps := make([]*dbpb.JobStep, 0, len(spec.Steps))
 	for _, step := range spec.Steps {
 		steps = append(steps, &dbpb.JobStep{
+			// Name round-trips (F-21.1.2): the step's friendly identity is
+			// carried back to the wire so consumers (the executor's condition
+			// context, the UI's step labels) see the authored name.
+			Name:         step.Name,
 			Type:         step.Type,
 			Workdir:      step.Workdir,
 			Env:          step.Env,

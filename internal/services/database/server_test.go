@@ -213,11 +213,12 @@ func TestJobSpecRoundTrip(t *testing.T) {
 
 	spec := &dbpb.JobSpec{Steps: []*dbpb.JobStep{
 		{
+			Name:    "compile",
 			Params:  map[string]*dbpb.ParamValue{"command": {String_: "go"}, "args": {Strings: []string{"build", "./..."}}},
 			Workdir: "repo",
 			Env:     map[string]string{"GOFLAGS": "-mod=vendor"},
 		},
-		{Params: map[string]*dbpb.ParamValue{"command": {String_: "sh"}, "args": {Strings: []string{"-c", "make test"}}}, Timeout: durationpb.New(30 * time.Second)},
+		{Name: "test", Params: map[string]*dbpb.ParamValue{"command": {String_: "sh"}, "args": {Strings: []string{"-c", "make test"}}}, Timeout: durationpb.New(30 * time.Second)},
 	}}
 
 	created, err := client.CreateJob(ctx, &dbpb.CreateJobRequest{Name: "build", Spec: spec})
@@ -239,6 +240,13 @@ func TestJobSpecRoundTrip(t *testing.T) {
 	}
 
 	step0 := got.GetSteps()[0]
+	// The step's NAME survives the storage round trip (F-21.1.2): dropping
+	// it in the model converters silently degraded every named step to its
+	// positional fallback ("step<i>") — conditions, step results, and the
+	// UI's friendly labels all key off it.
+	if step0.GetName() != "compile" {
+		t.Errorf("step 0 name = %q, want compile", step0.GetName())
+	}
 	if step0.GetParams()["command"].GetString_() != "go" {
 		t.Errorf("step 0 command = %q, want go", step0.GetParams()["command"].GetString_())
 	}
@@ -253,8 +261,55 @@ func TestJobSpecRoundTrip(t *testing.T) {
 	}
 
 	step1 := got.GetSteps()[1]
+	if step1.GetName() != "test" {
+		t.Errorf("step 1 name = %q, want test", step1.GetName())
+	}
 	if step1.GetTimeout().AsDuration() != 30*time.Second {
 		t.Errorf("step 1 timeout = %s, want 30s", step1.GetTimeout().AsDuration())
+	}
+}
+
+// TestCreateRunPreservesStepNames verifies the FULL journey of a step's name
+// (F-21.1.2): authored on the pipeline's job definition → snapped onto the
+// run's job INSTANCES → served back on the wire. The run-clone path copies
+// the definition's spec wholesale, so the guarantee hinges on the model
+// converters carrying Name in BOTH directions; a drop here would silently
+// degrade every named step of every run to its positional fallback.
+func TestCreateRunPreservesStepNames(t *testing.T) {
+	client := startServer(t)
+	ctx := context.Background()
+
+	pipeline, err := client.CreatePipeline(ctx, &dbpb.CreatePipelineRequest{
+		Name: "named-steps",
+		Jobs: []*dbpb.JobDefinition{{
+			Key:  "build",
+			Name: "build",
+			Spec: &dbpb.JobSpec{Steps: []*dbpb.JobStep{
+				{Name: "checkout", Params: map[string]*dbpb.ParamValue{"command": {String_: "echo checkout"}}},
+				{Name: "unit_tests", Params: map[string]*dbpb.ParamValue{"command": {String_: "echo tests"}}},
+			}},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("CreatePipeline: %v", err)
+	}
+	created, err := client.CreateRun(ctx, &dbpb.CreateRunRequest{PipelineId: pipeline.GetId(), Trigger: "manual"})
+	if err != nil {
+		t.Fatalf("CreateRun: %v", err)
+	}
+	instances := created.GetJobs()
+	if len(instances) != 1 {
+		t.Fatalf("run instances = %d, want 1", len(instances))
+	}
+	steps := instances[0].GetSpec().GetSteps()
+	if len(steps) != 2 {
+		t.Fatalf("instance steps = %d, want 2", len(steps))
+	}
+	if steps[0].GetName() != "checkout" {
+		t.Errorf("instance step 0 name = %q, want checkout", steps[0].GetName())
+	}
+	if steps[1].GetName() != "unit_tests" {
+		t.Errorf("instance step 1 name = %q, want unit_tests", steps[1].GetName())
 	}
 }
 
@@ -1546,6 +1601,114 @@ func TestStartJobExecutionResumeFlavor(t *testing.T) {
 	}
 	if again.GetStarted() {
 		t.Error("second resume start reported started=true, want false (nothing parked)")
+	}
+}
+
+// TestStartJobExecutionResumeFlavorFanOutPartialWake is the F-13.1 fan-out
+// regression: a job that fans out to MULTIPLE agents parks EACH agent's own
+// execution at the gate. When the gate is approved, the FIRST agent to wake
+// revives its execution and flips the JOB ROW out of parked (back to running)
+// — so a job-row-keyed resume gate would LOCK OUT every sibling arriving
+// afterwards (its execution stays parked forever; the job hangs running with
+// a phantom parked execution — the witnessed deadlock). Eligibility must key
+// on the CALLER'S OWN parked execution, so the sibling still resumes even
+// though the job row is already running.
+func TestStartJobExecutionResumeFlavorFanOutPartialWake(t *testing.T) {
+	client, gdb := startServerDB(t)
+	ctx := context.Background()
+
+	job, err := client.CreateJob(ctx, &dbpb.CreateJobRequest{
+		Name: "fanout-gate", TargetGroup: "default",
+	})
+	if err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+	if _, err := client.UpdateJob(ctx, &dbpb.UpdateJobRequest{
+		Id: job.GetId(), Status: dbpb.JobStatus_JOB_STATUS_RUNNING, StartedAt: timestamppb.Now(),
+	}); err != nil {
+		t.Fatalf("UpdateJob: %v", err)
+	}
+	// BOTH agents start their own execution (fan-out), then BOTH park at the
+	// gate. The job row flips to parked (the last park wins).
+	devExec := &models.JobExecution{
+		JobID: uint(job.GetId()), AgentName: "dev-agent", Attempt: 1,
+		Status: models.JobStatusRunning, StartedAt: ptrTime(time.Now().UTC().Add(-time.Minute)),
+	}
+	betaExec := &models.JobExecution{
+		JobID: uint(job.GetId()), AgentName: "beta-agent", Attempt: 1,
+		Status: models.JobStatusRunning, StartedAt: ptrTime(time.Now().UTC().Add(-time.Minute)),
+	}
+	if err := gdb.Create(devExec).Error; err != nil {
+		t.Fatalf("seed dev execution: %v", err)
+	}
+	if err := gdb.Create(betaExec).Error; err != nil {
+		t.Fatalf("seed beta execution: %v", err)
+	}
+	for _, agent := range []string{"dev-agent", "beta-agent"} {
+		if _, err := client.ParkExecution(ctx, &dbpb.ParkExecutionRequest{
+			JobId: job.GetId(), AgentName: agent, GateStep: "approve",
+			StepResults: []*dbpb.StepResult{{Name: "plan", Status: dbpb.StepStatus_STEP_STATUS_SUCCEEDED}},
+		}); err != nil {
+			t.Fatalf("ParkExecution(%s): %v", agent, err)
+		}
+	}
+	// APPROVE the gate: the job STAYS parked (the orchestrator owns the wake).
+	if _, err := client.ResolveApproval(ctx, &dbpb.ResolveApprovalRequest{
+		JobId: job.GetId(), Decision: "approved", Actor: "alice", DecidedAt: timestamppb.Now(),
+	}); err != nil {
+		t.Fatalf("ResolveApproval: %v", err)
+	}
+
+	// BETA wakes FIRST: its resume start revives beta's execution AND flips
+	// the job row back to running.
+	betaResp, err := client.StartJobExecution(ctx, &dbpb.StartJobExecutionRequest{
+		JobId: job.GetId(), AgentName: "beta-agent", Resume: true,
+	})
+	if err != nil {
+		t.Fatalf("StartJobExecution(beta resume): %v", err)
+	}
+	if !betaResp.GetStarted() {
+		t.Fatal("beta resume did not revive, want started=true")
+	}
+	fetched, err := client.GetJob(ctx, &dbpb.GetJobRequest{Id: job.GetId()})
+	if err != nil {
+		t.Fatalf("GetJob: %v", err)
+	}
+	if fetched.GetStatus() != dbpb.JobStatus_JOB_STATUS_RUNNING {
+		t.Fatalf("job status = %v, want RUNNING (beta woke it)", fetched.GetStatus())
+	}
+
+	// DEV's start now arrives — but the JOB ROW is already running (beta woke
+	// it). The OLD job-row-keyed gate would decline here (deadlock). The fix
+	// keys on dev's OWN parked execution, so dev STILL resumes.
+	devResp, err := client.StartJobExecution(ctx, &dbpb.StartJobExecutionRequest{
+		JobId: job.GetId(), AgentName: "dev-agent", Resume: true,
+	})
+	if err != nil {
+		t.Fatalf("StartJobExecution(dev resume): %v", err)
+	}
+	if !devResp.GetStarted() {
+		t.Fatal("dev resume DECLINED although dev holds a parked execution — the fan-out partial-wake deadlock regressed")
+	}
+	var reloadedDev models.JobExecution
+	if err := gdb.First(&reloadedDev, devExec.ID).Error; err != nil {
+		t.Fatalf("reload dev execution: %v", err)
+	}
+	if reloadedDev.Status != models.JobStatusRunning {
+		t.Errorf("dev execution status = %q, want running (revived despite the job row already running)", reloadedDev.Status)
+	}
+	if reloadedDev.ParkCheckpoint == nil || reloadedDev.ParkCheckpoint.GateStep != "approve" {
+		t.Errorf("dev checkpoint = %+v, want it PRESERVED (the resume directive's fuel)", reloadedDev.ParkCheckpoint)
+	}
+	// Neither execution is parked anymore: the job can now settle.
+	var parkedLeft int64
+	if err := gdb.Model(&models.JobExecution{}).
+		Where("job_id = ? AND status = ?", job.GetId(), models.JobStatusParked).
+		Count(&parkedLeft).Error; err != nil {
+		t.Fatalf("count parked: %v", err)
+	}
+	if parkedLeft != 0 {
+		t.Errorf("%d executions still parked after both woke, want 0 (phantom parked execution strands the job)", parkedLeft)
 	}
 }
 

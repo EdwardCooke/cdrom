@@ -49,7 +49,12 @@ function formatTimestamp(timestamp) {
 }
 
 // The job status enum (mirrors the API's JobStatus), with the chip tone used
-// for each state. Kept in sync with run-detail.jsx's copy.
+// for each state. Kept in sync with run-detail.jsx's copy. States 8 and 10
+// are the SAME decision point wearing different clothes (8 = the worker is
+// still resident at the gate; 10 = F-13.1 parked it — the worker evaporated,
+// the execution checkpointed) — the USER-facing label is unified so a gate
+// reads identically wherever the job paused (the residency nuance is an
+// implementation detail, not something to ask the approver to interpret).
 const JOB_STATUS_META = {
   1: {label: 'pending', tone: 'muted'},
   2: {label: 'running', tone: 'accent'},
@@ -60,7 +65,7 @@ const JOB_STATUS_META = {
   7: {label: 'skipped', tone: 'muted'},
   8: {label: 'awaiting approval', tone: 'gate'},
   9: {label: 'awaiting proceed', tone: 'gate'},
-  10: {label: 'parked at gate', tone: 'gate'},
+  10: {label: 'awaiting approval', tone: 'gate'},
 };
 
 // The run status enum (mirrors the API's RunStatus; the API marshals the
@@ -79,38 +84,64 @@ const RUN_STATUS_TITLES = {
 };
 
 // Derive a job's STEP MODEL from its spec + log listing, for the rail's
-// nested step list. A step's identity is POSITIONAL: friendly names do not
-// survive to the run (the spec's steps carry no name — verified — and the log
-// files are "step<i>"), so each step is labelled "Step <i+1>". The command is
-// surfaced as a subtitle (it IS available) so the step is recognizable. A
-// step counts as RAN once its per-step log file exists (steps run in order,
-// so "has logs" = "reached/ran") — an honest signal, NOT a fabricated
-// pass/fail (the job row carries no per-step results on this path).
-// Returns [] when the job has no spec steps.
+// nested step list. A step's LABEL prefers its authored NAME (F-21.1.2 —
+// the name now survives the definition → instance → wire journey), falling
+// back to the positional "Step <i+1>" for steps authored without one (older
+// runs predate the fix). The command is surfaced as a subtitle so an
+// unnamed step is still recognizable. A step counts as RAN once its
+// per-step log file exists (steps run in order, so "has logs" =
+// "reached/ran") — an honest signal, NOT a fabricated pass/fail (the job
+// row carries no per-step results on this path). Returns [] when the job
+// has no spec steps.
 function deriveSteps(job, logs) {
   const specSteps = field(field(job, 'spec', 'Spec'), 'steps', 'Steps') || [];
   if (specSteps.length === 0) return [];
+  // WHICH STEP OWNS THE PAUSE: the job row records the gate step's name
+  // (approval_step) while it awaits approval (8) or sits parked at a gate
+  // (10) — F-13/F-13.1. Matching it against a step's addressing stem marks
+  // the WAITING step so the rail can dress it distinctly (green "ran" dots
+  // alone cannot say WHERE the job is paused).
+  const jobStatusCode = field(job, 'status', 'Status');
+  const gateStepName = [8, 10].includes(jobStatusCode)
+    ? (field(job, 'approval_step', 'ApprovalStep') || '')
+    : '';
   // The set of per-step log stems present in the CURRENT generation, for the
-  // selected agent view ('' = job-level). A step is "ran" iff its positional
-  // log file ("<i>.<agent>.log" / "<i>.log") is in the listing.
+  // selected agent view ('' = job-level). A step is "ran" iff its per-step
+  // log file is in the listing. The file's stem is the step's ADDRESSING
+  // NAME (F-21.1.2): the authored name when the step carries one, the
+  // positional "step<i>" otherwise — mirrored here so the ran-check and the
+  // click-to-jump resolve the SAME file the API wrote.
   const ranStems = new Set();
+  const ranStemsByName = new Set();
   for (const logFile of logs || []) {
     const dims = splitLogName(logFile.name);
     if (dims.gen !== 0 || dims.combined) continue; // per-step records only
     const m = /^step(\d+)\./.exec(dims.stem);
     if (m) ranStems.add(Number(m[1]));
+    ranStemsByName.add(dims.stem.split('.')[0]);
   }
   return specSteps.map((step, i) => {
     const command = field(field(step, 'params', 'Params'), 'command', 'Command');
     const commandString = field(command, 'string', 'String') || '';
+    const name = field(step, 'name', 'Name') || '';
+    // The step's log-addressing stem: its authored name when present (sanitized
+    // the same way the API sanitizes segments — letters/digits/._- only),
+    // the positional "step<i>" otherwise.
+    const stem = name
+      ? name.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 64)
+      : `step${i}`;
     return {
       index: i,
-      label: `Step ${i + 1}`,
+      // Friendly first: the authored name when present, the positional
+      // label otherwise.
+      label: name || `Step ${i + 1}`,
       command: commandString,
-      ran: ranStems.has(i),
-      // The log file this step's output lives under (positional), for the
-      // click-to-jump. Matches the API's "<step>.log" naming.
-      logStem: `step${i}`,
+      ran: name ? ranStemsByName.has(stem) : ranStems.has(i),
+      // The log file this step's output lives under, for the click-to-jump.
+      logStem: stem,
+      // True when this step IS the gate the job is paused at (awaits
+      // approval / parked) — the rail dresses it in the attention tone.
+      waiting: !!gateStepName && gateStepName === stem,
     };
   });
 }
@@ -139,9 +170,12 @@ function makePickerAnchor(selectedText) {
 // fetch, and the picker chrome. Mounted per selected job (keyed by the job
 // id), so switching jobs remounts with a clean slate — no stale picks bleed
 // across jobs. `onSelectStep` reports the derived step model up to the rail;
-// `focusStep` ({jobId, index}) is the rail's jump-to-step directive (null when
-// idle) — the viewer loads that step's log when it matches this job.
-function JobLogViewer({job, onEvent, onSelectStep, focusStep}) {
+// `focusStep` ({jobId, index, stem}) is the rail's jump-to-step directive
+// (null when idle) — the viewer loads that step's log when it matches this
+// job; `onFocusStep` lets the viewer SELF-SELECT the first step when the page
+// arrived without a URL-steered pick; `urlSeedPending` tells the viewer a
+// ?step= seed is inbound (suppressing the auto-select until it lands).
+function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSeedPending}) {
   const jobId = field(job, 'id', 'Id');
   const jobStatus = field(job, 'status', 'Status');
   const [logs, setLogs] = useState(null);       // null = not fetched yet
@@ -336,16 +370,41 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep}) {
     onSelectStep?.(steps);
   }, [steps, onSelectStep]);
 
-  // JUMP TO A STEP: the rail's step click names the step's positional log
-  // stem ("step<i>"); resolve it to the CONCRETE file in the current view
-  // (the agent-scoped "<i>.<agent>.log" when fanned out, else "<i>.log") and
+  // JUMP TO A STEP: the rail's step click carries the step's log-addressing
+  // STEM (its authored name when it has one — F-21.1.2 — else the positional
+  // "step<i>"); resolve it to the CONCRETE file in the current view (the
+  // agent-scoped "<stem>.<agent>.log" when fanned out, else "<stem>.log") and
   // load it. Falls back to the combined log when the step has no file yet.
+  // AUTO-SELECT: when this job has NO directive of its own (focusStep is
+  // null, or it belongs to ANOTHER job — a stale directive left over from a
+  // job switch must not block this job's auto-select) and no URL seed is
+  // pending, the FIRST step is selected — the viewer opens on something
+  // meaningful instead of the blended job log. The latch is PER DIRECTIVE
+  // OBJECT (fires once per focusStep identity), so a job switch re-arms it.
+  const autoSelectedFor = useRef({});
+  useEffect(() => {
+    // urlSeedPending lives in the PAGE (RunLogs) and arrives as a prop: the
+    // viewer must not reference an undeclared identifier.
+    const mine = focusStep && String(focusStep.jobId) === String(jobId);
+    if (mine || autoSelectedFor.current === focusStep || urlSeedPending || steps.length === 0) return;
+    autoSelectedFor.current = focusStep;
+    onFocusStep?.({index: 0, stem: steps[0].logStem});
+  }, [focusStep, steps, onFocusStep, urlSeedPending, jobId]);
+  // The LAST directive APPLIED to a listing: the jump effect below fires on
+  // [focusStep] alone, so a directive that arrives BEFORE the log listing
+  // (the auto-select fires the moment the step model derives — the listing
+  // is still in flight) found no files and was silently DROPPED; the
+  // listing's own default (the combined all-steps log) then stood. Tracking
+  // the applied directive lets the listing-reconciliation effect REPLAY it
+  // once the files arrive — the viewer opens on the step, not the blend.
+  const appliedDirective = useRef(null);
   useEffect(() => {
     // Compare as STRINGS: the job id arrives as a number from the API while
     // the rail sets focusStep.jobId as a string, so a strict !== would never
     // match and the jump would silently do nothing.
     if (!focusStep || String(focusStep.jobId) !== String(jobId)) return;
-    const wanted = `step${focusStep.index}`;
+    appliedDirective.current = focusStep;
+    const wanted = focusStep.stem || `step${focusStep.index}`;
     const match = (logs || []).find(f => {
       const d = splitLogName(f.name);
       return d.gen === safeGen && !d.combined && d.stem.startsWith(wanted + '.');
@@ -356,6 +415,27 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep}) {
     if (match) loadLogFile(match.name);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusStep]);
+  // LISTING RECONCILIATION: when a FRESH listing arrives while a directive
+  // is outstanding (arrived before the files, or the files landed late),
+  // re-resolve it against the new listing and load the match. Guards: only
+  // when the pane is NOT already showing the directive's file (no reload
+  // churn on every refetch), and only while the directive's job is the
+  // selected one.
+  useEffect(() => {
+    if (logs === null || !appliedDirective.current) return;
+    const directive = appliedDirective.current;
+    if (String(directive.jobId) !== String(jobId)) return;
+    const wanted = directive.stem || `step${directive.index}`;
+    const match = (logs || []).find(f => {
+      const d = splitLogName(f.name);
+      return d.gen === safeGen && !d.combined && d.stem.startsWith(wanted + '.');
+    }) || (logs || []).find(f => {
+      const d = splitLogName(f.name);
+      return d.gen === safeGen && d.stem === wanted;
+    });
+    if (match && match.name !== logName) loadLogFile(match.name);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [logs]);
 
   return (
     <div className="run-logs-viewer">
@@ -539,8 +619,11 @@ function LogBody({body}) {
 }
 
 // The page: heading (release name, status, timings), the job rail, and the
-// selected job's log viewer.
-export default function RunLogs({pipelineId, runId, onBack}) {
+// selected job's log viewer. `step` is the URL-carried selected step's
+// log-addressing stem (?step=<stem>): when present it drives the viewer's
+// initial pick (shareable deep-links); when absent the page AUTO-SELECTS the
+// first step of the selected job once its model loads.
+export default function RunLogs({pipelineId, runId, step, onBack}) {
   const [run, setRun] = useState(null);
   const [jobs, setJobs] = useState([]);
   const [status, setStatus] = useState('loading');
@@ -566,9 +649,42 @@ export default function RunLogs({pipelineId, runId, onBack}) {
   const [approveDialogOpen, setApproveDialogOpen] = useState(false);
   // Stable callbacks: the viewer reports its step model up; the rail's step
   // click sets the jump directive (fresh object identity each click, so repeat
-  // clicks on the same step re-fire).
+  // clicks on the same step re-fire) AND rewrites the URL so the selection
+  // is shareable (history.replaceState — a step click is refinement of the
+  // current page, not a new destination; Back still leaves the run).
   const handleSelectStep = useCallback((steps) => setStepModel(steps), []);
-  const jumpToStep = useCallback((jobId, index) => setFocusStep({jobId, index, at: Date.now()}), []);
+  const jumpToStep = useCallback((jobId, index, stem) => {
+    setFocusStep({jobId, index, stem, at: Date.now()});
+    const url = new URL(window.location.href);
+    if (stem) url.searchParams.set('step', stem);
+    else url.searchParams.delete('step');
+    window.history.replaceState({}, '', url.pathname + url.search);
+  }, []);
+
+  // URL-SEEDED SELECTION: the ?step=<stem> param (parsed by the router) aims
+  // the viewer at that step of the selected job. Applied ONCE per arrival
+  // (a ref remembers the last-applied value) so later step clicks don't
+  // fight it; a step param that names no step of the job is ignored (the
+  // auto-select/default governs). The seed is REGISTERED SYNCHRONOUSLY (a
+  // ref the auto-select respects) so a cold load of a deep link never races
+  // the viewer's first-mount auto-select into step 0.
+  const appliedStep = useRef(null);
+  const urlSeedPending = useRef(Boolean(step));
+  useEffect(() => {
+    if (!step || appliedStep.current === step) return;
+    // The seed is applied ONLY once the jobs have ARRIVED: consuming it
+    // before then (the obvious order) burns the seed on the empty-jobs pass —
+    // the effect re-runs when jobs land but the appliedStep guard returns
+    // early, the viewer's auto-select (whose pending-flag just cleared) steals
+    // the moment, and the deep link silently degrades to step 0.
+    const job = jobs[0];
+    if (!job) return;
+    appliedStep.current = step;
+    urlSeedPending.current = false;
+    const jobId = field(job, 'id', 'Id');
+    setSelectedJobId(jobId);
+    setFocusStep({jobId: String(jobId), index: -1, stem: step, at: Date.now()});
+  }, [step, jobs]);
 
   // Fetch the run + its jobs. The run comes from the pipeline's run list
   // (matched by id); the jobs from the pipeline's job list (filtered by
@@ -827,17 +943,26 @@ export default function RunLogs({pipelineId, runId, onBack}) {
                       {isSelected && stepModel.length > 1 && (
                         <ul className="run-logs-steps" aria-label="Steps in this job">
                           {stepModel.map(step => {
-                            const isFocused = focusStep && focusStep.jobId === String(jobId) && focusStep.index === step.index;
+                            // Match by INDEX (normal jumps/auto-select) OR by STEM
+                            // (a ?step= deep link seeds index:-1 — the stem is all
+                            // it knows until the listing resolves it — so without
+                            // this the deep-linked step would show its log but its
+                            // chip would never light up).
+                            const isFocused = focusStep && focusStep.jobId === String(jobId) &&
+                              (focusStep.index === step.index || (!!focusStep.stem && focusStep.stem === step.logStem));
                             return (
                               <li key={step.index}>
                                 <button
                                   type="button"
-                                  className={`run-logs-step${isFocused ? ' active' : ''}${step.ran ? ' ran' : ''}`}
+                                  className={`run-logs-step${isFocused ? ' active' : ''}${step.ran ? ' ran' : ''}${step.waiting ? ' waiting' : ''}`}
                                   title={step.command || step.label}
-                                  onClick={() => jumpToStep(String(jobId), step.index)}
+                                  onClick={() => jumpToStep(String(jobId), step.index, step.logStem)}
                                 >
-                                  <span className={`run-logs-step-dot${step.ran ? ' done' : ''}`} aria-hidden="true"/>
+                                  <span className={`run-logs-step-dot${step.waiting ? ' waiting' : step.ran ? ' done' : ''}`} aria-hidden="true"/>
                                   <span className="run-logs-step-label">{step.label}</span>
+                                  {step.waiting && (
+                                    <span className="run-logs-step-waiting">awaiting approval</span>
+                                  )}
                                   {step.command && (
                                     <span className="run-logs-step-command">{step.command}</span>
                                   )}
@@ -862,6 +987,8 @@ export default function RunLogs({pipelineId, runId, onBack}) {
                     onEvent={bump}
                     onSelectStep={handleSelectStep}
                     focusStep={focusStep}
+                    onFocusStep={({index, stem}) => jumpToStep(String(field(selectedJob, 'id', 'Id')), index, stem)}
+                    urlSeedPending={urlSeedPending.current}
                   />
                 )}
               </div>

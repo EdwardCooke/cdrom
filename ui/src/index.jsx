@@ -18,7 +18,7 @@ import RunLogs from './run-logs';
 import ServiceAccounts from './service-accounts';
 import SourceCredentials from './source-credentials';
 import Users from './users';
-import {navigate, onRouteChange, parsePath} from './router';
+import {navigate, onRouteChange, parseLocation} from './router';
 import './styles.css';
 
 const THEME_STORAGE_KEY = 'cdrom-ui-color-mode';
@@ -54,7 +54,7 @@ function App() {
   const [colorMode, setColorMode] = useState(initialColorMode);
   // The route (page / sub-view / expanded pipeline) lives in the URL pathname
   // (clean URLs) so a refresh or a copied URL returns to the same place.
-  const [route, setRoute] = useState(() => parsePath(window.location.pathname));
+  const [route, setRoute] = useState(() => parseLocation());
   // The system info (GET /api/system/info): the pipeline-source refresh policy
   // (the admin gate + the system default), read once on load to decide what
   // the cadence editor may offer. Null while loading / on failure.
@@ -230,6 +230,7 @@ function App() {
                 <RunLogs
                   pipelineId={route.id}
                   runId={route.runId}
+                  step={route.step}
                   onBack={() => navigate({page: 'pipelines', view: 'view', id: route.id})}
                 />
               ) : (

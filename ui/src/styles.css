@@ -254,15 +254,28 @@ h2 { font-size: 16px; margin: 0; }
 .run-detail-times { color: var(--app-text-faint); font-size: 12px; }
 /* The job rail's ROW: the job button stretches, its icon ACTIONS hug the
    right edge (STOP cancels, PLAY approves via dialog, SYNC re-runs). The
-   SECTION OF THE HEADER THAT HOLDS THE BUTTONS wears the accent GREENwash
-   (--app-accent-bg — the same green the selected job / success chips use),
-   so the action cluster reads as one cohesive control strip; the buttons
-   THEMSELVES keep the neutral chip grey, which stands out crisply against
-   the green. */
+   action cluster blends into the row's SURFACE at rest (transparent — the
+   rail's own background shows through): a permanent green wash behind the
+   buttons read as "everything here is green/successful", which misled at a
+   glance. The SELECTED job's cluster instead WEARS THE ACCENT WASH — the
+   same green the selected job button carries — so the action strip reads
+   as part of the active row's highlight rather than a floating green bar.
+   The buttons THEMSELVES keep the neutral chip grey, crisp against either
+   surface; hovering still tints toward the action's meaning. */
 .run-logs-rail-row { display: flex; align-items: stretch; border-bottom: 1px solid var(--app-border); }
 .run-logs-rail-row:last-child { border-bottom: 0; }
 .run-logs-rail-row .run-logs-rail-item { flex: 1; min-width: 0; border-bottom: 0; }
-.run-logs-rail-actions { display: flex; align-items: center; gap: 4px; padding: 0 10px; background: var(--app-accent-bg); }
+.run-logs-rail-actions { display: flex; align-items: center; gap: 4px; padding: 0 10px; background: transparent; }
+/* HOVER PARITY: hovering an INACTIVE job's name lights its action strip
+   with the same chip tint the job button wears on hover, so the whole row
+   responds as one unit (the strip is a SIBLING of the button — the
+   button's own :hover never reaches it). The ACTIVE row is excluded: it
+   already wears the accent wash, which stands unmolested under the mouse. */
+.run-logs-rail-item:not(.active):hover + .run-logs-rail-actions { background: var(--app-chip-bg); }
+/* The SELECTED row's action cluster: the accent wash travels with the
+   selection (the job button's .active green), tying the buttons to the
+   row they act on. */
+.run-logs-rail-row:has(.run-logs-rail-item.active) .run-logs-rail-actions { background: var(--app-accent-bg); }
 /* The icon-only action buttons: SOLID, legible at rest (the faint-grey
    ghost treatment read as DISABLED — the opposite of the intent). Neutral
    CHIP GREY against the green action strip, muted-but-clear foreground, a
@@ -315,11 +328,31 @@ h2 { font-size: 16px; margin: 0; }
 .run-logs-step { display: grid; grid-template-columns: 10px minmax(0, 1fr); align-items: baseline; gap: 8px; width: 100%; padding: 5px 14px 5px 26px; border: 0; border-left: 3px solid transparent; background: transparent; color: var(--app-text-muted); text-align: left; font: inherit; cursor: pointer; }
 .run-logs-step:hover { background: var(--app-chip-bg); color: var(--app-text); }
 .run-logs-step.active { border-left-color: var(--app-accent); background: var(--app-accent-bg); color: var(--app-text); }
+/* The WAITING step: the gate the job is paused at (awaits approval / parked
+   at gate). Amber attention tones — the same vocabulary the gated job rows
+   and gate chips wear — so "where the job is" reads at a glance instead of
+   blending into the green ran-steps. Wins over .active's accent when both
+   apply (later rule): the pause outranks mere focus. */
+.run-logs-step.waiting { border-left-color: var(--fgColor-attention, #9a6700); background: var(--bgColor-attention-muted, rgba(210, 153, 34, 0.06)); color: var(--app-text); }
 /* The status dot: hollow grey before the step has run, filled accent once its
    log exists (shape + colour redundancy for color-vision deficiency). */
 .run-logs-step-dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--app-text-faint); background: transparent; align-self: center; }
 .run-logs-step-dot.done { border-color: var(--app-accent); background: var(--app-accent); }
+/* The waiting gate's dot: amber ring + fill, pulsing gently so a paused job
+   announces itself even in peripheral vision (motion honours the reduced-motion
+   preference below). */
+.run-logs-step-dot.waiting { border-color: var(--fgColor-attention, #9a6700); background: var(--fgColor-attention, #9a6700); animation: run-logs-wait-pulse 1.6s ease-in-out infinite; }
+@keyframes run-logs-wait-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .run-logs-step-dot.waiting { animation: none; }
+}
 .run-logs-step-label { font-size: 12px; font-weight: 600; }
+/* The waiting badge: a tiny amber caption under the label spelling out WHY
+   the step is coloured (colour-alone is never the only signal). */
+.run-logs-step-waiting { grid-column: 2; font-size: 10px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--fgColor-attention, #9a6700); }
 /* The command subtitle: one line, ellipsised, quieter than the label. */
 .run-logs-step-command { grid-column: 2; font-size: 11px; color: var(--app-text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 /* The viewer: the picker strip above, the mono body filling the rest. The

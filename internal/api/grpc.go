@@ -1063,30 +1063,75 @@ func (s *GRPCServer) ListPendingJobs(ctx context.Context, req *apipb.ListPending
 	return result, nil
 }
 
-// listWakeupJobs returns the PARKED jobs whose approval gate has been APPROVED
-// and that route to the caller's group or environments (F-13.1 wake-up
-// catch-up). Routing mirrors ListPendingByGroup's OR-semantics: a job that
-// targets the caller's group, or one of the caller's environments, is offered.
-// The authoritative arbitration stays in StartJobExecution (the resume lane
-// checks the caller HOLDS a parked execution for the coordinate).
+// listWakeupJobs returns the jobs whose approval gate has been APPROVED and
+// that still owe a wake-up, routed to the caller's group or environments
+// (F-13.1 wake-up catch-up). Routing mirrors ListPendingByGroup's OR-semantics:
+// a job that targets the caller's group, or one of the caller's environments,
+// is offered. The authoritative arbitration stays in StartJobExecution (the
+// resume lane checks the caller HOLDS a parked execution for the coordinate).
+//
+// TWO poses qualify (F-13.1):
+//   - a fully-PARKED job (no agent woke yet) whose gate is approved; AND
+//   - a HALF-WOKEN fan-out job: the job ROW is RUNNING (the first agent to
+//     wake flipped it) but SOME agent's execution is STILL parked (its start
+//     was locked out / dropped before the fix, or the nudge raced the poll).
+//     Such a job is invisible to a status=PARKED scan, so the catch-up ALSO
+//     sweeps RUNNING jobs and keeps those that are approved AND still hold a
+//     parked execution — giving the stranded sibling its wake-up back.
 func (s *GRPCServer) listWakeupJobs(ctx context.Context, group string, environments []string) ([]*apipb.Job, error) {
 	if s.db == nil {
 		return nil, status.Error(codes.Unavailable, "database service is not configured")
 	}
-	resp, err := s.db.ListJobs(ctx, &dbpb.ListJobsRequest{Status: dbpb.JobStatus_JOB_STATUS_PARKED})
+	routes := func(job *dbpb.Job) bool {
+		return (group != "" && job.GetTargetGroup() == group) ||
+			slices.Contains(environments, job.GetEnvironment())
+	}
+	var out []*apipb.Job
+	seen := map[int64]struct{}{}
+	// POSE 1 — fully parked: the ordinary wake-up candidates.
+	parkedResp, err := s.db.ListJobs(ctx, &dbpb.ListJobsRequest{Status: dbpb.JobStatus_JOB_STATUS_PARKED})
 	if err != nil {
 		return nil, err
 	}
-	var out []*apipb.Job
-	for _, job := range resp.GetJobs() {
-		if job.GetApprovalDecision() != "approved" {
-			continue // undecided (or rejected-finalizing): not a wake-up candidate
-		}
-		routed := (group != "" && job.GetTargetGroup() == group) ||
-			slices.Contains(environments, job.GetEnvironment())
-		if !routed {
+	for _, job := range parkedResp.GetJobs() {
+		if job.GetApprovalDecision() != "approved" || !routes(job) {
 			continue
 		}
+		seen[job.GetId()] = struct{}{}
+		out = append(out, toAPIJob(job))
+	}
+	// POSE 2 — half-woken fan-out: a RUNNING job whose gate is approved but
+	// that still holds a parked execution (some sibling never woke). Sweep the
+	// running jobs and keep those owing a wake-up. (The running population is
+	// small; this only runs for callers that opted into wake-up catch-up.)
+	runningResp, err := s.db.ListJobs(ctx, &dbpb.ListJobsRequest{Status: dbpb.JobStatus_JOB_STATUS_RUNNING})
+	if err != nil {
+		return nil, err
+	}
+	for _, job := range runningResp.GetJobs() {
+		if job.GetApprovalDecision() != "approved" || !routes(job) {
+			continue
+		}
+		if _, dup := seen[job.GetId()]; dup {
+			continue
+		}
+		execs, err := s.db.ListJobExecutions(ctx, &dbpb.ListJobExecutionsRequest{JobId: job.GetId()})
+		if err != nil {
+			// Best-effort: a failed listing for one job does not abort the sweep.
+			s.logger.Warn("api: wakeup sweep: list executions", "job", job.GetId(), "err", err)
+			continue
+		}
+		stillParked := false
+		for _, ex := range execs.GetExecutions() {
+			if ex.GetStatus() == dbpb.JobStatus_JOB_STATUS_PARKED {
+				stillParked = true
+				break
+			}
+		}
+		if !stillParked {
+			continue // every execution woke (or none parked): nothing owed
+		}
+		seen[job.GetId()] = struct{}{}
 		out = append(out, toAPIJob(job))
 	}
 	return out, nil

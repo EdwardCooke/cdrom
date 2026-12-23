@@ -57,7 +57,10 @@ const RUN_STATUS_TITLES = {
 // F-13.1 PARKED state: the job's worker EVAPORATED at an approval gate (the
 // execution is checkpointed, no process resident) — the gate is still
 // decisive here (approve/reject), and the gate's AGE is surfaced (the
-// timeout clock is frozen while parked).
+// timeout clock is frozen while parked). States 8 and 10 are the SAME
+// decision point wearing different clothes (residency aside), so the
+// USER-facing label is unified: a gate reads "awaiting approval" wherever
+// the job paused.
 const JOB_STATUS_META = {
   1: {label: 'pending', tone: 'muted'},
   2: {label: 'running', tone: 'accent'},
@@ -68,7 +71,7 @@ const JOB_STATUS_META = {
   7: {label: 'skipped', tone: 'muted'},
   8: {label: 'awaiting approval', tone: 'gate'},
   9: {label: 'awaiting proceed', tone: 'gate'},
-  10: {label: 'parked at gate', tone: 'gate'},
+  10: {label: 'awaiting approval', tone: 'gate'},
 };
 
 // Format a protobuf Timestamp ({seconds, nanos}) for display; '—' when absent.

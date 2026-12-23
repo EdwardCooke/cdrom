@@ -930,6 +930,13 @@ type ParamValue struct {
 // step whose Type is not registered on the target fails the job with a clear
 // error.
 type JobStep struct {
+	// Name is the step's user-defined name (F-21.1.2): its identity in the
+	// job's spec, used to reference the step's status and outputs from a
+	// condition or another step, and shown to reviewers as the step's
+	// friendly label. Empty means the step is addressed positionally
+	// ("step<i>"). Carried through the definition → instance → wire journey
+	// so a run's steps keep their names (the UI labels steps from it).
+	Name string `json:"name,omitempty"`
 	// Type selects the step handler that runs this step. Empty means the
 	// built-in "shell" handler. A target that has not registered the named
 	// handler rejects the step.

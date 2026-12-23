@@ -230,3 +230,49 @@ func TestListPendingJobsWakeupCatchup(t *testing.T) {
 		}
 	}
 }
+
+// TestListPendingJobsWakeupHalfWokenFanOut verifies the F-13.1 half-woken
+// fan-out catch-up: a job whose ROW is RUNNING (the first agent woke it) but
+// whose gate is approved and that STILL holds a parked execution (a sibling
+// never woke) is offered by the wake-up poll — giving the stranded sibling
+// its wake-up back. A running job with no parked execution (fully awake) and
+// an undecided running job are NOT offered.
+func TestListPendingJobsWakeupHalfWokenFanOut(t *testing.T) {
+	// Half-woken: row RUNNING, approved, but dev-agent's execution is parked.
+	halfWoken := &dbpb.Job{Id: 30, Status: dbpb.JobStatus_JOB_STATUS_RUNNING, ApprovalDecision: "approved", TargetGroup: "default"}
+	// Fully awake: row RUNNING, approved, every execution terminal.
+	fullyAwake := &dbpb.Job{Id: 31, Status: dbpb.JobStatus_JOB_STATUS_RUNNING, ApprovalDecision: "approved", TargetGroup: "default"}
+	// Undecided running job: not a wake-up candidate.
+	undecided := &dbpb.Job{Id: 32, Status: dbpb.JobStatus_JOB_STATUS_RUNNING, TargetGroup: "default"}
+
+	db := &fakeAgentDB{
+		runningJobs: []*dbpb.Job{halfWoken, fullyAwake, undecided},
+		parkedExecutions: map[int64][]*dbpb.JobExecution{
+			30: {{JobId: 30, AgentName: "dev-agent", Status: dbpb.JobStatus_JOB_STATUS_PARKED}},
+			31: {{JobId: 31, AgentName: "dev-agent", Status: dbpb.JobStatus_JOB_STATUS_SUCCEEDED}},
+			32: {},
+		},
+	}
+	s := guardServer(t, db, nil)
+
+	on, err := s.ListPendingJobs(context.Background(), &apipb.ListPendingJobsRequest{
+		Group:             "default",
+		IncludeWakeupJobs: true,
+	})
+	if err != nil {
+		t.Fatalf("ListPendingJobs: %v", err)
+	}
+	got := map[int64]bool{}
+	for _, j := range on.GetJobs() {
+		got[j.GetId()] = true
+	}
+	if !got[30] {
+		t.Error("wakeup poll missing the half-woken fan-out job 30 (approved + still-parked execution)")
+	}
+	if got[31] {
+		t.Error("wakeup poll offered fully-awake running job 31 (no parked execution owed)")
+	}
+	if got[32] {
+		t.Error("wakeup poll offered undecided running job 32")
+	}
+}

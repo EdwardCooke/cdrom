@@ -38,6 +38,13 @@ type fakeAgentDB struct {
 	// parkedJobs scripts ListJobs(status=PARKED) for the wake-up catch-up
 	// (F-13.1): the jobs the API's wakeup listing filters.
 	parkedJobs []*dbpb.Job
+	// runningJobs scripts ListJobs(status=RUNNING) for the half-woken fan-out
+	// sweep (F-13.1): a RUNNING job whose gate is approved but that still owes
+	// a wake-up (some sibling's execution is parked).
+	runningJobs []*dbpb.Job
+	// parkedExecutions scripts ListJobExecutions(jobID): the half-woken sweep
+	// inspects each running job's executions for a still-parked one.
+	parkedExecutions map[int64][]*dbpb.JobExecution
 }
 
 func (f *fakeAgentDB) GetAgentCredential(_ context.Context, in *dbpb.GetAgentCredentialRequest, _ ...grpc.CallOption) (*dbpb.AgentCredential, error) {
@@ -84,12 +91,27 @@ func (f *fakeAgentDB) ListPendingByGroup(ctx context.Context, _ *dbpb.ListPendin
 }
 
 // ListJobs scripts the wake-up catch-up (F-13.1): the API's wakeup listing
-// asks for the PARKED jobs; the fake returns the scripted set regardless of
-// the requested status (the filter under test lives in the API, not here).
-func (f *fakeAgentDB) ListJobs(_ context.Context, _ *dbpb.ListJobsRequest, _ ...grpc.CallOption) (*dbpb.ListJobsResponse, error) {
+// asks for the PARKED jobs (then, for the half-woken fan-out sweep, the
+// RUNNING jobs); the fake returns the matching scripted set per requested
+// status (the filter under test lives in the API, not here).
+func (f *fakeAgentDB) ListJobs(_ context.Context, in *dbpb.ListJobsRequest, _ ...grpc.CallOption) (*dbpb.ListJobsResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return &dbpb.ListJobsResponse{Jobs: f.parkedJobs}, nil
+	switch in.GetStatus() {
+	case dbpb.JobStatus_JOB_STATUS_RUNNING:
+		return &dbpb.ListJobsResponse{Jobs: f.runningJobs}, nil
+	default:
+		return &dbpb.ListJobsResponse{Jobs: f.parkedJobs}, nil
+	}
+}
+
+// ListJobExecutions scripts the half-woken sweep's per-job execution lookup
+// (F-13.1): the API checks each running job's executions for a still-parked
+// one. Jobs with no scripted executions return an empty list.
+func (f *fakeAgentDB) ListJobExecutions(_ context.Context, in *dbpb.ListJobExecutionsRequest, _ ...grpc.CallOption) (*dbpb.ListJobExecutionsResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return &dbpb.ListJobExecutionsResponse{Executions: f.parkedExecutions[in.GetJobId()]}, nil
 }
 
 func (f *fakeAgentDB) MarkAgentCredentialSeen(_ context.Context, _ *dbpb.MarkAgentCredentialSeenRequest, _ ...grpc.CallOption) (*emptypb.Empty, error) {

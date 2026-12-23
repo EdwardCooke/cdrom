@@ -5,8 +5,10 @@
 //   /pipelines/<id>        the pipeline VIEW page (tabs: Runs / Settings)
 //   /pipelines/<id>/runs   legacy alias: the view page's Runs tab
 //   /pipelines/<id>/source legacy alias: the view page's Settings tab
-//   /pipelines/<id>/runs/<runId> the run's LOGS page (its jobs, approval
-//                                 gates, and actions)
+//   /pipelines/<id>/runs/<runId>[?step=<stem>] the run's LOGS page (its jobs,
+//                                 approval gates, and actions); the optional
+//                                 step query selects the job's step whose log
+//                                 the viewer shows (shareable deep-links)
 //   /credentials           the credentials list
 //   /credentials/new       the new-credential form
 //   /credentials/<name>    the edit-credential form
@@ -45,6 +47,19 @@ export const ROUTES = {
   newServiceAccount: 'service-accounts/new',
   auth: 'auth',
 };
+
+// Parse the current location INTO a route object. The QUERY STRING is
+// consulted for the run page's optional ?step=<stem> (the selected step's
+// log-addressing stem — a shareable deep-link); every other route ignores it.
+export function parseLocation(search) {
+  const route = parsePath(window.location.pathname);
+  if (route.view === 'run') {
+    const params = new URLSearchParams(search || window.location.search);
+    const step = params.get('step');
+    if (step) route.step = step;
+  }
+  return route;
+}
 
 // Parse the current pathname into a route object.
 export function parsePath(pathname) {
@@ -123,7 +138,10 @@ export function buildPath(route) {
     return `/pipelines/${encodeURIComponent(route.id)}`;
   }
   if (route.view === 'run' && route.id && route.runId) {
-    return `/pipelines/${encodeURIComponent(route.id)}/runs/${encodeURIComponent(route.runId)}`;
+    // The selected step rides as a QUERY param (?step=<stem>) so a link to a
+    // specific step's log is shareable; the base path stays canonical.
+    const base = `/pipelines/${encodeURIComponent(route.id)}/runs/${encodeURIComponent(route.runId)}`;
+    return route.step ? `${base}?step=${encodeURIComponent(route.step)}` : base;
   }
   return '/';
 }
@@ -131,7 +149,7 @@ export function buildPath(route) {
 // Navigate to a route (pushes a history entry; listeners are notified).
 export function navigate(route) {
   const next = buildPath(route);
-  if (window.location.pathname !== next) window.history.pushState({}, '', next);
+  if (window.location.pathname + window.location.search !== next) window.history.pushState({}, '', next);
   notify();
 }
 
@@ -140,7 +158,7 @@ export function navigate(route) {
 const listeners = new Set();
 
 function notify() {
-  const route = parsePath(window.location.pathname);
+  const route = parseLocation();
   listeners.forEach(listener => listener(route));
 }
 
