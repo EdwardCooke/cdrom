@@ -602,33 +602,14 @@ func (s *Server) UpdatePipeline(ctx context.Context, req *dbpb.UpdatePipelineReq
 	return toProtoPipeline(&pipeline), nil
 }
 
+// DeletePipeline soft-deletes a pipeline: it tombstones the pipeline row
+// (gorm.Model's DeletedAt) and leaves its definitions, child jobs, runs, and
+// version snapshots intact. GORM's automatic `deleted_at IS NULL` filter then
+// hides the pipeline from ListPipelines / GetPipeline and every run-creation
+// door (they all load the row first), so a deleted pipeline starts no new
+// runs — but RestorePipeline can bring it back exactly as it was. Deleting an
+// already-deleted (or missing) pipeline returns NotFound.
 func (s *Server) DeletePipeline(ctx context.Context, req *dbpb.DeletePipelineRequest) (*emptypb.Empty, error) {
-	// Remove the pipeline's DEFINITIONS (F-31 §1: their own table, plus their
-	// labels), child jobs (past run instances), runs, and version snapshots
-	// first, then the pipeline itself.
-	var oldDefIDs []uint
-	if err := s.db.WithContext(ctx).Model(&models.JobDefinition{}).Where("pipeline_id = ?", req.GetId()).Pluck("id", &oldDefIDs).Error; err != nil {
-		return nil, grpcErr(err)
-	}
-	// HARD delete (unscoped): the pipeline's history lives in the version
-	// snapshots; the definition tombstones earn nothing.
-	if err := s.db.WithContext(ctx).Unscoped().Where("pipeline_id = ?", req.GetId()).Delete(&models.JobDefinition{}).Error; err != nil {
-		return nil, grpcErr(err)
-	}
-	if len(oldDefIDs) > 0 {
-		if err := s.db.WithContext(ctx).Where("owner_type = ? AND owner_id IN ?", models.LabelOwnerJobDefinition, oldDefIDs).Delete(&models.Label{}).Error; err != nil {
-			return nil, grpcErr(err)
-		}
-	}
-	if err := s.db.WithContext(ctx).Where("pipeline_id = ?", req.GetId()).Delete(&models.Job{}).Error; err != nil {
-		return nil, grpcErr(err)
-	}
-	if err := s.db.WithContext(ctx).Where("pipeline_id = ?", req.GetId()).Delete(&models.PipelineRun{}).Error; err != nil {
-		return nil, grpcErr(err)
-	}
-	if err := s.db.WithContext(ctx).Where("pipeline_id = ?", req.GetId()).Delete(&models.PipelineVersion{}).Error; err != nil {
-		return nil, grpcErr(err)
-	}
 	result := s.db.WithContext(ctx).Delete(&models.Pipeline{}, req.GetId())
 	if result.Error != nil {
 		return nil, grpcErr(result.Error)
@@ -637,6 +618,48 @@ func (s *Server) DeletePipeline(ctx context.Context, req *dbpb.DeletePipelineReq
 		return nil, status.Error(codes.NotFound, "pipeline not found")
 	}
 	return &emptypb.Empty{}, nil
+}
+
+// RestorePipeline clears a soft-deleted pipeline's tombstone, making it
+// visible and runnable again. Restoring a live (or missing) pipeline returns
+// NotFound.
+func (s *Server) RestorePipeline(ctx context.Context, req *dbpb.RestorePipelineRequest) (*dbpb.Pipeline, error) {
+	var pipeline models.Pipeline
+	// Unscoped: the tombstoned row is invisible to a scoped query.
+	if err := s.db.WithContext(ctx).Unscoped().First(&pipeline, req.GetId()).Error; err != nil {
+		return nil, grpcErr(err)
+	}
+	if pipeline.DeletedAt.Time.IsZero() {
+		return nil, status.Error(codes.NotFound, "pipeline not found")
+	}
+	if err := s.db.WithContext(ctx).Unscoped().Model(&models.Pipeline{}).
+		Where("id = ?", req.GetId()).
+		Update("deleted_at", nil).Error; err != nil {
+		return nil, grpcErr(err)
+	}
+	pipeline.DeletedAt = gorm.DeletedAt{}
+	defs, err := s.loadPipelineJobDefinitions(ctx, pipeline.ID)
+	if err != nil {
+		return nil, grpcErr(err)
+	}
+	pipeline.Jobs = defs
+	s.hydratePipelineLabels(ctx, &pipeline)
+	return toProtoPipeline(&pipeline), nil
+}
+
+// GetDeletedPipeline fetches a soft-deleted pipeline by id (Unscoped), so the
+// UI can show its name on the post-delete page. NotFound when the pipeline
+// is live or does not exist.
+func (s *Server) GetDeletedPipeline(ctx context.Context, req *dbpb.GetDeletedPipelineRequest) (*dbpb.Pipeline, error) {
+	var pipeline models.Pipeline
+	if err := s.db.WithContext(ctx).Unscoped().First(&pipeline, req.GetId()).Error; err != nil {
+		return nil, grpcErr(err)
+	}
+	if pipeline.DeletedAt.Time.IsZero() {
+		return nil, status.Error(codes.NotFound, "pipeline not found")
+	}
+	s.hydratePipelineLabels(ctx, &pipeline)
+	return toProtoPipeline(&pipeline), nil
 }
 
 // ---------------------------------------------------------------------------

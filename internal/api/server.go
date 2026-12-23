@@ -302,6 +302,11 @@ func (s *Server) Handler() http.Handler {
 	// definition body), so a cosmetic relabel does not churn the pipeline's
 	// version history the way a full PUT does.
 	mux.HandleFunc("PATCH /api/pipelines/{id}", s.patchPipeline)
+	// Soft-delete + restore: a deleted pipeline disappears from the list and
+	// starts no new runs, but its definitions, runs, and history stay intact
+	// until restored.
+	mux.HandleFunc("DELETE /api/pipelines/{id}", s.deletePipeline)
+	mux.HandleFunc("POST /api/pipelines/{id}/restore", s.restorePipeline)
 
 	// Pipeline runs (F-07): triggering a pipeline creates a run and its job
 	// instances (via the scheduler); runs are listed and fetched via the
@@ -894,9 +899,73 @@ func (s *Server) getPipeline(w http.ResponseWriter, r *http.Request) {
 	}
 	pipeline, err := s.clients.Database.GetPipeline(r.Context(), &dbpb.GetPipelineRequest{Id: pipelineID})
 	if err != nil {
+		// A soft-deleted pipeline is invisible to GetPipeline: surface it as
+		// a deleted tombstone (with its name) so the UI can show the
+		// post-delete page with an Undelete button instead of a bare 404.
+		if status.Code(err) == codes.NotFound {
+			if deleted, derr := s.clients.Database.GetDeletedPipeline(r.Context(), &dbpb.GetDeletedPipelineRequest{Id: pipelineID}); derr == nil {
+				writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "id": deleted.GetId(), "name": deleted.GetName()})
+				return
+			}
+		}
 		grpcError(w, err)
 		return
 	}
+	writeJSON(w, http.StatusOK, pipeline)
+}
+
+// deletePipeline soft-deletes a pipeline (pipelines.can-delete): it
+// disappears from the list and starts no new runs, but its definitions,
+// runs, and version history stay intact for a restore.
+func (s *Server) deletePipeline(w http.ResponseWriter, r *http.Request) {
+	pipelineID, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	if !s.requirePermission(w, r, authz.PermPipelinesDelete, authz.Resource{PipelineID: pipelineID}) {
+		return
+	}
+	oldPipeline, _ := s.clients.Database.GetPipeline(r.Context(), &dbpb.GetPipelineRequest{Id: pipelineID})
+	if _, err := s.clients.Database.DeletePipeline(r.Context(), &dbpb.DeletePipelineRequest{Id: pipelineID}); err != nil {
+		grpcError(w, err)
+		return
+	}
+	s.recordAudit(r, audit.Event{
+		Action:     audit.ActionPipelineDelete,
+		TargetKind: audit.TargetPipeline,
+		TargetID:   strconv.FormatInt(pipelineID, 10),
+		TargetName: oldPipeline.GetName(),
+		PipelineID: pipelineID,
+		Outcome:    audit.OutcomeSuccess,
+		OldValue:   auditPipelineValue(oldPipeline),
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "id": pipelineID, "name": oldPipeline.GetName()})
+}
+
+// restorePipeline clears a soft-deleted pipeline's tombstone, making it
+// visible and runnable again exactly as it was.
+func (s *Server) restorePipeline(w http.ResponseWriter, r *http.Request) {
+	pipelineID, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	if !s.requirePermission(w, r, authz.PermPipelinesDelete, authz.Resource{PipelineID: pipelineID}) {
+		return
+	}
+	pipeline, err := s.clients.Database.RestorePipeline(r.Context(), &dbpb.RestorePipelineRequest{Id: pipelineID})
+	if err != nil {
+		grpcError(w, err)
+		return
+	}
+	s.recordAudit(r, audit.Event{
+		Action:     audit.ActionPipelineRestore,
+		TargetKind: audit.TargetPipeline,
+		TargetID:   strconv.FormatInt(pipelineID, 10),
+		TargetName: pipeline.GetName(),
+		PipelineID: pipelineID,
+		Outcome:    audit.OutcomeSuccess,
+		NewValue:   auditPipelineValue(pipeline),
+	})
 	writeJSON(w, http.StatusOK, pipeline)
 }
 

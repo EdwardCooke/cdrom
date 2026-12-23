@@ -7,9 +7,9 @@ import {createRoot} from 'react-dom/client';
 // ThemeProvider via data-color-mode) resolves.
 import '@primer/primitives/dist/css/functional/themes/light.css';
 import '@primer/primitives/dist/css/functional/themes/dark.css';
-import {BaseStyles, Banner, Button, TextInput, Textarea, ThemeProvider, ToggleSwitch, UnderlineNav, VisuallyHidden} from '@primer/react';
+import {BaseStyles, Banner, Button, Dialog, TextInput, Textarea, ThemeProvider, ToggleSwitch, UnderlineNav, VisuallyHidden} from '@primer/react';
 import {SelectPicker} from './select-picker';
-import {GearIcon, GitBranchIcon, KeyIcon, LockIcon, OrganizationIcon, PackageIcon, PencilIcon, PersonIcon, PlusIcon, PlayIcon, RocketIcon, ShieldIcon, ShieldLockIcon, SyncIcon} from '@primer/octicons-react';
+import {GearIcon, GitBranchIcon, KeyIcon, LockIcon, OrganizationIcon, PackageIcon, PencilIcon, PersonIcon, PlayIcon, PlusIcon, RocketIcon, ShieldIcon, ShieldLockIcon, SyncIcon, TrashIcon} from '@primer/octicons-react';
 import Auth from './auth';
 import CreatePipeline from './create-pipeline';
 import Environments from './environments';
@@ -363,6 +363,13 @@ function App() {
 function PipelineView({id, tab, pipelines, sourceByPipeline, systemInfo, onChange, onBack}) {
   const pipeline = pipelines.find(candidate => String(pipelineId(candidate)) === String(id));
   const source = sourceByPipeline.get(String(id));
+  // The just-deleted state: after a delete, the page stays mounted (the
+  // pipeline is gone from the list, so a re-fetch would unmount it) and shows
+  // an Undelete button instead. Navigating away drops the state — the
+  // pipeline is gone for good until restored through the API.
+  const [deleted, setDeleted] = useState(null);
+  const [restoring, setRestoring] = useState(false);
+  const [restoreError, setRestoreError] = useState('');
   const [activeTab, setActiveTab] = useState(tab === 'settings' ? 'settings' : 'runs');
   // A route change that re-points at ANOTHER pipeline (or re-aliases this
   // one through a legacy path) re-seeds the tab: the seed effect below keys
@@ -412,6 +419,24 @@ function PipelineView({id, tab, pipelines, sourceByPipeline, systemInfo, onChang
     }
   }
 
+  async function restorePipeline() {
+    setRestoring(true);
+    setRestoreError('');
+    try {
+      const response = await fetch(`/api/pipelines/${encodeURIComponent(id)}/restore`, {method: 'POST'});
+      if (!response.ok) {
+        const detail = await response.json().catch(() => null);
+        throw new Error(detail?.error || `Request failed (${response.status})`);
+      }
+      setDeleted(null);
+      onChange();
+    } catch (reason) {
+      setRestoreError(reason.message);
+    } finally {
+      setRestoring(false);
+    }
+  }
+
   async function submitPipelineDescription() {
     setSavingDescription(true);
     setDescriptionError('');
@@ -434,6 +459,38 @@ function PipelineView({id, tab, pipelines, sourceByPipeline, systemInfo, onChang
     } finally {
       setSavingDescription(false);
     }
+  }
+
+  // The just-deleted state: the page stays mounted (the pipeline is gone
+  // from the list, so a re-fetch would unmount it) and shows an Undelete
+  // button instead of the pipeline's content. Navigating away drops the
+  // state — the pipeline is gone for good until restored through the API.
+  if (deleted) {
+    return (
+      <div className="deleted-pipeline">
+        <div className="page-heading">
+          <div>
+            <div className="eyebrow">WORKSPACE / PIPELINES / VIEW</div>
+            <h1 className="run-title-unnamed">“{deleted.name}” has been deleted</h1>
+            <p className="subtitle">The pipeline is hidden and starts no new runs. Its definitions, runs, and history are intact.</p>
+          </div>
+          <div className="heading-actions">
+            <Button onClick={onBack}>Back</Button>
+          </div>
+        </div>
+        <Banner
+          variant="warning"
+          title="This pipeline has been deleted"
+          description="Undelete to bring it back exactly as it was. Leaving this page drops the undelete offer — the pipeline stays deleted until restored through the API."
+        />
+        <div className="deleted-pipeline-actions">
+          <Button variant="primary" disabled={restoring} onClick={restorePipeline}>
+            {restoring ? 'Restoring…' : 'Undelete'}
+          </Button>
+          {restoreError && <span className="run-rename-error">{restoreError}</span>}
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -574,16 +631,116 @@ function PipelineView({id, tab, pipelines, sourceByPipeline, systemInfo, onChang
             onChange={onChange}
           />
           {/* The DANGER ZONE, at the bottom like GitHub's settings page:
-              the destructive-ish controls (disabling the pipeline) live
-              apart from the routine configuration above. */}
+              the destructive-ish controls (disabling / deleting the
+              pipeline) live apart from the routine configuration above. */}
           <div className="danger-zone">
             <h2 className="danger-zone-heading">Danger</h2>
             <PipelineEnabledToggle
               pipeline={pipeline}
               onChange={onChange}
             />
+            <PipelineDeleteCard
+              pipeline={pipeline}
+              onDeleted={deletedInfo => setDeleted(deletedInfo)}
+            />
           </div>
         </div>
+      )}
+    </>
+  );
+}
+
+// The pipeline's DELETE card, in the Settings tab's Danger zone: a
+// confirmation dialog requiring the pipeline's NAME to be typed (the name
+// is shown in the dialog text so it can be copied and pasted). Deleting is a
+// soft-delete: the pipeline disappears from the list and starts no new
+// runs, but its definitions, runs, and history stay intact for a restore.
+function PipelineDeleteCard({pipeline, onDeleted}) {
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState('');
+  const name = pipelineName(pipeline);
+
+  async function confirmDelete() {
+    if (nameDraft.trim() !== name) {
+      setError(`Type the pipeline name exactly: “${name}”.`);
+      return;
+    }
+    setDeleting(true);
+    setError('');
+    try {
+      const response = await fetch(`/api/pipelines/${encodeURIComponent(pipelineId(pipeline))}`, {method: 'DELETE'});
+      if (!response.ok) {
+        const detail = await response.json().catch(() => null);
+        throw new Error(detail?.error || `Request failed (${response.status})`);
+      }
+      setDialogOpen(false);
+      onDeleted(await response.json());
+    } catch (reason) {
+      setError(reason.message);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <>
+      <div className="danger-zone-card">
+        <div className="danger-zone-card-body">
+          <h3 className="danger-zone-card-title">Delete pipeline</h3>
+          <p className="danger-zone-card-text">
+            Delete “{name}”. It disappears from the list and starts no new runs. Its definitions, runs, and history are kept and can be restored.
+          </p>
+        </div>
+        <div className="danger-zone-card-action">
+          <Button size="small" variant="danger" leadingVisual={TrashIcon} disabled={deleting} onClick={() => {setNameDraft(''); setError(''); setDialogOpen(true);}}>
+            Delete pipeline
+          </Button>
+        </div>
+      </div>
+      {dialogOpen && (
+        <Dialog
+          title="Delete pipeline"
+          subtitle={`This deletes “${name}”. It disappears from the list and starts no new runs. Its definitions, runs, and history are kept and can be restored.`}
+          width="medium"
+          onClose={() => setDialogOpen(false)}
+          footerButtons={[
+            {
+              content: 'Cancel',
+              buttonType: 'default',
+              onClick: () => setDialogOpen(false),
+            },
+            {
+              content: deleting ? 'Deleting…' : 'Delete pipeline',
+              buttonType: 'danger',
+              disabled: deleting || nameDraft.trim() !== name,
+              onClick: confirmDelete,
+            },
+          ]}
+        >
+          <Dialog.Body>
+            <div className="field">
+              <label htmlFor="delete-pipeline-name">Type the pipeline name to confirm</label>
+              <TextInput
+                id="delete-pipeline-name"
+                autoFocus
+                value={nameDraft}
+                placeholder={name}
+                disabled={deleting}
+                aria-label="Type the pipeline name to confirm"
+                onChange={event => setNameDraft(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === 'Enter' && nameDraft.trim() === name) {
+                    event.preventDefault();
+                    confirmDelete();
+                  }
+                }}
+              />
+              {error && <span className="run-rename-error">{error}</span>}
+            </div>
+          </Dialog.Body>
+        </Dialog>
       )}
     </>
   );

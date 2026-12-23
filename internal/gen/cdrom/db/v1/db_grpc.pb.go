@@ -25,6 +25,8 @@ const (
 	Database_ListPipelines_FullMethodName                   = "/cdrom.db.v1.Database/ListPipelines"
 	Database_UpdatePipeline_FullMethodName                  = "/cdrom.db.v1.Database/UpdatePipeline"
 	Database_DeletePipeline_FullMethodName                  = "/cdrom.db.v1.Database/DeletePipeline"
+	Database_RestorePipeline_FullMethodName                 = "/cdrom.db.v1.Database/RestorePipeline"
+	Database_GetDeletedPipeline_FullMethodName              = "/cdrom.db.v1.Database/GetDeletedPipeline"
 	Database_TriggerRun_FullMethodName                      = "/cdrom.db.v1.Database/TriggerRun"
 	Database_CreateRun_FullMethodName                       = "/cdrom.db.v1.Database/CreateRun"
 	Database_GetRun_FullMethodName                          = "/cdrom.db.v1.Database/GetRun"
@@ -218,7 +220,17 @@ type DatabaseClient interface {
 	GetPipeline(ctx context.Context, in *GetPipelineRequest, opts ...grpc.CallOption) (*Pipeline, error)
 	ListPipelines(ctx context.Context, in *ListPipelinesRequest, opts ...grpc.CallOption) (*ListPipelinesResponse, error)
 	UpdatePipeline(ctx context.Context, in *UpdatePipelineRequest, opts ...grpc.CallOption) (*Pipeline, error)
+	// DeletePipeline soft-deletes a pipeline (a tombstone on the row): it
+	// disappears from ListPipelines / GetPipeline and starts no new runs, but
+	// its definitions, runs, and version history stay intact for a restore.
 	DeletePipeline(ctx context.Context, in *DeletePipelineRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// RestorePipeline clears a soft-deleted pipeline's tombstone, making it
+	// visible and runnable again exactly as it was.
+	RestorePipeline(ctx context.Context, in *RestorePipelineRequest, opts ...grpc.CallOption) (*Pipeline, error)
+	// GetDeletedPipeline fetches a soft-deleted pipeline by id (Unscoped), so
+	// the UI can show its name on the post-delete page. NotFound when the
+	// pipeline is live or does not exist.
+	GetDeletedPipeline(ctx context.Context, in *GetDeletedPipelineRequest, opts ...grpc.CallOption) (*Pipeline, error)
 	// TriggerRun atomically claims a trigger-fired run (F-09): it creates a
 	// PipelineRun (triggered by the named trigger of the pipeline) and one job
 	// instance per job definition, exactly like CreateRun, but only if no run
@@ -1145,6 +1157,26 @@ func (c *databaseClient) DeletePipeline(ctx context.Context, in *DeletePipelineR
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(emptypb.Empty)
 	err := c.cc.Invoke(ctx, Database_DeletePipeline_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *databaseClient) RestorePipeline(ctx context.Context, in *RestorePipelineRequest, opts ...grpc.CallOption) (*Pipeline, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Pipeline)
+	err := c.cc.Invoke(ctx, Database_RestorePipeline_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *databaseClient) GetDeletedPipeline(ctx context.Context, in *GetDeletedPipelineRequest, opts ...grpc.CallOption) (*Pipeline, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Pipeline)
+	err := c.cc.Invoke(ctx, Database_GetDeletedPipeline_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -2917,7 +2949,17 @@ type DatabaseServer interface {
 	GetPipeline(context.Context, *GetPipelineRequest) (*Pipeline, error)
 	ListPipelines(context.Context, *ListPipelinesRequest) (*ListPipelinesResponse, error)
 	UpdatePipeline(context.Context, *UpdatePipelineRequest) (*Pipeline, error)
+	// DeletePipeline soft-deletes a pipeline (a tombstone on the row): it
+	// disappears from ListPipelines / GetPipeline and starts no new runs, but
+	// its definitions, runs, and version history stay intact for a restore.
 	DeletePipeline(context.Context, *DeletePipelineRequest) (*emptypb.Empty, error)
+	// RestorePipeline clears a soft-deleted pipeline's tombstone, making it
+	// visible and runnable again exactly as it was.
+	RestorePipeline(context.Context, *RestorePipelineRequest) (*Pipeline, error)
+	// GetDeletedPipeline fetches a soft-deleted pipeline by id (Unscoped), so
+	// the UI can show its name on the post-delete page. NotFound when the
+	// pipeline is live or does not exist.
+	GetDeletedPipeline(context.Context, *GetDeletedPipelineRequest) (*Pipeline, error)
 	// TriggerRun atomically claims a trigger-fired run (F-09): it creates a
 	// PipelineRun (triggered by the named trigger of the pipeline) and one job
 	// instance per job definition, exactly like CreateRun, but only if no run
@@ -3815,6 +3857,12 @@ func (UnimplementedDatabaseServer) UpdatePipeline(context.Context, *UpdatePipeli
 func (UnimplementedDatabaseServer) DeletePipeline(context.Context, *DeletePipelineRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeletePipeline not implemented")
 }
+func (UnimplementedDatabaseServer) RestorePipeline(context.Context, *RestorePipelineRequest) (*Pipeline, error) {
+	return nil, status.Error(codes.Unimplemented, "method RestorePipeline not implemented")
+}
+func (UnimplementedDatabaseServer) GetDeletedPipeline(context.Context, *GetDeletedPipelineRequest) (*Pipeline, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetDeletedPipeline not implemented")
+}
 func (UnimplementedDatabaseServer) TriggerRun(context.Context, *TriggerRunRequest) (*TriggerRunResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method TriggerRun not implemented")
 }
@@ -4447,6 +4495,42 @@ func _Database_DeletePipeline_Handler(srv interface{}, ctx context.Context, dec 
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(DatabaseServer).DeletePipeline(ctx, req.(*DeletePipelineRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Database_RestorePipeline_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RestorePipelineRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DatabaseServer).RestorePipeline(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Database_RestorePipeline_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DatabaseServer).RestorePipeline(ctx, req.(*RestorePipelineRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Database_GetDeletedPipeline_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetDeletedPipelineRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DatabaseServer).GetDeletedPipeline(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Database_GetDeletedPipeline_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DatabaseServer).GetDeletedPipeline(ctx, req.(*GetDeletedPipelineRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -7627,6 +7711,14 @@ var Database_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DeletePipeline",
 			Handler:    _Database_DeletePipeline_Handler,
+		},
+		{
+			MethodName: "RestorePipeline",
+			Handler:    _Database_RestorePipeline_Handler,
+		},
+		{
+			MethodName: "GetDeletedPipeline",
+			Handler:    _Database_GetDeletedPipeline_Handler,
 		},
 		{
 			MethodName: "TriggerRun",

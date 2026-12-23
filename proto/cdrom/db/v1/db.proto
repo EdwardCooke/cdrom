@@ -21,7 +21,17 @@ service Database {
   rpc GetPipeline(GetPipelineRequest) returns (Pipeline);
   rpc ListPipelines(ListPipelinesRequest) returns (ListPipelinesResponse);
   rpc UpdatePipeline(UpdatePipelineRequest) returns (Pipeline);
+  // DeletePipeline soft-deletes a pipeline (a tombstone on the row): it
+  // disappears from ListPipelines / GetPipeline and starts no new runs, but
+  // its definitions, runs, and version history stay intact for a restore.
   rpc DeletePipeline(DeletePipelineRequest) returns (google.protobuf.Empty);
+  // RestorePipeline clears a soft-deleted pipeline's tombstone, making it
+  // visible and runnable again exactly as it was.
+  rpc RestorePipeline(RestorePipelineRequest) returns (Pipeline);
+  // GetDeletedPipeline fetches a soft-deleted pipeline by id (Unscoped), so
+  // the UI can show its name on the post-delete page. NotFound when the
+  // pipeline is live or does not exist.
+  rpc GetDeletedPipeline(GetDeletedPipelineRequest) returns (Pipeline);
   // TriggerRun atomically claims a trigger-fired run (F-09): it creates a
   // PipelineRun (triggered by the named trigger of the pipeline) and one job
   // instance per job definition, exactly like CreateRun, but only if no run
@@ -1472,6 +1482,14 @@ message UpdatePipelineRequest {
 }
 
 message DeletePipelineRequest {
+  int64 id = 1;
+}
+
+message RestorePipelineRequest {
+  int64 id = 1;
+}
+
+message GetDeletedPipelineRequest {
   int64 id = 1;
 }
 

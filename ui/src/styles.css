@@ -280,6 +280,11 @@ h2 { font-size: 16px; margin: 0; }
 .danger-zone-card-title { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
 .danger-zone-card-text { margin: 0; font-size: 13px; color: var(--app-text-muted); }
 .danger-zone-card-action { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; }
+/* The Danger zone's delete card sits below the Enabled toggle, separated
+   from it by the same breathing room as the other Settings sections. */
+.danger-zone .danger-zone-card + .danger-zone-card { margin-top: 12px; }
+/* The just-deleted pipeline page: a warning banner + Undelete action. */
+.deleted-pipeline-actions { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
 .pipeline-labels { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .label-chip { display: inline-flex; align-items: baseline; gap: 4px; padding: 2px 8px; border: 1px solid var(--app-border); border-radius: 12px; background: var(--app-chip-bg); font-size: 12px; color: var(--app-text-muted); }
 .label-chip-key { font-weight: 600; color: var(--app-text); }

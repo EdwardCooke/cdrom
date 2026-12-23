@@ -137,6 +137,9 @@ const (
 	ActionPipelineCreate = "pipeline.create"
 	ActionPipelineUpdate = "pipeline.update"
 	ActionPipelineDelete = "pipeline.delete"
+	// ActionPipelineRestore restores a soft-deleted pipeline (clears its
+	// tombstone), making it visible and runnable again.
+	ActionPipelineRestore = "pipeline.restore"
 	// ActionPipelineRename renames a pipeline (the LIGHTWEIGHT door: unlike
 	// pipeline.update it carries ONLY the new name — no definition body — so
 	// a cosmetic relabel does not churn the pipeline's version history).

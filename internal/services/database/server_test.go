@@ -5185,9 +5185,11 @@ func TestListAndGetPipelineVersion(t *testing.T) {
 	}
 }
 
-// TestDeletePipelineCascadesVersions verifies that deleting a pipeline removes
-// its version snapshots (F-11).
-func TestDeletePipelineCascadesVersions(t *testing.T) {
+// TestDeletePipelineSoftDeletes verifies that deleting a pipeline tombstones
+// it (it disappears from GetPipeline / ListPipelines and starts no new runs)
+// while its definitions, runs, and version snapshots stay intact, and that
+// RestorePipeline brings it back exactly as it was.
+func TestDeletePipelineSoftDeletes(t *testing.T) {
 	client := startServer(t)
 	ctx := context.Background()
 
@@ -5209,12 +5211,60 @@ func TestDeletePipelineCascadesVersions(t *testing.T) {
 		t.Fatalf("DeletePipeline: %v", err)
 	}
 
-	list, err := client.ListPipelineVersions(ctx, &dbpb.ListPipelineVersionsRequest{PipelineId: pipeline.GetId()})
+	// Invisible to the live reads.
+	if _, err := client.GetPipeline(ctx, &dbpb.GetPipelineRequest{Id: pipeline.GetId()}); status.Code(err) != codes.NotFound {
+		t.Errorf("GetPipeline after delete error = %v, want NotFound", err)
+	}
+	list, err := client.ListPipelines(ctx, &dbpb.ListPipelinesRequest{})
+	if err != nil {
+		t.Fatalf("ListPipelines: %v", err)
+	}
+	for _, p := range list.GetPipelines() {
+		if p.GetId() == pipeline.GetId() {
+			t.Errorf("deleted pipeline %d still listed", pipeline.GetId())
+		}
+	}
+	// No new runs start.
+	if _, err := client.CreateRun(ctx, &dbpb.CreateRunRequest{PipelineId: pipeline.GetId(), Trigger: "manual"}); status.Code(err) != codes.NotFound {
+		t.Errorf("CreateRun after delete error = %v, want NotFound", err)
+	}
+	// The tombstone is fetchable by name, and the history is intact.
+	deleted, err := client.GetDeletedPipeline(ctx, &dbpb.GetDeletedPipelineRequest{Id: pipeline.GetId()})
+	if err != nil {
+		t.Fatalf("GetDeletedPipeline: %v", err)
+	}
+	if deleted.GetName() != "deploy v2" {
+		t.Errorf("deleted pipeline name = %q, want %q", deleted.GetName(), "deploy v2")
+	}
+	versions, err := client.ListPipelineVersions(ctx, &dbpb.ListPipelineVersionsRequest{PipelineId: pipeline.GetId()})
 	if err != nil {
 		t.Fatalf("ListPipelineVersions: %v", err)
 	}
-	if got := len(list.GetVersions()); got != 0 {
-		t.Errorf("deleted pipeline still has %d versions, want 0", got)
+	if got := len(versions.GetVersions()); got != 2 {
+		t.Errorf("deleted pipeline has %d versions, want 2 (history preserved)", got)
+	}
+	// A second delete is NotFound.
+	if _, err := client.DeletePipeline(ctx, &dbpb.DeletePipelineRequest{Id: pipeline.GetId()}); status.Code(err) != codes.NotFound {
+		t.Errorf("second DeletePipeline error = %v, want NotFound", err)
+	}
+
+	// Restore brings it back exactly as it was.
+	restored, err := client.RestorePipeline(ctx, &dbpb.RestorePipelineRequest{Id: pipeline.GetId()})
+	if err != nil {
+		t.Fatalf("RestorePipeline: %v", err)
+	}
+	if restored.GetName() != "deploy v2" || restored.GetVersion() != 2 {
+		t.Errorf("restored pipeline = %q v%d, want %q v2", restored.GetName(), restored.GetVersion(), "deploy v2")
+	}
+	if _, err := client.GetPipeline(ctx, &dbpb.GetPipelineRequest{Id: pipeline.GetId()}); err != nil {
+		t.Errorf("GetPipeline after restore: %v", err)
+	}
+	if _, err := client.CreateRun(ctx, &dbpb.CreateRunRequest{PipelineId: pipeline.GetId(), Trigger: "manual"}); err != nil {
+		t.Errorf("CreateRun after restore: %v", err)
+	}
+	// Restoring a live pipeline is NotFound.
+	if _, err := client.RestorePipeline(ctx, &dbpb.RestorePipelineRequest{Id: pipeline.GetId()}); status.Code(err) != codes.NotFound {
+		t.Errorf("second RestorePipeline error = %v, want NotFound", err)
 	}
 }
 
