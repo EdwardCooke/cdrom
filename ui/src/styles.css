@@ -182,6 +182,14 @@ h2 { font-size: 16px; margin: 0; }
 .error { color: var(--app-error); }
 .pipeline-item { border-bottom: 1px solid var(--app-border); }
 .pipeline-item:last-child { border-bottom: 0; }
+/* Every list row in a .pipeline-list gets the same separator line the
+   pipelines list draws via .pipeline-item — users, environments, roles,
+   bindings, service accounts, source credentials, and runs. The pipelines
+   list's own rows are wrapped in .pipeline-item (not direct children), so
+   they keep their single border; the :last-child reset keeps the last row
+   flush with the container's bottom edge. */
+.pipeline-list > .pipeline-row { border-bottom: 1px solid var(--app-border); }
+.pipeline-list > .pipeline-row:last-child { border-bottom: 0; }
 .pipeline-row { display: flex; align-items: center; gap: 14px; padding: 20px; font-size: 14px; }
 .pipeline-row p { margin: 4px 0 0; color: var(--app-text-muted); }
 .pipeline-icon { color: var(--app-accent); }
