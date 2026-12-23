@@ -97,7 +97,12 @@ function App() {
         if (!Array.isArray(pipelineList) || !Array.isArray(sourceList)) {
           throw new Error('Unexpected response from the API');
         }
-        setPipelines(pipelineList);
+        // The pipeline list is always alphabetical by name, case-insensitively
+        // (localeCompare with sensitivity: 'base' folds case, so "Beta" sorts
+        // between "alpha" and "gamma" rather than before all lowercase names).
+        // Sort a copy so the API's order is never mutated in place.
+        setPipelines([...pipelineList].sort((a, b) =>
+          String(pipelineName(a) ?? '').localeCompare(String(pipelineName(b) ?? ''), undefined, {sensitivity: 'base'})));
         setSources(sourceList);
         setStatus('ready');
       })
