@@ -21,6 +21,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"cdrom/internal/executor"
 
@@ -166,7 +167,7 @@ func runShellStep(ctx context.Context, step *dbpb.JobStep, logger *slog.Logger) 
 			preamble.WriteString("workdir: " + workdir + "\n")
 		}
 		preamble.WriteString(divider + "\n")
-		sink.WriteStepOutput(stepName, "stdout", []byte(preamble.String()))
+		sink.WriteStepOutput(stepName, "stdout", []byte(preamble.String()), time.Now().UTC())
 	}
 
 	if err := cmd.Start(); err != nil {
@@ -224,15 +225,19 @@ func runShellStep(ctx context.Context, step *dbpb.JobStep, logger *slog.Logger) 
 // sendToLogs copies from src to both local (the target's own stream) and to
 // sink (attributed to stepName/stream). It runs until src is exhausted (the
 // command's pipe closes). Writes to the sink are best-effort: the sink drops
-// output it cannot keep up with, so this never blocks the command.
+// output it cannot keep up with, so this never blocks the command. Each read
+// is stamped with the MOMENT it was read (the closest approximation of when
+// the command produced it — the pipe delivers output as it is written), so
+// the API can persist per-line timestamps for the UI.
 func sendToLogs(src io.Reader, sink executor.LogSink, stepName string, stream string) {
 	buffer := make([]byte, 32*1024)
 	for {
 		n, err := src.Read(buffer)
 		if n > 0 {
 			data := buffer[:n]
-			// Stream to the API (best-effort, non-blocking).
-			sink.WriteStepOutput(stepName, stream, data)
+			// Stream to the API (best-effort, non-blocking), stamped with the
+			// read's wall-clock time (UTC).
+			sink.WriteStepOutput(stepName, stream, data, time.Now().UTC())
 		}
 		if err != nil {
 			return

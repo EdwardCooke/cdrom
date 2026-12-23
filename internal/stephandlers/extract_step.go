@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"time"
 
 	"cdrom/internal/executor"
 
@@ -92,7 +93,7 @@ func runExtractStep(ctx context.Context, step *dbpb.JobStep, logger *slog.Logger
 		if stats.Stripped > 0 {
 			msg += fmt.Sprintf("[ stripped=%d]", stats.Stripped)
 		}
-		sink.WriteStepOutput(stepName, "stdout", []byte(msg+"\n"))
+		sink.WriteStepOutput(stepName, "stdout", []byte(msg+"\n"), time.Now().UTC())
 	}
 	logger.Info("executor: extracted archive", "archive", archive, "format", stats.Format, "dest", stats.Dest, "members", stats.Members, "stripped", stats.Stripped)
 	return writeStepOutput(step, "dest", stats.Dest)

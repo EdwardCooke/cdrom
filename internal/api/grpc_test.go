@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	apipb "cdrom/internal/gen/cdrom/api/v1"
 	artifactspb "cdrom/internal/gen/cdrom/artifacts/v1"
@@ -146,6 +147,10 @@ func TestStreamJobLogsPersistsAndPublishes(t *testing.T) {
 	client := startAPIServer(t, artifacts, hub, db)
 	ctx := context.Background()
 
+	// A FIXED emission time so the persisted stamps are deterministic.
+	emit := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	stamp := emit.UTC().Format(logTimestampLayout) + " │ "
+
 	stream, err := client.StreamJobLogs(ctx)
 	if err != nil {
 		t.Fatalf("StreamJobLogs: %v", err)
@@ -154,6 +159,7 @@ func TestStreamJobLogsPersistsAndPublishes(t *testing.T) {
 	if err := stream.Send(&apipb.JobLogChunk{
 		Metadata: &apipb.JobLogMetadata{JobId: 42, StepName: "step0", Stream: apipb.JobLogStream_JOB_LOG_STREAM_STDOUT},
 		Data:     []byte("hello "),
+		EmittedAt: timestamppb.New(emit),
 	}); err != nil {
 		t.Fatalf("send: %v", err)
 	}
@@ -161,6 +167,7 @@ func TestStreamJobLogsPersistsAndPublishes(t *testing.T) {
 	if err := stream.Send(&apipb.JobLogChunk{
 		Metadata: &apipb.JobLogMetadata{JobId: 42, StepName: "step0", Stream: apipb.JobLogStream_JOB_LOG_STREAM_STDOUT},
 		Data:     []byte("world"),
+		EmittedAt: timestamppb.New(emit),
 	}); err != nil {
 		t.Fatalf("send: %v", err)
 	}
@@ -168,6 +175,7 @@ func TestStreamJobLogsPersistsAndPublishes(t *testing.T) {
 	if err := stream.Send(&apipb.JobLogChunk{
 		Metadata: &apipb.JobLogMetadata{JobId: 42, StepName: "step1", Stream: apipb.JobLogStream_JOB_LOG_STREAM_STDERR},
 		Data:     []byte("boom"),
+		EmittedAt: timestamppb.New(emit),
 	}); err != nil {
 		t.Fatalf("send: %v", err)
 	}
@@ -179,15 +187,17 @@ func TestStreamJobLogsPersistsAndPublishes(t *testing.T) {
 		t.Errorf("received = %d, want %d", resp.GetReceived(), want)
 	}
 
-	// The API persisted one file per step plus the combined job.log.
-	if got := readLog(t, client, "42", "step0.log"); got != "hello world" {
-		t.Errorf("step0.log = %q, want %q", got, "hello world")
+	// The API persisted one file per step plus the combined job.log, each
+	// line carrying its RFC3339-millis emission stamp. "hello " + "world" is
+	// ONE unterminated line (stamped once, at its start); "boom" is its own.
+	if got := readLog(t, client, "42", "step0.log"); got != stamp+"hello world" {
+		t.Errorf("step0.log = %q, want %q", got, stamp+"hello world")
 	}
-	if got := readLog(t, client, "42", "step1.log"); got != "boom" {
-		t.Errorf("step1.log = %q, want %q", got, "boom")
+	if got := readLog(t, client, "42", "step1.log"); got != stamp+"boom" {
+		t.Errorf("step1.log = %q, want %q", got, stamp+"boom")
 	}
-	if got := readLog(t, client, "42", jobLogName); got != "hello worldboom" {
-		t.Errorf("job.log = %q, want %q", got, "hello worldboom")
+	if got := readLog(t, client, "42", jobLogName); got != stamp+"hello world"+stamp+"boom" {
+		t.Errorf("job.log = %q, want %q", got, stamp+"hello world"+stamp+"boom")
 	}
 
 	// The API published a job_log event per chunk.
@@ -420,30 +430,35 @@ func TestHandleLogChunkRidesOutArtifactsOutage(t *testing.T) {
 	ctx := context.Background()
 
 	var received int64
+	stampers := map[string]*logLineStamper{}
+	emit := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
 	// A chunk that persists fine (artifacts is up).
-	if err := srv.handleLogChunk(ctx, 50, &apipb.JobLogMetadata{JobId: 50, StepName: "step0", Stream: apipb.JobLogStream_JOB_LOG_STREAM_STDOUT}, []byte("ok\n"), &received, nil); err != nil {
+	if err := srv.handleLogChunk(ctx, 50, &apipb.JobLogMetadata{JobId: 50, StepName: "step0", Stream: apipb.JobLogStream_JOB_LOG_STREAM_STDOUT}, []byte("ok\n"), emit, &received, nil, stampers); err != nil {
 		t.Fatalf("handleLogChunk (ok): %v", err)
 	}
 	// Simulate the artifacts service going down.
 	fake.setFailAppend(true)
 	// A chunk sent during the outage: the API retries, exhausts the budget,
 	// and drops it — but handleLogChunk returns nil, so the stream survives.
-	if err := srv.handleLogChunk(ctx, 50, nil, []byte("lost\n"), &received, nil); err != nil {
+	if err := srv.handleLogChunk(ctx, 50, nil, []byte("lost\n"), emit, &received, nil, stampers); err != nil {
 		t.Fatalf("handleLogChunk (lost) must not fail the stream: %v", err)
 	}
 	// The artifacts service recovers.
 	fake.setFailAppend(false)
 	// A chunk sent after recovery is persisted.
-	if err := srv.handleLogChunk(ctx, 50, &apipb.JobLogMetadata{JobId: 50, StepName: "step0", Stream: apipb.JobLogStream_JOB_LOG_STREAM_STDOUT}, []byte("back\n"), &received, nil); err != nil {
+	if err := srv.handleLogChunk(ctx, 50, &apipb.JobLogMetadata{JobId: 50, StepName: "step0", Stream: apipb.JobLogStream_JOB_LOG_STREAM_STDOUT}, []byte("back\n"), emit, &received, nil, stampers); err != nil {
 		t.Fatalf("handleLogChunk (back): %v", err)
 	}
 
-	// The dropped chunk is absent; the pre- and post-outage chunks are present.
+	// The dropped chunk is absent; the pre- and post-outage chunks are present
+	// (each line carries its RFC3339-millis emission stamp).
+	wantStamp := emit.UTC().Format(logTimestampLayout) + " │ "
 	reader := startAPIServer(t, real, nil, db)
-	if got := readLog(t, reader, "50", "step0.log"); got != "ok\nback\n" {
-		t.Errorf("step0.log = %q, want %q", got, "ok\nback\n")
+	if got := readLog(t, reader, "50", "step0.log"); got != wantStamp+"ok\n"+wantStamp+"back\n" {
+		t.Errorf("step0.log = %q, want %q", got, wantStamp+"ok\n"+wantStamp+"back\n")
 	}
-	// Every chunk is counted as received, even the dropped one.
+	// Every chunk is counted as received, even the dropped one (the RECEIVED
+	// counter tracks the RAW bytes, not the stamped ones).
 	if want := int64(len("ok\n") + len("lost\n") + len("back\n")); received != want {
 		t.Errorf("received = %d, want %d", received, want)
 	}

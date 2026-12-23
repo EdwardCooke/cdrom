@@ -846,6 +846,12 @@ message JobLogMetadata {
 message JobLogChunk {
   JobLogMetadata metadata = 1;
   bytes data = 2;
+  // emitted_at is when the TARGET produced this chunk's output (wall clock,
+  // UTC). The API stamps each persisted LINE with it (RFC3339 millis prefix)
+  // so the UI can offer per-line timestamps; a chunk that carries none (a
+  // legacy target) is stamped with the API's RECEIPT time instead. Optional
+  // so older targets interoperate unchanged.
+  google.protobuf.Timestamp emitted_at = 3;
 }
 
 message StreamJobLogsResponse {

@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"cdrom/internal/executor"
 
@@ -166,7 +167,7 @@ func runPublishArtifactStep(ctx context.Context, step *dbpb.JobStep, logger *slo
 		if stats.Renamed > 0 {
 			msg += fmt.Sprintf(" renamed=%d", stats.Renamed)
 		}
-		sink.WriteStepOutput(stepName, "stdout", []byte(msg+"\n"))
+		sink.WriteStepOutput(stepName, "stdout", []byte(msg+"\n"), time.Now().UTC())
 	}
 	logger.Info("executor: published artifact", "root", stats.Root, "matched", stats.Matched, "excluded", stats.Excluded,
 		"sanitized", stats.Sanitized, "renamed", stats.Renamed, "namespace", namespace, "name", storeName, "size", bytesUploaded)

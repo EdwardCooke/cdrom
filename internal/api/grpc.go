@@ -120,6 +120,73 @@ func agentScopedLogNames(agentName, stepName string) (combined string, step stri
 	return jobLogName + "." + segment, stepName + "." + segment + ".log"
 }
 
+// logTimestampLayout is the persisted per-line timestamp format: RFC3339 with
+// MILLSECOND precision (millisecond granularity is the finest a wall-clock
+// log earns its keep at; microseconds would widen every line for no human
+// benefit). UTC everywhere internally (house rule) — the UI renders it.
+// The stamp is followed by a " │ " separator (space, pipe, space) so the
+// timestamp reads as a distinct gutter column from the log text at a glance
+// — a bare space blends the two together in a mono pane.
+const logTimestampLayout = "2006-01-02T15:04:05.000Z"
+
+// stampLogLines prepends an RFC3339-millis timestamp + " │ " separator to
+// every LINE of a log chunk, so the persisted log is self-describing about
+// WHEN each line was produced (the UI's timestamps toggle is then a pure
+// client-side strip/reveal of the prefix). Chunk-boundary care:
+//   - a chunk that OPENS mid-line (does not start at a line boundary) does
+//     NOT stamp its first fragment — it is the TAIL of the previous chunk's
+//     last line, which was already stamped when that chunk was persisted;
+//   - a chunk that ends WITHOUT a newline leaves its final fragment unstamped
+//     (it may be completed by the next chunk); the NEXT chunk stamps it when
+//     its terminating newline arrives.
+//
+// Because a chunk's fragments may be stamped at DIFFERENT instants (the
+// target batches output; the API stamps on arrival), the stamping state is
+// PER LOG BLOB: the caller threads a *logLineStamper (keyed by the log's
+// name) through the stream, so a blob's line-boundary awareness survives
+// chunk boundaries. emittedAt is the target's emission time for the chunk
+// (zero → the API's receipt time).
+func stampLogLines(st *logLineStamper, data []byte, emittedAt time.Time) []byte {
+	if emittedAt.IsZero() {
+		emittedAt = time.Now().UTC()
+	}
+	prefix := emittedAt.UTC().Format(logTimestampLayout) + " │ "
+	out := make([]byte, 0, len(data)+len(prefix)*(bytes.Count(data, nl)+1))
+	for len(data) > 0 {
+		idx := bytes.IndexByte(data, nl[0])
+		if idx < 0 {
+			// No newline in the remainder: stamp it only when it BEGINS at a
+			// line boundary (otherwise it is a continuation fragment). Whether
+			// stamped or not, the blob is LEFT mid-line: the next chunk's
+			// fragment continues THIS line and must not earn a second stamp.
+			if st.atLineStart {
+				out = append(out, prefix...)
+				st.atLineStart = false
+			}
+			out = append(out, data...)
+			break
+		}
+		line := data[:idx+1] // include the newline
+		if st.atLineStart {
+			out = append(out, prefix...)
+		}
+		out = append(out, line...)
+		data = data[idx+1:]
+		st.atLineStart = true
+	}
+	return out
+}
+
+// logLineStamper tracks a log blob's line-boundary state ACROSS chunks (a
+// chunk may split a line in half; only the fragment that BEGINNS a line earns
+// a stamp). One stamper per (job, log name), guarded by the server mutex.
+type logLineStamper struct {
+	atLineStart bool
+}
+
+// nl is the line-feed byte scanned by stampLogLines.
+var nl = []byte{'\n'}
+
 // appendLogAttempts and appendLogRetryDelay bound how long the API keeps
 // retrying a single log chunk against the artifacts service before giving up
 // (and dropping the chunk). The gRPC channel to the artifacts service
@@ -1402,8 +1469,13 @@ func (s *GRPCServer) StreamJobLogs(stream grpc.ClientStreamingServer[apipb.JobLo
 	// run through it before it is persisted or fanned out, so a secret's
 	// plaintext never reaches the artifacts store or the UI.
 	redactor := s.secretRedactorFor(stream.Context(), jobID)
+	// Per-stream stamping state: the line-boundary tracker for the log this
+	// stream writes (lazily created on the first chunk — the log's name is
+	// only known then). A stream carries ONE step's output, so one stamper
+	// suffices; the map keeps the shape reusable if that ever changes.
+	stampers := map[string]*logLineStamper{}
 	var received int64
-	if err := s.handleLogChunk(stream.Context(), jobID, metadata, first.GetData(), &received, redactor); err != nil {
+	if err := s.handleLogChunk(stream.Context(), jobID, metadata, first.GetData(), first.GetEmittedAt().AsTime(), &received, redactor, stampers); err != nil {
 		return err
 	}
 	for {
@@ -1417,7 +1489,7 @@ func (s *GRPCServer) StreamJobLogs(stream grpc.ClientStreamingServer[apipb.JobLo
 		if size := len(chunk.GetData()); size > maxLogChunkSize {
 			return status.Errorf(codes.InvalidArgument, "log chunk of %d bytes exceeds limit of %d", size, maxLogChunkSize)
 		}
-		if err := s.handleLogChunk(stream.Context(), jobID, chunk.GetMetadata(), chunk.GetData(), &received, redactor); err != nil {
+		if err := s.handleLogChunk(stream.Context(), jobID, chunk.GetMetadata(), chunk.GetData(), chunk.GetEmittedAt().AsTime(), &received, redactor, stampers); err != nil {
 			return err
 		}
 	}
@@ -1438,10 +1510,10 @@ func (s *GRPCServer) StreamJobLogs(stream grpc.ClientStreamingServer[apipb.JobLo
 // within the retry budget, dropped — the stream is never torn down by an
 // artifacts outage. The job_log event is always published so the UI sees the
 // output in real time.
-func (s *GRPCServer) handleLogChunk(ctx context.Context, jobID int64, metadata *apipb.JobLogMetadata, data []byte, received *int64, redactor *secretRedactor) error {
+func (s *GRPCServer) handleLogChunk(ctx context.Context, jobID int64, metadata *apipb.JobLogMetadata, rawData []byte, emittedAt time.Time, received *int64, redactor *secretRedactor, stampers map[string]*logLineStamper) error {
 	// Redact any secret plaintext from the output before it is persisted or
 	// fanned out (F-12). A nil redactor (no secrets) leaves the data as-is.
-	data = redactor.redact(data)
+	data := redactor.redact(rawData)
 	if len(data) == 0 {
 		return nil
 	}
@@ -1461,6 +1533,24 @@ func (s *GRPCServer) handleLogChunk(ctx context.Context, jobID int64, metadata *
 	// "<job>.log.<agent>", per-step "<step>.<agent>.log"); an unstamped chunk
 	// falls back to the job-level names ("job.log", "<step>.log").
 	combinedName, stepLogName := agentScopedLogNames(agentName, stepName)
+	// TIMESTAMP STAMPING: every persisted line gains an RFC3339-millisecond
+	// prefix ("2026-12-23T10:12:49.123Z ") carrying the moment the target
+	// EMITTED the chunk (emittedAt; the API's receipt time when a legacy
+	// target stamps none). Prefixing at WRITE time (not read time) keeps the
+	// persisted bytes self-describing: the UI's timestamps toggle is a pure
+	// client-side transform of the stored text, the cross-pod range-read tail
+	// (F-23) ships the same stamped bytes, and archived attempts (#<gen>)
+	// retain their stamps for free. The line-boundary state is threaded PER
+	// LOG NAME (stampers) so a chunk that splits a line mid-way is stitched
+	// correctly across chunks. The LIVE fan-out event below carries the RAW
+	// (unstamped) data — the UI applies the same prefixing to its appended
+	// chunks, so a toggled-on viewer never double-prefixes.
+	st, ok := stampers[stepLogName]
+	if !ok {
+		st = &logLineStamper{atLineStart: true}
+		stampers[stepLogName] = st
+	}
+	stamped := stampLogLines(st, data, emittedAt)
 	// Persist to the artifacts service: one file per step plus the combined
 	// job log. A nil artifacts client (e.g. in tests) skips persistence but
 	// still fans the output out to the UI. A failure to persist (the artifacts
@@ -1483,10 +1573,10 @@ func (s *GRPCServer) handleLogChunk(ctx context.Context, jobID int64, metadata *
 		// chunk is dropped and the combined log is skipped too — both files
 		// live in the same (unreachable) store, so retrying the second would
 		// only double the time spent blocked on a down service.
-		if _, err := s.appendLogWithRetry(durCtx, jobIDStr, stepLogName, data); err != nil {
+		if _, err := s.appendLogWithRetry(durCtx, jobIDStr, stepLogName, stamped); err != nil {
 			s.logger.Warn("api: dropping log chunk (artifacts unreachable)",
 				"job", jobID, "step", stepName, "err", err)
-		} else if size, err := s.appendLogWithRetry(durCtx, jobIDStr, combinedName, data); err != nil {
+		} else if size, err := s.appendLogWithRetry(durCtx, jobIDStr, combinedName, stamped); err != nil {
 			s.logger.Warn("api: dropping job log chunk (artifacts unreachable)",
 				"job", jobID, "log", combinedName, "err", err)
 		} else {
@@ -1503,6 +1593,10 @@ func (s *GRPCServer) handleLogChunk(ctx context.Context, jobID int64, metadata *
 	if s.metrics != nil {
 		s.metrics.AddLogStreamBytes(int64(len(data)))
 	}
+	// The LIVE event carries the REDACTED-BUT-UNSTAMPED data: the UI applies
+	// the same line-prefixing to its appended chunks (matching the persisted
+	// form), so a viewer with timestamps toggled on never double-prefixes and
+	// one with it off sees the raw output either way.
 	s.publish(Event{
 		Type:     EventJobLog,
 		JobID:    jobID,

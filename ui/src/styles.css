@@ -368,9 +368,19 @@ h2 { font-size: 16px; margin: 0; }
 .run-logs-pickers { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }
 .run-logs-picker { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--app-text-muted); }
 .run-logs-picker-label { font-size: 12px; color: var(--app-text-muted); }
-.run-logs-picker button { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 6px 12px; border: 1px solid var(--app-border); border-radius: 6px; background: var(--app-bg); color: var(--app-text); font-family: inherit; font-size: 13px; cursor: pointer; }
-.run-logs-picker button:hover { border-color: var(--app-text-faint); }
-.run-logs-picker button:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 1px; }
+/* The timestamps toggle rides the picker strip's RIGHT edge (margin-inline-
+   start:auto pushes it past the Attempt/Agent pickers), vertically centred
+   with them. It pairs a plain text label with Primer's ToggleSwitch (the
+   switch's own on/off captions are suppressed — the label carries the
+   meaning, the switch carries the state). */
+.run-logs-picker-timestamps { margin-inline-start: auto; }
+/* The picker ANCHOR buttons only (the SelectPanel faces): the generic
+   `.run-logs-picker button` rule must NOT reach Primer's ToggleSwitch
+   switch button (it would dress the switch as a 34px bordered pill —
+   padding, radius, border — destroying its track/knob geometry). */
+.run-logs-picker button:not([class*="ToggleSwitch-"]) { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 6px 12px; border: 1px solid var(--app-border); border-radius: 6px; background: var(--app-bg); color: var(--app-text); font-family: inherit; font-size: 13px; cursor: pointer; }
+.run-logs-picker button:not([class*="ToggleSwitch-"]):hover { border-color: var(--app-text-faint); }
+.run-logs-picker button:not([class*="ToggleSwitch-"]):focus-visible { outline: 2px solid var(--app-accent); outline-offset: 1px; }
 .run-logs-picker-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 .run-logs-picker-caret { color: var(--app-text-muted); font-size: 10px; }
 /* SelectPanel extras tuned for these tiny pickers. The PANEL portals to
@@ -391,6 +401,20 @@ h2 { font-size: 16px; margin: 0; }
    tabular-friendly wrapping. tabIndex makes it keyboard-focusable so its
    scrollbar is reachable without a pointer. */
 .run-logs-body { margin: 0; padding: 14px; border-radius: 6px; background: var(--app-bg); border: 1px solid var(--app-border); color: var(--app-text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.55; height: calc(100vh - 340px); min-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* TIMESTAMPS ON: the body renders as structured ROWS (StampedLines) instead
+   of a plain <pre> so the timestamp can wear its own lighter colour. Each
+   row is a flex line: a fixed-width STAMP GUTTER (faint — metadata, not
+   content) + the log text in the pane's primary colour. The gutter is
+   right-aligned so the " │ " divider hugs the text; unstamped rows carry an
+   empty gutter span so their text aligns with stamped rows. The container
+   keeps the body's chrome (border, scroll, height) — only the inner layout
+   changes. */
+.run-logs-body .run-logs-line, .run-logs-invocation-body .run-logs-line { display: flex; align-items: baseline; gap: 10px; }
+/* The gutter is sized for the LONGEST common locale shape (en-US
+   "12/23/2026, 11:47:09.611 AM" = 29 chars) so every locale's stamp fits on
+   one line; flex-shrink:0 keeps it from collapsing under long log lines. */
+.run-logs-line-stamp { flex: 0 0 auto; min-width: 29ch; text-align: right; color: var(--app-text-faint); user-select: none; }
+.run-logs-line-text { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The COLLAPSIBLE invocation block (GitHub-Actions-style): the shell handler
    frames the job's echoed parameters with ruled dividers; the logs page folds
    that block into a <details> (COLLAPSED by default — the output is what

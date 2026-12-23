@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {Banner, Button, Dialog, SegmentedControl, SelectPanel, TextInput} from '@primer/react';
+import {Banner, Button, Dialog, SegmentedControl, SelectPanel, TextInput, ToggleSwitch} from '@primer/react';
 import {ArrowLeftIcon, CheckIcon, PlayIcon, StopIcon, SyncIcon, XIcon} from '@primer/octicons-react';
 import {
   field,
@@ -11,6 +11,8 @@ import {
   resolveLogDims,
   genStartTimes,
   formatAttemptStart,
+  stripLogStamps,
+  localizeLogStamps,
 } from './log-utils';
 
 // The LOGS page (/pipelines/<id>/runs/<runId>): ONE pipeline run's output,
@@ -101,10 +103,21 @@ function deriveSteps(job, logs) {
   // (10) — F-13/F-13.1. Matching it against a step's addressing stem marks
   // the WAITING step so the rail can dress it distinctly (green "ran" dots
   // alone cannot say WHERE the job is paused).
+  //
+  // A LEADING-EDGE gate (F-13.1: the spec's HEAD step is an approval, so the
+  // gate synthesizes at dispatch with NO worker) records a POSITIONAL name
+  // ("step0") or the fixed "environment-approval" — neither matches an
+  // authored step's stem. Recognise those synthetic names and fall back to
+  // the HEAD step (a leading-edge gate is, by definition, the first step).
   const jobStatusCode = field(job, 'status', 'Status');
-  const gateStepName = [8, 10].includes(jobStatusCode)
-    ? (field(job, 'approval_step', 'ApprovalStep') || '')
-    : '';
+  const gated = [8, 10].includes(jobStatusCode);
+  const gateStepName = gated ? (field(job, 'approval_step', 'ApprovalStep') || '') : '';
+  const syntheticGateName = gateStepName === 'step0' || gateStepName === 'environment-approval';
+  const isWaitingStep = (i, stem) => {
+    if (!gated) return false;
+    if (syntheticGateName) return i === 0; // leading-edge gate = the head step
+    return gateStepName === stem;           // a named mid-job gate
+  };
   // The set of per-step log stems present in the CURRENT generation, for the
   // selected agent view ('' = job-level). A step is "ran" iff its per-step
   // log file is in the listing. The file's stem is the step's ADDRESSING
@@ -141,7 +154,7 @@ function deriveSteps(job, logs) {
       logStem: stem,
       // True when this step IS the gate the job is paused at (awaits
       // approval / parked) — the rail dresses it in the attention tone.
-      waiting: !!gateStepName && gateStepName === stem,
+      waiting: isWaitingStep(i, stem),
     };
   });
 }
@@ -200,6 +213,12 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSe
   // Which AGENT's logs the pane displays (F-02 log separation): '' = the
   // job-level (blended) log, otherwise an agent-scoped record's agent.
   const [logAgent, setLogAgent] = useState('');
+  // Whether the pane SHOWS the per-line emission stamps the API persists
+  // ("2026-12-23T10:12:49.123Z ..." prefixes). OFF (default) strips them —
+  // the clean output users expect; ON reveals the full stamped lines. A pure
+  // RENDER-TIME transform of the stored text (see stripLogStamps), so the
+  // toggle never refetches and the stored bytes stay canonical.
+  const [showTimestamps, setShowTimestamps] = useState(false);
   // The user's EXPLICIT picker intents, distinct from what the pane ENDS UP
   // showing: a re-run archives the current attempt, so a refetch may SNAP
   // the view somewhere else. Recording the intent separately lets the
@@ -561,11 +580,31 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSe
             </div>
           );
         })()}
+        {/* The TIMESTAMPS toggle: the API persists every log line with an
+            RFC3339-millis emission-stamp prefix; this switch decides whether
+            the pane STRIPS them (off — the clean output) or REVEALS them (on).
+            A render-time transform of the stored text, so toggling never
+            refetches. Sits at the strip's RIGHT edge, separated from the
+            pickers. Primer's ToggleSwitch is a switch + status captions, so
+            it pairs with a plain text label (aria-labelledby) rather than
+            carrying the meaning in its own on/off text. */}
+        <div className="run-logs-picker run-logs-picker-timestamps">
+          <span className="run-logs-picker-label" id={`logs-job-${jobId}-timestamps-label`}>Timestamps</span>
+          <ToggleSwitch
+            id={`logs-job-${jobId}-timestamps`}
+            checked={showTimestamps}
+            onChange={setChecked => setShowTimestamps(setChecked)}
+            size="small"
+            aria-labelledby={`logs-job-${jobId}-timestamps-label`}
+            buttonLabelOn=""
+            buttonLabelOff=""
+          />
+        </div>
       </div>
       {logs === null ? (
         <pre className="run-logs-body" tabIndex={0}>Loading logs…</pre>
       ) : (
-        <LogBody body={logBody} />
+        <LogBody body={logBody} showTimestamps={showTimestamps} />
       )}
     </div>
   );
@@ -579,18 +618,88 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSe
 // block COLLAPSE (GitHub-Actions-style) instead of pushing the output down.
 const LOG_DIVIDER = '-'.repeat(72);
 
+// A line is a DIVIDER when it is exactly 72 dashes, optionally preceded by an
+// RFC3339-millis emission stamp + " │ " separator (the API's per-line
+// prefix). Tested per line so the split is stamp-aware: the same body splits
+// identically with or without the persisted prefixes.
+const LOG_STAMP_PREFIX_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z │ /;
+function isDividerLine(line) {
+  const ds = line.indexOf(LOG_DIVIDER);
+  if (ds === -1) return false;
+  if (ds !== 0 && !(line[ds - 1] === ' ' && LOG_STAMP_PREFIX_RE.test(line.slice(0, ds)))) return false;
+  return ds + LOG_DIVIDER.length === line.length; // the dashes fill the line's tail
+}
+
 // splitInvocationBlock splits a log body into its OPTIONAL leading parameter
-// block and the rest. The block is recognised ONLY when the body opens with
-// the divider, so arbitrary output that merely CONTAINS a divider line
+// block and the rest. The block is recognised ONLY when the body's FIRST LINE
+// is a divider, so arbitrary output that merely CONTAINS a divider line
 // mid-stream is never mistaken for the boundary. Returns {params, rest}
-// (params null when there is no leading block).
+// (params null when there is no leading block). The fragments PRESERVE any
+// emission stamps (the split is line-structural), so the timestamps toggle
+// still governs what the pane shows.
 function splitInvocationBlock(body) {
-  if (!body.startsWith(LOG_DIVIDER)) return {params: null, rest: body};
-  const closing = body.indexOf('\n' + LOG_DIVIDER, LOG_DIVIDER.length);
-  if (closing === -1) return {params: null, rest: body}; // unclosed: not our block
-  const params = body.slice(LOG_DIVIDER.length, closing).replace(/^\n/, '');
-  const rest = body.slice(closing + LOG_DIVIDER.length + 1);
+  const firstNl = body.indexOf('\n');
+  const firstLineEnd = firstNl === -1 ? body.length : firstNl;
+  if (!isDividerLine(body.slice(0, firstLineEnd))) return {params: null, rest: body};
+  // Walk the lines AFTER the opening one, hunting the closing divider. Track
+  // the closing line's START (closingStart) and END (closingEnd, past its
+  // newline) so the fragments slice cleanly around it.
+  let cursor = firstNl === -1 ? body.length : firstNl + 1;
+  let closingStart = -1;
+  let closingEnd = -1; // index just past the closing divider's newline
+  while (cursor <= body.length) {
+    const nl = body.indexOf('\n', cursor);
+    const lineEnd = nl === -1 ? body.length : nl;
+    if (isDividerLine(body.slice(cursor, lineEnd))) {
+      closingStart = cursor;
+      closingEnd = lineEnd;
+      break;
+    }
+    if (nl === -1) break;
+    cursor = nl + 1;
+  }
+  if (closingStart === -1) return {params: null, rest: body}; // unclosed: not our block
+  // params = the lines BETWEEN the two dividers (after the opening line's
+  // newline, up to — but not including — the closing line); rest = everything
+  // after the closing line (past its newline; empty when it is the last line).
+  const params = body.slice(firstLineEnd + 1, closingStart);
+  const rest = body.slice(Math.min(closingEnd + 1, body.length));
   return {params, rest};
+}
+
+// StampedLines renders a LOCALISED log fragment as structured rows: each
+// stamped line becomes a flex row — a fixed-width TIMESTAMP GUTTER (faint
+// colour, so the stamp reads as metadata, not content) + the log text in
+// the pane's primary colour. Unstamped lines (legacy records, or a line that
+// lacks a well-formed stamp) render as plain text rows with an empty gutter,
+// keeping the alignment. Used ONLY when the timestamps toggle is on; the
+// off state keeps the plain <pre> (no gutter, no per-line DOM churn).
+//
+// The stamp/text split is LOCALE-AGNOSTIC: it cuts on the " │ " separator
+// the API persists (the first occurrence), never on a date-shape regex —
+// Intl.DateTimeFormat renders the stamp in whatever shape the viewer's
+// locale dictates (en-US "12/23/2026, 11:47:09.611 AM", de-DE
+// "23.12.2026, 11:47:09,611", ja-JP "2026/12/23 11:47:09.611"), and a
+// shape regex would silently miss every non-US locale. A line is stamped
+// iff it contains the separator AND the head parses as a date.
+function StampedLines({text, className}) {
+  const lines = text.split('\n');
+  return (
+    <div className={className} tabIndex={0}>
+      {lines.map((line, i) => {
+        const sep = line.indexOf(' │ ');
+        if (sep > 0 && !Number.isNaN(Date.parse(line.slice(0, sep)))) {
+          return (
+            <div className="run-logs-line" key={i}>
+              <span className="run-logs-line-stamp">{line.slice(0, sep)}</span>
+              <span className="run-logs-line-text">{line.slice(sep + 3)}</span>
+            </div>
+          );
+        }
+        return <div className="run-logs-line" key={i}><span className="run-logs-line-text">{line}</span></div>;
+      })}
+    </div>
+  );
 }
 
 // LogBody renders a log file's text. When the body opens with the shell
@@ -599,10 +708,26 @@ function splitInvocationBlock(body) {
 // the invocation is reference) and the command's output renders below it at
 // full height. Bodies without the leading block (other step types, or output
 // with no invocation echo) render as a single plain <pre>, exactly as before.
-function LogBody({body}) {
+//
+// showTimestamps decides whether the per-line emission stamps the API
+// persists are STRIPPED (off — the clean output) or SHOWN IN THE VIEWER'S
+// LOCAL TIMEZONE (on). The invocation-block split is stamp-aware
+// (splitInvocationBlock recognises a divider line with or without its
+// prefix), so it runs on the RAW body and the fragments keep their stamps;
+// the toggle then strips or localises them. With timestamps on, the fragments
+// render as StampedLines (faint timestamp gutter + primary-colour text);
+// with them off, as plain <pre> text.
+function LogBody({body, showTimestamps}) {
   const {params, rest} = splitInvocationBlock(body);
+  // Timestamps ON: reveal the stamps, converted to the viewer's LOCAL
+  // timezone (the stored bytes stay canonical UTC; conversion happens only
+  // here, at display). OFF: strip them for the clean output.
+  const renderParams = showTimestamps ? localizeLogStamps(params) : stripLogStamps(params);
+  const renderRest = showTimestamps ? localizeLogStamps(rest) : stripLogStamps(rest);
   if (params === null) {
-    return <pre className="run-logs-body" tabIndex={0}>{body}</pre>;
+    return showTimestamps
+      ? <StampedLines text={renderRest} className="run-logs-body" />
+      : <pre className="run-logs-body" tabIndex={0}>{renderRest}</pre>;
   }
   return (
     <div className="run-logs-collapse">
@@ -611,9 +736,13 @@ function LogBody({body}) {
           <span className="run-logs-invocation-chevron" aria-hidden="true">▸</span>
           <span className="run-logs-invocation-label">Show command</span>
         </summary>
-        <pre className="run-logs-invocation-body">{params}</pre>
+        {showTimestamps
+          ? <StampedLines text={renderParams} className="run-logs-invocation-body" />
+          : <pre className="run-logs-invocation-body">{renderParams}</pre>}
       </details>
-      <pre className="run-logs-body" tabIndex={0}>{rest}</pre>
+      {showTimestamps
+        ? <StampedLines text={renderRest} className="run-logs-body" />
+        : <pre className="run-logs-body" tabIndex={0}>{renderRest}</pre>}
     </div>
   );
 }

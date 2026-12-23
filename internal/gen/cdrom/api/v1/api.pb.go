@@ -2798,9 +2798,15 @@ func (x *JobLogMetadata) GetAgentName() string {
 // JobLogChunk is a single unit of streamed job output. The first chunk of a
 // step's output carries metadata; all chunks carry data.
 type JobLogChunk struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Metadata      *JobLogMetadata        `protobuf:"bytes,1,opt,name=metadata,proto3" json:"metadata,omitempty"`
-	Data          []byte                 `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Metadata *JobLogMetadata        `protobuf:"bytes,1,opt,name=metadata,proto3" json:"metadata,omitempty"`
+	Data     []byte                 `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
+	// emitted_at is when the TARGET produced this chunk's output (wall clock,
+	// UTC). The API stamps each persisted LINE with it (RFC3339 millis prefix)
+	// so the UI can offer per-line timestamps; a chunk that carries none (a
+	// legacy target) is stamped with the API's RECEIPT time instead. Optional
+	// so older targets interoperate unchanged.
+	EmittedAt     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=emitted_at,json=emittedAt,proto3" json:"emitted_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2845,6 +2851,13 @@ func (x *JobLogChunk) GetMetadata() *JobLogMetadata {
 func (x *JobLogChunk) GetData() []byte {
 	if x != nil {
 		return x.Data
+	}
+	return nil
+}
+
+func (x *JobLogChunk) GetEmittedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.EmittedAt
 	}
 	return nil
 }
@@ -4059,10 +4072,12 @@ const file_cdrom_api_v1_api_proto_rawDesc = "" +
 	"\tstep_name\x18\x02 \x01(\tR\bstepName\x122\n" +
 	"\x06stream\x18\x03 \x01(\x0e2\x1a.cdrom.api.v1.JobLogStreamR\x06stream\x12\x1d\n" +
 	"\n" +
-	"agent_name\x18\x04 \x01(\tR\tagentName\"[\n" +
+	"agent_name\x18\x04 \x01(\tR\tagentName\"\x96\x01\n" +
 	"\vJobLogChunk\x128\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x1c.cdrom.api.v1.JobLogMetadataR\bmetadata\x12\x12\n" +
-	"\x04data\x18\x02 \x01(\fR\x04data\"3\n" +
+	"\x04data\x18\x02 \x01(\fR\x04data\x129\n" +
+	"\n" +
+	"emitted_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\temittedAt\"3\n" +
 	"\x15StreamJobLogsResponse\x12\x1a\n" +
 	"\breceived\x18\x01 \x01(\x03R\breceived\"9\n" +
 	"\x12DispatchJobRequest\x12#\n" +
@@ -4289,78 +4304,79 @@ var file_cdrom_api_v1_api_proto_depIdxs = []int32{
 	59, // 33: cdrom.api.v1.ReportJobStatusRequest.outputs:type_name -> cdrom.api.v1.ReportJobStatusRequest.OutputsEntry
 	0,  // 34: cdrom.api.v1.JobLogMetadata.stream:type_name -> cdrom.api.v1.JobLogStream
 	35, // 35: cdrom.api.v1.JobLogChunk.metadata:type_name -> cdrom.api.v1.JobLogMetadata
-	11, // 36: cdrom.api.v1.DispatchJobRequest.job:type_name -> cdrom.api.v1.Job
-	61, // 37: cdrom.api.v1.NotifyJobStatusRequest.status:type_name -> cdrom.db.v1.JobStatus
-	70, // 38: cdrom.api.v1.NotifyRunStatusRequest.status:type_name -> cdrom.db.v1.RunStatus
-	71, // 39: cdrom.api.v1.ExchangeJobTokenRequest.expires_in:type_name -> google.protobuf.Duration
-	71, // 40: cdrom.api.v1.SendWebhookRequest.timeout:type_name -> google.protobuf.Duration
-	7,  // 41: cdrom.api.v1.API.RegisterAgent:input_type -> cdrom.api.v1.RegisterAgentRequest
-	8,  // 42: cdrom.api.v1.API.DeregisterAgent:input_type -> cdrom.api.v1.DeregisterAgentRequest
-	9,  // 43: cdrom.api.v1.API.Heartbeat:input_type -> cdrom.api.v1.HeartbeatRequest
-	16, // 44: cdrom.api.v1.API.WatchJobs:input_type -> cdrom.api.v1.WatchJobsRequest
-	18, // 45: cdrom.api.v1.API.GetJob:input_type -> cdrom.api.v1.GetJobRequest
-	19, // 46: cdrom.api.v1.API.StartJobExecution:input_type -> cdrom.api.v1.StartJobExecutionRequest
-	27, // 47: cdrom.api.v1.API.ListPendingJobs:input_type -> cdrom.api.v1.ListPendingJobsRequest
-	29, // 48: cdrom.api.v1.API.ReportJobStatus:input_type -> cdrom.api.v1.ReportJobStatusRequest
-	30, // 49: cdrom.api.v1.API.ReportStepCompletion:input_type -> cdrom.api.v1.ReportStepCompletionRequest
-	31, // 50: cdrom.api.v1.API.CheckStepBarrier:input_type -> cdrom.api.v1.CheckStepBarrierRequest
-	33, // 51: cdrom.api.v1.API.CheckApproval:input_type -> cdrom.api.v1.CheckApprovalRequest
-	17, // 52: cdrom.api.v1.API.CancelJob:input_type -> cdrom.api.v1.CancelJobRequest
-	36, // 53: cdrom.api.v1.API.StreamJobLogs:input_type -> cdrom.api.v1.JobLogChunk
-	42, // 54: cdrom.api.v1.API.ExchangeJobToken:input_type -> cdrom.api.v1.ExchangeJobTokenRequest
-	38, // 55: cdrom.api.v1.API.DispatchJob:input_type -> cdrom.api.v1.DispatchJobRequest
-	40, // 56: cdrom.api.v1.API.NotifyJobStatus:input_type -> cdrom.api.v1.NotifyJobStatusRequest
-	41, // 57: cdrom.api.v1.API.NotifyRunStatus:input_type -> cdrom.api.v1.NotifyRunStatusRequest
-	3,  // 58: cdrom.api.v1.API.UploadArtifact:input_type -> cdrom.api.v1.LogFileChunk
-	2,  // 59: cdrom.api.v1.API.DownloadArtifact:input_type -> cdrom.api.v1.LogFileRef
-	2,  // 60: cdrom.api.v1.API.GetArtifact:input_type -> cdrom.api.v1.LogFileRef
-	4,  // 61: cdrom.api.v1.API.ListArtifacts:input_type -> cdrom.api.v1.ListLogFilesRequest
-	2,  // 62: cdrom.api.v1.API.DeleteArtifact:input_type -> cdrom.api.v1.LogFileRef
-	44, // 63: cdrom.api.v1.API.SendEmail:input_type -> cdrom.api.v1.SendEmailRequest
-	46, // 64: cdrom.api.v1.API.SendWebhook:input_type -> cdrom.api.v1.SendWebhookRequest
-	48, // 65: cdrom.api.v1.API.ClaimStepOnce:input_type -> cdrom.api.v1.ClaimStepOnceRequest
-	50, // 66: cdrom.api.v1.API.InitiateRestore:input_type -> cdrom.api.v1.InitiateRestoreRequest
-	52, // 67: cdrom.api.v1.API.GetRun:input_type -> cdrom.api.v1.GetRunRequest
-	21, // 68: cdrom.api.v1.API.ReportChildDeath:input_type -> cdrom.api.v1.ReportChildDeathRequest
-	23, // 69: cdrom.api.v1.API.ParkJobExecution:input_type -> cdrom.api.v1.ParkJobExecutionRequest
-	25, // 70: cdrom.api.v1.API.VerifyJobToken:input_type -> cdrom.api.v1.VerifyJobTokenRequest
-	72, // 71: cdrom.api.v1.API.DiscoverAgentExecutions:input_type -> cdrom.db.v1.DiscoverAgentExecutionsRequest
-	6,  // 72: cdrom.api.v1.API.RegisterAgent:output_type -> cdrom.api.v1.Agent
-	73, // 73: cdrom.api.v1.API.DeregisterAgent:output_type -> google.protobuf.Empty
-	10, // 74: cdrom.api.v1.API.Heartbeat:output_type -> cdrom.api.v1.HeartbeatResponse
-	15, // 75: cdrom.api.v1.API.WatchJobs:output_type -> cdrom.api.v1.WatchMessage
-	11, // 76: cdrom.api.v1.API.GetJob:output_type -> cdrom.api.v1.Job
-	20, // 77: cdrom.api.v1.API.StartJobExecution:output_type -> cdrom.api.v1.StartJobExecutionResponse
-	28, // 78: cdrom.api.v1.API.ListPendingJobs:output_type -> cdrom.api.v1.ListPendingJobsResponse
-	11, // 79: cdrom.api.v1.API.ReportJobStatus:output_type -> cdrom.api.v1.Job
-	73, // 80: cdrom.api.v1.API.ReportStepCompletion:output_type -> google.protobuf.Empty
-	32, // 81: cdrom.api.v1.API.CheckStepBarrier:output_type -> cdrom.api.v1.CheckStepBarrierResponse
-	34, // 82: cdrom.api.v1.API.CheckApproval:output_type -> cdrom.api.v1.CheckApprovalResponse
-	73, // 83: cdrom.api.v1.API.CancelJob:output_type -> google.protobuf.Empty
-	37, // 84: cdrom.api.v1.API.StreamJobLogs:output_type -> cdrom.api.v1.StreamJobLogsResponse
-	43, // 85: cdrom.api.v1.API.ExchangeJobToken:output_type -> cdrom.api.v1.ExchangeJobTokenResponse
-	39, // 86: cdrom.api.v1.API.DispatchJob:output_type -> cdrom.api.v1.DispatchJobResponse
-	73, // 87: cdrom.api.v1.API.NotifyJobStatus:output_type -> google.protobuf.Empty
-	73, // 88: cdrom.api.v1.API.NotifyRunStatus:output_type -> google.protobuf.Empty
-	1,  // 89: cdrom.api.v1.API.UploadArtifact:output_type -> cdrom.api.v1.LogFile
-	3,  // 90: cdrom.api.v1.API.DownloadArtifact:output_type -> cdrom.api.v1.LogFileChunk
-	1,  // 91: cdrom.api.v1.API.GetArtifact:output_type -> cdrom.api.v1.LogFile
-	5,  // 92: cdrom.api.v1.API.ListArtifacts:output_type -> cdrom.api.v1.ListLogFilesResponse
-	73, // 93: cdrom.api.v1.API.DeleteArtifact:output_type -> google.protobuf.Empty
-	45, // 94: cdrom.api.v1.API.SendEmail:output_type -> cdrom.api.v1.SendEmailResponse
-	47, // 95: cdrom.api.v1.API.SendWebhook:output_type -> cdrom.api.v1.SendWebhookResponse
-	49, // 96: cdrom.api.v1.API.ClaimStepOnce:output_type -> cdrom.api.v1.ClaimStepOnceResponse
-	51, // 97: cdrom.api.v1.API.InitiateRestore:output_type -> cdrom.api.v1.InitiateRestoreResponse
-	74, // 98: cdrom.api.v1.API.GetRun:output_type -> cdrom.db.v1.PipelineRun
-	22, // 99: cdrom.api.v1.API.ReportChildDeath:output_type -> cdrom.api.v1.ReportChildDeathResponse
-	24, // 100: cdrom.api.v1.API.ParkJobExecution:output_type -> cdrom.api.v1.ParkJobExecutionResponse
-	26, // 101: cdrom.api.v1.API.VerifyJobToken:output_type -> cdrom.api.v1.VerifyJobTokenResponse
-	75, // 102: cdrom.api.v1.API.DiscoverAgentExecutions:output_type -> cdrom.db.v1.DiscoverAgentExecutionsResponse
-	72, // [72:103] is the sub-list for method output_type
-	41, // [41:72] is the sub-list for method input_type
-	41, // [41:41] is the sub-list for extension type_name
-	41, // [41:41] is the sub-list for extension extendee
-	0,  // [0:41] is the sub-list for field type_name
+	60, // 36: cdrom.api.v1.JobLogChunk.emitted_at:type_name -> google.protobuf.Timestamp
+	11, // 37: cdrom.api.v1.DispatchJobRequest.job:type_name -> cdrom.api.v1.Job
+	61, // 38: cdrom.api.v1.NotifyJobStatusRequest.status:type_name -> cdrom.db.v1.JobStatus
+	70, // 39: cdrom.api.v1.NotifyRunStatusRequest.status:type_name -> cdrom.db.v1.RunStatus
+	71, // 40: cdrom.api.v1.ExchangeJobTokenRequest.expires_in:type_name -> google.protobuf.Duration
+	71, // 41: cdrom.api.v1.SendWebhookRequest.timeout:type_name -> google.protobuf.Duration
+	7,  // 42: cdrom.api.v1.API.RegisterAgent:input_type -> cdrom.api.v1.RegisterAgentRequest
+	8,  // 43: cdrom.api.v1.API.DeregisterAgent:input_type -> cdrom.api.v1.DeregisterAgentRequest
+	9,  // 44: cdrom.api.v1.API.Heartbeat:input_type -> cdrom.api.v1.HeartbeatRequest
+	16, // 45: cdrom.api.v1.API.WatchJobs:input_type -> cdrom.api.v1.WatchJobsRequest
+	18, // 46: cdrom.api.v1.API.GetJob:input_type -> cdrom.api.v1.GetJobRequest
+	19, // 47: cdrom.api.v1.API.StartJobExecution:input_type -> cdrom.api.v1.StartJobExecutionRequest
+	27, // 48: cdrom.api.v1.API.ListPendingJobs:input_type -> cdrom.api.v1.ListPendingJobsRequest
+	29, // 49: cdrom.api.v1.API.ReportJobStatus:input_type -> cdrom.api.v1.ReportJobStatusRequest
+	30, // 50: cdrom.api.v1.API.ReportStepCompletion:input_type -> cdrom.api.v1.ReportStepCompletionRequest
+	31, // 51: cdrom.api.v1.API.CheckStepBarrier:input_type -> cdrom.api.v1.CheckStepBarrierRequest
+	33, // 52: cdrom.api.v1.API.CheckApproval:input_type -> cdrom.api.v1.CheckApprovalRequest
+	17, // 53: cdrom.api.v1.API.CancelJob:input_type -> cdrom.api.v1.CancelJobRequest
+	36, // 54: cdrom.api.v1.API.StreamJobLogs:input_type -> cdrom.api.v1.JobLogChunk
+	42, // 55: cdrom.api.v1.API.ExchangeJobToken:input_type -> cdrom.api.v1.ExchangeJobTokenRequest
+	38, // 56: cdrom.api.v1.API.DispatchJob:input_type -> cdrom.api.v1.DispatchJobRequest
+	40, // 57: cdrom.api.v1.API.NotifyJobStatus:input_type -> cdrom.api.v1.NotifyJobStatusRequest
+	41, // 58: cdrom.api.v1.API.NotifyRunStatus:input_type -> cdrom.api.v1.NotifyRunStatusRequest
+	3,  // 59: cdrom.api.v1.API.UploadArtifact:input_type -> cdrom.api.v1.LogFileChunk
+	2,  // 60: cdrom.api.v1.API.DownloadArtifact:input_type -> cdrom.api.v1.LogFileRef
+	2,  // 61: cdrom.api.v1.API.GetArtifact:input_type -> cdrom.api.v1.LogFileRef
+	4,  // 62: cdrom.api.v1.API.ListArtifacts:input_type -> cdrom.api.v1.ListLogFilesRequest
+	2,  // 63: cdrom.api.v1.API.DeleteArtifact:input_type -> cdrom.api.v1.LogFileRef
+	44, // 64: cdrom.api.v1.API.SendEmail:input_type -> cdrom.api.v1.SendEmailRequest
+	46, // 65: cdrom.api.v1.API.SendWebhook:input_type -> cdrom.api.v1.SendWebhookRequest
+	48, // 66: cdrom.api.v1.API.ClaimStepOnce:input_type -> cdrom.api.v1.ClaimStepOnceRequest
+	50, // 67: cdrom.api.v1.API.InitiateRestore:input_type -> cdrom.api.v1.InitiateRestoreRequest
+	52, // 68: cdrom.api.v1.API.GetRun:input_type -> cdrom.api.v1.GetRunRequest
+	21, // 69: cdrom.api.v1.API.ReportChildDeath:input_type -> cdrom.api.v1.ReportChildDeathRequest
+	23, // 70: cdrom.api.v1.API.ParkJobExecution:input_type -> cdrom.api.v1.ParkJobExecutionRequest
+	25, // 71: cdrom.api.v1.API.VerifyJobToken:input_type -> cdrom.api.v1.VerifyJobTokenRequest
+	72, // 72: cdrom.api.v1.API.DiscoverAgentExecutions:input_type -> cdrom.db.v1.DiscoverAgentExecutionsRequest
+	6,  // 73: cdrom.api.v1.API.RegisterAgent:output_type -> cdrom.api.v1.Agent
+	73, // 74: cdrom.api.v1.API.DeregisterAgent:output_type -> google.protobuf.Empty
+	10, // 75: cdrom.api.v1.API.Heartbeat:output_type -> cdrom.api.v1.HeartbeatResponse
+	15, // 76: cdrom.api.v1.API.WatchJobs:output_type -> cdrom.api.v1.WatchMessage
+	11, // 77: cdrom.api.v1.API.GetJob:output_type -> cdrom.api.v1.Job
+	20, // 78: cdrom.api.v1.API.StartJobExecution:output_type -> cdrom.api.v1.StartJobExecutionResponse
+	28, // 79: cdrom.api.v1.API.ListPendingJobs:output_type -> cdrom.api.v1.ListPendingJobsResponse
+	11, // 80: cdrom.api.v1.API.ReportJobStatus:output_type -> cdrom.api.v1.Job
+	73, // 81: cdrom.api.v1.API.ReportStepCompletion:output_type -> google.protobuf.Empty
+	32, // 82: cdrom.api.v1.API.CheckStepBarrier:output_type -> cdrom.api.v1.CheckStepBarrierResponse
+	34, // 83: cdrom.api.v1.API.CheckApproval:output_type -> cdrom.api.v1.CheckApprovalResponse
+	73, // 84: cdrom.api.v1.API.CancelJob:output_type -> google.protobuf.Empty
+	37, // 85: cdrom.api.v1.API.StreamJobLogs:output_type -> cdrom.api.v1.StreamJobLogsResponse
+	43, // 86: cdrom.api.v1.API.ExchangeJobToken:output_type -> cdrom.api.v1.ExchangeJobTokenResponse
+	39, // 87: cdrom.api.v1.API.DispatchJob:output_type -> cdrom.api.v1.DispatchJobResponse
+	73, // 88: cdrom.api.v1.API.NotifyJobStatus:output_type -> google.protobuf.Empty
+	73, // 89: cdrom.api.v1.API.NotifyRunStatus:output_type -> google.protobuf.Empty
+	1,  // 90: cdrom.api.v1.API.UploadArtifact:output_type -> cdrom.api.v1.LogFile
+	3,  // 91: cdrom.api.v1.API.DownloadArtifact:output_type -> cdrom.api.v1.LogFileChunk
+	1,  // 92: cdrom.api.v1.API.GetArtifact:output_type -> cdrom.api.v1.LogFile
+	5,  // 93: cdrom.api.v1.API.ListArtifacts:output_type -> cdrom.api.v1.ListLogFilesResponse
+	73, // 94: cdrom.api.v1.API.DeleteArtifact:output_type -> google.protobuf.Empty
+	45, // 95: cdrom.api.v1.API.SendEmail:output_type -> cdrom.api.v1.SendEmailResponse
+	47, // 96: cdrom.api.v1.API.SendWebhook:output_type -> cdrom.api.v1.SendWebhookResponse
+	49, // 97: cdrom.api.v1.API.ClaimStepOnce:output_type -> cdrom.api.v1.ClaimStepOnceResponse
+	51, // 98: cdrom.api.v1.API.InitiateRestore:output_type -> cdrom.api.v1.InitiateRestoreResponse
+	74, // 99: cdrom.api.v1.API.GetRun:output_type -> cdrom.db.v1.PipelineRun
+	22, // 100: cdrom.api.v1.API.ReportChildDeath:output_type -> cdrom.api.v1.ReportChildDeathResponse
+	24, // 101: cdrom.api.v1.API.ParkJobExecution:output_type -> cdrom.api.v1.ParkJobExecutionResponse
+	26, // 102: cdrom.api.v1.API.VerifyJobToken:output_type -> cdrom.api.v1.VerifyJobTokenResponse
+	75, // 103: cdrom.api.v1.API.DiscoverAgentExecutions:output_type -> cdrom.db.v1.DiscoverAgentExecutionsResponse
+	73, // [73:104] is the sub-list for method output_type
+	42, // [42:73] is the sub-list for method input_type
+	42, // [42:42] is the sub-list for extension type_name
+	42, // [42:42] is the sub-list for extension extendee
+	0,  // [0:42] is the sub-list for field type_name
 }
 
 func init() { file_cdrom_api_v1_api_proto_init() }

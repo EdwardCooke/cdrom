@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"cdrom/internal/executor"
 
@@ -126,8 +127,9 @@ func runEmailStep(ctx context.Context, step *dbpb.JobStep, logger *slog.Logger) 
 		return fmt.Errorf("send email: %w", err)
 	}
 	if sink != nil {
-		sink.WriteStepOutput(stepName, "stdout", []byte("sent email to "+strings.Join(to, ", ")+"\n"))
-		sink.WriteStepOutput(stepName, "stdout", []byte("email body:\n"+body+"\n"))
+		now := time.Now().UTC()
+		sink.WriteStepOutput(stepName, "stdout", []byte("sent email to "+strings.Join(to, ", ")+"\n"), now)
+		sink.WriteStepOutput(stepName, "stdout", []byte("email body:\n"+body+"\n"), now)
 	}
 	logger.Info("executor: sent email", "to", to, "content_type", contentType)
 	return nil

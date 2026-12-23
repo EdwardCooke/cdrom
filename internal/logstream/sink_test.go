@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -159,6 +160,46 @@ func waitForLog(t *testing.T, client apipb.APIClient, jobID, name, want string) 
 	}
 }
 
+// stripLogStamps removes the RFC3339-millis + " │ " prefix the API stamps
+// on every persisted log line, reducing a stamped log to its raw output (the
+// assertions below describe the OUTPUT; the stamps are verified separately).
+// A line that lacks the prefix (a malformed stamp) is returned as-is.
+func stripLogStamps(log string) string {
+	lines := strings.Split(log, "\n")
+	for i, line := range lines {
+		// The prefix is 24 stamp bytes + " │ " (space + 3-byte UTF-8 pipe +
+		// space) = 29 bytes total.
+		if len(line) >= 29 && line[24:29] == " │ " {
+			if _, err := time.Parse("2006-01-02T15:04:05.000Z", line[:24]); err == nil {
+				lines[i] = line[29:]
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// waitForLogStripped polls the log until its STAMP-STRIPPED text equals want
+// or the deadline elapses (the persisted lines carry emission stamps; the
+// assertions care about the output, not the clock).
+func waitForLogStripped(t *testing.T, client apipb.APIClient, jobID, name, want string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	var last string
+	for {
+		got, err := tryReadLog(client, jobID, name)
+		if err == nil && stripLogStamps(got) == want {
+			return
+		}
+		if err == nil {
+			last = got
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s = %q after 5s (stripped %q), want %q", name, last, stripLogStamps(last), want)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 // TestSinkStreamsToAPI verifies that a sink opened against the API streams a
 // job's step output to the API, which persists it to the artifacts service
 // (one file per step plus the combined job.log). This exercises the full
@@ -173,16 +214,16 @@ func TestSinkStreamsToAPI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSink: %v", err)
 	}
-	sink.WriteStepOutput("step0", "stdout", []byte("step0 out\n"))
-	sink.WriteStepOutput("step0", "stderr", []byte("step0 err\n"))
-	sink.WriteStepOutput("step1", "stdout", []byte("step1 out\n"))
+	sink.WriteStepOutput("step0", "stdout", []byte("step0 out\n"), time.Now().UTC())
+	sink.WriteStepOutput("step0", "stderr", []byte("step0 err\n"), time.Now().UTC())
+	sink.WriteStepOutput("step1", "stdout", []byte("step1 out\n"), time.Now().UTC())
 	sink.Close()
 	// Match the agent lifecycle: the job context is cancelled after Close.
 	cancel()
 
-	waitForLog(t, apiClient, "7", "step0.log", "step0 out\nstep0 err\n")
-	waitForLog(t, apiClient, "7", "step1.log", "step1 out\n")
-	waitForLog(t, apiClient, "7", "job.log", "step0 out\nstep0 err\nstep1 out\n")
+	waitForLogStripped(t, apiClient, "7", "step0.log", "step0 out\nstep0 err\n")
+	waitForLogStripped(t, apiClient, "7", "step1.log", "step1 out\n")
+	waitForLogStripped(t, apiClient, "7", "job.log", "step0 out\nstep0 err\nstep1 out\n")
 }
 
 // TestSinkStreamsAgentStamped verifies that an agent-STAMPED sink (F-02 log
@@ -199,12 +240,12 @@ func TestSinkStreamsAgentStamped(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSink: %v", err)
 	}
-	sink.WriteStepOutput("step0", "stdout", []byte("from alpha-1\n"))
+	sink.WriteStepOutput("step0", "stdout", []byte("from alpha-1\n"), time.Now().UTC())
 	sink.Close()
 	cancel()
 
-	waitForLog(t, apiClient, "8", "step0.alpha-1.log", "from alpha-1\n")
-	waitForLog(t, apiClient, "8", "job.log.alpha-1", "from alpha-1\n")
+	waitForLogStripped(t, apiClient, "8", "step0.alpha-1.log", "from alpha-1\n")
+	waitForLogStripped(t, apiClient, "8", "job.log.alpha-1", "from alpha-1\n")
 }
 
 // TestSinkNilAPI verifies that a sink with a nil API is a no-op (streaming
@@ -218,7 +259,7 @@ func TestSinkNilAPI(t *testing.T) {
 		t.Fatalf("NewSink(nil) = %v, want nil", sink)
 	}
 	// A nil sink must be safe to use.
-	sink.WriteStepOutput("step0", "stdout", []byte("x"))
+	sink.WriteStepOutput("step0", "stdout", []byte("x"), time.Now().UTC())
 	sink.Close()
 }
 
@@ -364,7 +405,7 @@ func TestSinkReconnectsAfterAPIRestart(t *testing.T) {
 	}
 
 	// API up: "before" is delivered on the first stream.
-	sink.WriteStepOutput("step0", "stdout", []byte("before\n"))
+	sink.WriteStepOutput("step0", "stdout", []byte("before\n"), time.Now().UTC())
 	deadline := time.Now().Add(5 * time.Second)
 	for api.streamIDFor("before\n") == 0 {
 		if time.Now().After(deadline) {
@@ -379,7 +420,7 @@ func TestSinkReconnectsAfterAPIRestart(t *testing.T) {
 
 	// Output while the API is down. The sink's stream breaks on the next send
 	// and it waits for the API to come back.
-	sink.WriteStepOutput("step0", "stdout", []byte("during\n"))
+	sink.WriteStepOutput("step0", "stdout", []byte("during\n"), time.Now().UTC())
 	// Give the drain a moment to consume "during" and hit the broken stream.
 	time.Sleep(100 * time.Millisecond)
 
@@ -387,7 +428,7 @@ func TestSinkReconnectsAfterAPIRestart(t *testing.T) {
 	api.setDown(false)
 
 	// Output after the restart is delivered once the sink reconnects.
-	sink.WriteStepOutput("step0", "stdout", []byte("after\n"))
+	sink.WriteStepOutput("step0", "stdout", []byte("after\n"), time.Now().UTC())
 
 	// Wait for the sink to reconnect and deliver "after" on a NEW stream
 	// (proof it reopened the stream after the API came back).

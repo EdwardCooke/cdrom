@@ -168,3 +168,68 @@ export function formatAttemptStart(epochMillis) {
     ? when.toLocaleTimeString()
     : `${when.toLocaleDateString()}, ${when.toLocaleTimeString()}`;
 }
+
+// The API stamps every persisted log line with an RFC3339-millisecond prefix
+// ("2026-12-23T10:12:49.123Z ", 24 chars + space) carrying the moment the
+// target EMITTED it. The logs page's timestamps toggle is a PURE CLIENT-SIDE
+// transform of the stored text: OFF strips the prefixes (the clean output
+// users expect), ON reveals them. A line lacking a well-formed prefix is
+// returned as-is (legacy/archived records, or output that merely LOOKS like
+// a stamp), so stripping never eats real content.
+const LOG_STAMP_LEN = 24; // "YYYY-MM-DDTHH:mm:ss.sss"
+// The stamp is followed by a " │ " separator (space, pipe, space) — the
+// gutter divider between the timestamp column and the log text. The full
+// prefix is 27 characters.
+const LOG_STAMP_PREFIX_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z │ /;
+const LOG_STAMP_PREFIX_LEN = 27;
+
+// stripLogStamps removes the per-line emission-stamp prefix from a log body.
+// Lines are examined independently: a line whose first 27 characters are a
+// valid stamp + " │ " separator loses them; anything else is untouched.
+export function stripLogStamps(body) {
+  if (!body) return body;
+  const lines = body.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.length > LOG_STAMP_PREFIX_LEN && LOG_STAMP_PREFIX_RE.test(line.slice(0, LOG_STAMP_PREFIX_LEN))) {
+      lines[i] = line.slice(LOG_STAMP_PREFIX_LEN);
+    }
+  }
+  return lines.join('\n');
+}
+
+// localizeLogStamps rewrites each per-line emission stamp from the stored
+// UTC form ("2026-12-23T10:12:49.123Z │ ") into the BROWSER'S LOCALE —
+// both its timezone AND its formatting conventions (date order, 12/24-hour
+// clock, digit system, AM/PM markers) via Intl.DateTimeFormat with no
+// explicit locale (the browser's default). The separator and the log text
+// are untouched. This is the ONLY place a stored time is converted: the
+// persisted bytes stay canonical UTC (house rule — UTC everywhere except
+// at end-user display), and the conversion happens at the outermost
+// presentation layer, per line, only when the timestamps toggle is on. A
+// line lacking a well-formed stamp is returned as-is. The formatter is
+// built ONCE per call (not per line) and the instant is parsed per line,
+// so a log spanning a DST boundary converts each line by the offset in
+// force THEN.
+const LOG_STAMP_CAPTURE_RE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3})Z │ /;
+export function localizeLogStamps(body) {
+  if (!body) return body;
+  const lines = body.split('\n');
+  // Locale-aware, millisecond-precision, date+time in one string. No
+  // explicit locale → the browser's default (the user's locale). The
+  // formatter carries the locale's own date/time ordering and clock style.
+  const fmt = new Intl.DateTimeFormat(undefined, {
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+    fractionalSecondDigits: 3,
+  });
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const m = LOG_STAMP_CAPTURE_RE.exec(line);
+    if (!m) continue;
+    const instant = new Date(m[1] + 'Z');
+    if (Number.isNaN(instant.getTime())) continue;
+    lines[i] = fmt.format(instant) + ' │ ' + line.slice(m[0].length);
+  }
+  return lines.join('\n');
+}

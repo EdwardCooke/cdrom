@@ -396,8 +396,11 @@ const TypeRollback = "rollback"
 type LogSink interface {
 	// WriteStepOutput records a chunk of a step's output. stepName is the
 	// step's name (its identity in the job's spec); stream is "stdout" or
-	// "stderr" (see the JobLogStreamStdout/Stderr constants in internal/api).
-	WriteStepOutput(stepName string, stream string, data []byte)
+	// "stderr" (see the JobLogStreamStdout/Stderr constants in internal/api);
+	// at is when the output was PRODUCED (wall clock, UTC) — the sink stamps
+	// each persisted line with it so the UI can offer per-line timestamps.
+	// A zero at means "stamp it for me" (the sink substitutes its own clock).
+	WriteStepOutput(stepName string, stream string, data []byte, at time.Time)
 }
 
 // Output stream names a LogSink reports for a chunk of step output.

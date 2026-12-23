@@ -29,6 +29,8 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	apipb "cdrom/internal/gen/cdrom/api/v1"
 	"cdrom/internal/grpcutil"
 )
@@ -93,10 +95,15 @@ func NewSink(api apipb.APIClient, ctx context.Context, jobID int64, token string
 // queue is full (the API is slower than the command produces output, or is
 // down and the queue has filled). It is a no-op once the sink is closed. It
 // never returns an error: streaming is best-effort and must never fail or
-// block the job.
-func (s *Sink) WriteStepOutput(stepName string, stream string, data []byte) {
+// block the job. at is when the output was produced (the caller's clock); a
+// zero at is replaced with the sink's own receipt time, so the API always
+// receives an emission stamp for the lines it persists.
+func (s *Sink) WriteStepOutput(stepName string, stream string, data []byte, at time.Time) {
 	if s == nil || len(data) == 0 {
 		return
+	}
+	if at.IsZero() {
+		at = time.Now().UTC()
 	}
 	chunk := &apipb.JobLogChunk{
 		Metadata: &apipb.JobLogMetadata{
@@ -105,7 +112,8 @@ func (s *Sink) WriteStepOutput(stepName string, stream string, data []byte) {
 			Stream:    streamToEnum(stream),
 			AgentName: s.agentName,
 		},
-		Data: data,
+		Data:      data,
+		EmittedAt: timestamppb.New(at),
 	}
 	s.mu.Lock()
 	closed := s.closed

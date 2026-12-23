@@ -411,7 +411,7 @@ type recordingSink struct {
 	stderr []string
 }
 
-func (s *recordingSink) WriteStepOutput(stepName string, stream string, data []byte) {
+func (s *recordingSink) WriteStepOutput(stepName string, stream string, data []byte, at time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if stepName != "step0" {

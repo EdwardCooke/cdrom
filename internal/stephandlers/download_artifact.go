@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"cdrom/internal/executor"
 
@@ -122,7 +123,7 @@ func runDownloadArtifactStep(ctx context.Context, step *dbpb.JobStep, logger *sl
 
 	if sink != nil {
 		msg := fmt.Sprintf("download_artifact: artifact=%s file=%s dest=%s size=%d\n", ref, fileName, destAbs, size)
-		sink.WriteStepOutput(stepName, "stdout", []byte(msg))
+		sink.WriteStepOutput(stepName, "stdout", []byte(msg), time.Now().UTC())
 	}
 	logger.Info("executor: downloaded artifact", "artifact", ref, "file", fileName, "namespace", namespace, "dest", destAbs, "size", size)
 	return writeStepOutput(step, "path", destAbs)

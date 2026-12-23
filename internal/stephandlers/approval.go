@@ -155,9 +155,10 @@ func runApprovalStep(ctx context.Context, step *dbpb.JobStep, logger *slog.Logge
 	}
 	sink := executor.LogSinkFromContext(ctx)
 	if sink != nil {
-		sink.WriteStepOutput(executor.StepNameFromContext(ctx), "stdout", []byte("awaiting approval\n"))
+		now := time.Now().UTC()
+		sink.WriteStepOutput(executor.StepNameFromContext(ctx), "stdout", []byte("awaiting approval\n"), now)
 		if message != "" {
-			sink.WriteStepOutput(executor.StepNameFromContext(ctx), "stdout", []byte("message: "+message+"\n"))
+			sink.WriteStepOutput(executor.StepNameFromContext(ctx), "stdout", []byte("message: "+message+"\n"), now)
 		}
 	}
 
@@ -201,12 +202,12 @@ func runApprovalStep(ctx context.Context, step *dbpb.JobStep, logger *slog.Logge
 		if result.Resolved {
 			if result.Decision == "approved" {
 				if sink != nil {
-					sink.WriteStepOutput(executor.StepNameFromContext(ctx), "stdout", []byte("approval granted\n"))
+					sink.WriteStepOutput(executor.StepNameFromContext(ctx), "stdout", []byte("approval granted\n"), time.Now().UTC())
 				}
 				return nil
 			}
 			if sink != nil {
-				sink.WriteStepOutput(executor.StepNameFromContext(ctx), "stdout", []byte("approval rejected\n"))
+				sink.WriteStepOutput(executor.StepNameFromContext(ctx), "stdout", []byte("approval rejected\n"), time.Now().UTC())
 			}
 			return fmt.Errorf("approval rejected")
 		}
@@ -251,12 +252,12 @@ func detachAtGate(ctx context.Context, gate executor.Approval, sink executor.Log
 		// left RUNNING with no worker (a zombie). Fail the job instead — the
 		// operator can re-run; a silent stall cannot.
 		if sink != nil {
-			sink.WriteStepOutput(stepName, "stderr", []byte("park checkpoint failed: "+err.Error()+"; failing the job\n"))
+			sink.WriteStepOutput(stepName, "stderr", []byte("park checkpoint failed: "+err.Error()+"; failing the job\n"), time.Now().UTC())
 		}
 		return false
 	}
 	if parked && sink != nil {
-		sink.WriteStepOutput(stepName, "stdout", []byte("gate undecided after grace window; execution parked (worker detaching)\n"))
+		sink.WriteStepOutput(stepName, "stdout", []byte("gate undecided after grace window; execution parked (worker detaching)\n"), time.Now().UTC())
 	}
 	return parked
 }

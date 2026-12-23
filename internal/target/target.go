@@ -330,9 +330,9 @@ type countingSink struct {
 }
 
 // WriteStepOutput implements executor.LogSink.
-func (s *countingSink) WriteStepOutput(stepName string, stream string, data []byte) {
+func (s *countingSink) WriteStepOutput(stepName string, stream string, data []byte, at time.Time) {
 	if s.sink != nil {
-		s.sink.WriteStepOutput(stepName, stream, data)
+		s.sink.WriteStepOutput(stepName, stream, data, at)
 	}
 	if s.m != nil {
 		s.m.AddLogBytes(int64(len(data)))
