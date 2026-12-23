@@ -329,6 +329,7 @@ func auditPipelineValue(p *dbpb.Pipeline) string {
 		"description":  p.GetDescription(),
 		"failure_mode": failureModeName(p.GetFailureMode()),
 		"version":      p.GetVersion(),
+		"disabled":     p.GetDisabled(),
 		"jobs":         jobKeys,
 		"triggers":     triggerNames,
 		"params":       paramNames,

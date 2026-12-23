@@ -335,6 +335,13 @@ type Pipeline struct {
 	// store's "packages" namespace) and records the resolution on the run
 	// (a per-run snapshot, like the rest of the spec — F-01/F-11).
 	Artifacts []PackageArtifact `gorm:"type:text;serializer:json" json:"artifacts,omitempty"`
+	// Disabled, when true, stops the pipeline from starting NEW runs: every
+	// run-creation door in the Database service (manual CreateRun, trigger
+	// TriggerRun, resumption RestartRun, job RerunJob) refuses a disabled
+	// pipeline. Runs already in flight are untouched — they finish normally.
+	// A plain bool with a default tag: GORM's zero value (false = enabled)
+	// is the safe default for pre-existing rows.
+	Disabled bool `gorm:"default:false" json:"disabled"`
 }
 
 // AllowsPeriodicRefreshOverrides reports whether the pipeline's file-directed

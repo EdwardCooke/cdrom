@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"gorm.io/gorm"
 
 	dbpb "cdrom/internal/gen/cdrom/db/v1"
@@ -176,6 +178,68 @@ func TestUpdatePipelineLabelsOnly(t *testing.T) {
 	}
 	if len(got.GetLabels()) != 0 {
 		t.Errorf("labels after clear = %v, want empty", got.GetLabels())
+	}
+}
+
+// TestDisabledPipelineBlocksRuns verifies that a disabled pipeline starts
+// no new runs: CreateRun and TriggerRun refuse with FailedPrecondition, a
+// has_disabled-less update leaves the flag alone, and re-enabling (an
+// explicit false) restores run creation.
+func TestDisabledPipelineBlocksRuns(t *testing.T) {
+	client := startServer(t)
+	ctx := context.Background()
+
+	pipeline, err := client.CreatePipeline(ctx, &dbpb.CreatePipelineRequest{Name: "build"})
+	if err != nil {
+		t.Fatalf("CreatePipeline: %v", err)
+	}
+	if pipeline.GetDisabled() {
+		t.Fatal("new pipeline is disabled, want enabled by default")
+	}
+
+	// Disable it through the presence-flag door.
+	disabled, err := client.UpdatePipeline(ctx, &dbpb.UpdatePipelineRequest{
+		Id: pipeline.GetId(), Disabled: true, HasDisabled: true,
+	})
+	if err != nil {
+		t.Fatalf("disable UpdatePipeline: %v", err)
+	}
+	if !disabled.GetDisabled() {
+		t.Error("update response disabled = false, want true")
+	}
+
+	if _, err := client.CreateRun(ctx, &dbpb.CreateRunRequest{PipelineId: pipeline.GetId(), Trigger: "manual"}); err == nil {
+		t.Error("CreateRun on disabled pipeline succeeded, want refusal")
+	} else if st, ok := status.FromError(err); !ok || st.Code() != codes.FailedPrecondition {
+		t.Errorf("CreateRun error = %v, want FailedPrecondition", err)
+	}
+	if _, err := client.TriggerRun(ctx, &dbpb.TriggerRunRequest{
+		PipelineId: pipeline.GetId(), TriggerName: "nightly",
+		TriggerType: dbpb.TriggerType_TRIGGER_TYPE_CRON,
+	}); err == nil {
+		t.Error("TriggerRun on disabled pipeline succeeded, want refusal")
+	}
+
+	// A has_disabled-less update (a rename) must not flip the flag back.
+	if _, err := client.UpdatePipeline(ctx, &dbpb.UpdatePipelineRequest{Id: pipeline.GetId(), Name: "build-2"}); err != nil {
+		t.Fatalf("rename UpdatePipeline: %v", err)
+	}
+	got, err := client.GetPipeline(ctx, &dbpb.GetPipelineRequest{Id: pipeline.GetId()})
+	if err != nil {
+		t.Fatalf("GetPipeline after rename: %v", err)
+	}
+	if !got.GetDisabled() {
+		t.Error("disabled after rename = false, want preserved true")
+	}
+
+	// Re-enable with an explicit false (the presence flag carries it).
+	if _, err := client.UpdatePipeline(ctx, &dbpb.UpdatePipelineRequest{
+		Id: pipeline.GetId(), Disabled: false, HasDisabled: true,
+	}); err != nil {
+		t.Fatalf("re-enable UpdatePipeline: %v", err)
+	}
+	if _, err := client.CreateRun(ctx, &dbpb.CreateRunRequest{PipelineId: pipeline.GetId(), Trigger: "manual"}); err != nil {
+		t.Errorf("CreateRun after re-enable: %v", err)
 	}
 }
 

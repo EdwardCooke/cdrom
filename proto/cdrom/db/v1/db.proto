@@ -1202,6 +1202,12 @@ message Pipeline {
   // metadata.annotations): used only for UI searchability — they never affect
   // behavior (distinct from labels, which are combined onto a job run, F-29).
   map<string, string> annotations = 22;
+  // disabled, when true, stops the pipeline from starting NEW runs: every
+  // run-creation door in the database service (manual CreateRun, trigger
+  // TriggerRun, resumption RestartRun, job RerunJob) refuses a disabled
+  // pipeline. Runs already in flight are untouched. False (the default)
+  // means the pipeline may run.
+  bool disabled = 23;
 }
 
 // Trigger is a way to start a pipeline run other than a manual click (F-09).
@@ -1328,6 +1334,9 @@ message CreatePipelineRequest {
   // metadata.annotations); see Pipeline.annotations. They are persisted
   // alongside the pipeline.
   map<string, string> annotations = 16;
+  // disabled, when true, stops the pipeline from starting NEW runs (see
+  // Pipeline.disabled). Persisted alongside the pipeline.
+  bool disabled = 17;
 }
 
 message GetPipelineRequest {
@@ -1451,6 +1460,15 @@ message UpdatePipelineRequest {
   // required because proto3 maps lose presence over the wire: an empty map
   // decodes as nil, indistinguishable from an absent one.
   bool has_labels = 23;
+  // has_disabled, when true, directs the update to set the pipeline's
+  // disabled flag to the request's value. When false (the default) the flag
+  // is left unchanged, so a partial update that does not mention it never
+  // flips it. A presence flag is required because proto3 bools lose
+  // presence over the wire: an explicit false (re-enabling) decodes as
+  // indistinguishable from an absent one.
+  bool has_disabled = 24;
+  // disabled is the value applied when has_disabled is true.
+  bool disabled = 25;
 }
 
 message DeletePipelineRequest {

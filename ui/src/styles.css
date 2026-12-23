@@ -250,6 +250,20 @@ h2 { font-size: 16px; margin: 0; }
 /* The pipeline list's label chips (F-29): muted key/value pills under the
    name/description, sorted by key. The key is semibold so the pair scans
    as `key=value` at a glance. */
+/* The pipeline list's Disabled badge: a muted pill beside the name, so a
+   disabled pipeline reads at a glance without hiding its other metadata. */
+.disabled-badge { display: inline-block; margin-left: 8px; padding: 1px 8px; border: 1px solid var(--app-border); border-radius: 12px; background: var(--app-chip-bg); color: var(--app-text-muted); font-size: 12px; font-weight: 600; vertical-align: middle; }
+/* The Settings tab's Danger zone (GitHub-style): a bordered card at the
+   bottom of the page for destructive-ish controls, with a danger-tinted
+   heading so it reads apart from the routine configuration above. */
+.danger-zone { margin-top: 36px; }
+.danger-zone-heading { margin: 0 0 12px; font-size: 16px; font-weight: 600; color: var(--fgColor-danger, #d1242f); }
+.danger-zone-card { display: flex; align-items: center; gap: 24px; padding: 16px 20px; border: 1px solid var(--fgColor-danger, #d1242f); border-radius: 6px; background: var(--app-surface); }
+.danger-zone-card-body { flex: 1 1 auto; min-width: 0; }
+.danger-zone-card-title { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
+.danger-zone-card-text { margin: 0; font-size: 13px; color: var(--app-text-muted); max-width: 640px; }
+.danger-zone-card-action { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; }
+.danger-zone-action-label { font-size: 14px; font-weight: 600; }
 .pipeline-labels { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .label-chip { display: inline-flex; align-items: baseline; gap: 4px; padding: 2px 8px; border: 1px solid var(--app-border); border-radius: 12px; background: var(--app-chip-bg); font-size: 12px; color: var(--app-text-muted); }
 .label-chip-key { font-weight: 600; color: var(--app-text); }

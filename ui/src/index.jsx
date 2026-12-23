@@ -7,7 +7,7 @@ import {createRoot} from 'react-dom/client';
 // ThemeProvider via data-color-mode) resolves.
 import '@primer/primitives/dist/css/functional/themes/light.css';
 import '@primer/primitives/dist/css/functional/themes/dark.css';
-import {BaseStyles, Banner, Button, TextInput, Textarea, ThemeProvider, UnderlineNav, VisuallyHidden} from '@primer/react';
+import {BaseStyles, Banner, Button, TextInput, Textarea, ThemeProvider, ToggleSwitch, UnderlineNav, VisuallyHidden} from '@primer/react';
 import {SelectPicker} from './select-picker';
 import {GearIcon, GitBranchIcon, KeyIcon, LockIcon, OrganizationIcon, PackageIcon, PencilIcon, PersonIcon, PlusIcon, PlayIcon, RocketIcon, ShieldIcon, ShieldLockIcon, SyncIcon} from '@primer/octicons-react';
 import Auth from './auth';
@@ -45,6 +45,9 @@ function field(object, ...names) {
 const pipelineId = pipeline => field(pipeline, 'id', 'Id');
 const pipelineName = pipeline => field(pipeline, 'name', 'Name');
 const pipelineDescription = pipeline => field(pipeline, 'description', 'Description');
+// Whether the pipeline is disabled: no new runs start (manual, trigger,
+// resumption, or rerun) until it is re-enabled. Absent means enabled.
+const pipelineDisabled = pipeline => field(pipeline, 'disabled', 'Disabled') === true;
 // The pipeline's labels (F-29): a plain object of key/value pairs, or an empty
 // object when the pipeline carries none. The API marshals the proto map as
 // a JSON object; read either casing.
@@ -310,6 +313,7 @@ function App() {
                             }}
                           >
                             <strong>{pipelineName(pipeline)}</strong>
+                            {pipelineDisabled(pipeline) && <span className="disabled-badge" title="Disabled — this pipeline starts no new runs">Disabled</span>}
                           </a>
                           {pipelineDescription(pipeline) && <p>{pipelineDescription(pipeline)}</p>}
                           {labels.length > 0 && (
@@ -539,7 +543,7 @@ function PipelineView({id, tab, pipelines, sourceByPipeline, systemInfo, onChang
         </UnderlineNav.Item>
       </UnderlineNav>
       {activeTab === 'runs' ? (
-        <PipelineRuns pipelineId={id} />
+        <PipelineRuns pipelineId={id} disabled={pipelineDisabled(pipeline)} />
       ) : (
         <div className="pipeline-settings">
           <div className="section-heading settings-section-heading">
@@ -558,9 +562,79 @@ function PipelineView({id, tab, pipelines, sourceByPipeline, systemInfo, onChang
             systemInfo={systemInfo}
             onChange={onChange}
           />
+          {/* The DANGER ZONE, at the bottom like GitHub's settings page:
+              the destructive-ish controls (disabling the pipeline) live
+              apart from the routine configuration above. */}
+          <div className="danger-zone">
+            <h2 className="danger-zone-heading">Danger</h2>
+            <PipelineEnabledToggle
+              pipeline={pipeline}
+              onChange={onChange}
+            />
+          </div>
         </div>
       )}
     </>
+  );
+}
+
+// The pipeline's ENABLED toggle, in the Settings tab's Danger zone:
+// disabling stops the pipeline from starting NEW runs (manual, trigger,
+// resumption, or rerun — enforced in the Database service); runs already in
+// flight finish normally. Saved through the lightweight PATCH door
+// ({"disabled": ...}), so toggling does not churn the pipeline's version
+// history.
+function PipelineEnabledToggle({pipeline, onChange}) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const disabled = pipelineDisabled(pipeline);
+
+  async function setDisabled(next) {
+    setSaving(true);
+    setError('');
+    try {
+      const response = await fetch(`/api/pipelines/${encodeURIComponent(pipelineId(pipeline))}`, {
+        method: 'PATCH',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({disabled: next}),
+      });
+      if (!response.ok) {
+        const detail = await response.json().catch(() => null);
+        throw new Error(detail?.error || `Request failed (${response.status})`);
+      }
+      onChange();
+    } catch (reason) {
+      setError(reason.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="danger-zone-card">
+      <div className="danger-zone-card-body">
+        <h3 className="danger-zone-card-title">{disabled ? 'Pipeline is disabled' : 'Disable pipeline'}</h3>
+        <p className="danger-zone-card-text">
+          {disabled
+            ? 'No new runs start until this pipeline is re-enabled. Runs already in flight finish normally.'
+            : 'Disabling stops manual, scheduled, webhook, event, resumption, and rerun starts. Runs already in flight finish normally.'}
+        </p>
+        {error && <span className="run-rename-error">{error}</span>}
+      </div>
+      <div className="danger-zone-card-action">
+        <span className="danger-zone-action-label" id="pipeline-enabled-label">Enabled</span>
+        <ToggleSwitch
+          id="pipeline-enabled"
+          checked={!disabled}
+          onChange={setChecked => setDisabled(!setChecked)}
+          size="small"
+          disabled={saving}
+          aria-labelledby="pipeline-enabled-label"
+          buttonLabelOn="Enabled"
+          buttonLabelOff="Disabled"
+        />
+      </div>
+    </div>
   );
 }
 
@@ -756,7 +830,7 @@ function formatDuration(ms) {
 // timer that re-fetches ONCE per burst, so the status chips, environment
 // chips, and deployment cards advance WITHOUT a manual refresh. The socket
 // is opportunistic: if it fails, the tab still works (manual Refresh).
-function PipelineRuns({pipelineId}) {
+function PipelineRuns({pipelineId, disabled}) {
   const [runs, setRuns] = useState([]);
   const [versions, setVersions] = useState([]);
   const [jobs, setJobs] = useState([]);
@@ -1112,7 +1186,8 @@ function PipelineRuns({pipelineId}) {
             variant="primary"
             onClick={() => setReleasePanelOpen(open => !open)}
             aria-expanded={releasePanelOpen}
-            disabled={status === 'loading'}
+            disabled={status === 'loading' || disabled}
+            title={disabled ? 'This pipeline is disabled — no new runs start' : undefined}
           >
             Create release
           </Button>

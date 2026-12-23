@@ -943,9 +943,14 @@ func (s *Server) updatePipeline(w http.ResponseWriter, r *http.Request) {
 		ConcurrencyKeys: req.ConcurrencyKeys,
 		Labels:          req.Labels,
 		HasLabels:       true,
-		Annotations:     req.Annotations,
-		VariableSets:    req.VariableSets,
-		SecretSources:   req.SecretSources,
+		// The disabled flag is NOT a definition facet: a full PUT preserves
+		// the stored value (the PATCH door owns it), so a definition edit
+		// never silently re-enables a disabled pipeline.
+		Disabled:      oldPipeline.GetDisabled(),
+		HasDisabled:   true,
+		Annotations:   req.Annotations,
+		VariableSets:  req.VariableSets,
+		SecretSources: req.SecretSources,
 		// The pipeline's named package references (F-21.6): replaced only
 		// when the request MENTIONED them (the file-format import path sets
 		// HasArtifacts from the presence of the spec.artifacts key — an
@@ -977,17 +982,19 @@ func (s *Server) updatePipeline(w http.ResponseWriter, r *http.Request) {
 
 // patchPipelineRequest is the body of PATCH /api/pipelines/{id}: the
 // LIGHTWEIGHT door for the pipeline's cosmetic facets — name, description,
-// and labels (F-29). Carrying ONLY those avoids the full definition body a
-// PUT demands — a cosmetic relabel should not churn the pipeline's version
-// history (every PUT snapshots a new version, F-11). All fields are
-// optional, but at least one must be present; a present description (even an
-// empty one, which clears it) is distinguished from an absent one by pointer
-// presence, and a present labels map (even an empty one, which clears the
-// set) is distinguished from an absent one by nil-ness.
+// labels (F-29), and the disabled flag. Carrying ONLY those avoids the full
+// definition body a PUT demands — a cosmetic relabel should not churn the
+// pipeline's version history (every PUT snapshots a new version, F-11). All
+// fields are optional, but at least one must be present; a present
+// description (even an empty one, which clears it) is distinguished from an
+// absent one by pointer presence, a present labels map (even an empty one,
+// which clears the set) by nil-ness, and a present disabled flag by pointer
+// presence (an explicit false re-enables).
 type patchPipelineRequest struct {
 	Name        *string           `json:"name,omitempty"`
 	Description *string           `json:"description,omitempty"`
 	Labels      map[string]string `json:"labels,omitempty"`
+	Disabled    *bool             `json:"disabled,omitempty"`
 }
 
 // patchPipeline edits a pipeline's name and/or description (the lightweight
@@ -1011,8 +1018,8 @@ func (s *Server) patchPipeline(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if req.Name == nil && req.Description == nil && req.Labels == nil {
-		httpError(w, http.StatusBadRequest, "name, description, or labels is required")
+	if req.Name == nil && req.Description == nil && req.Labels == nil && req.Disabled == nil {
+		httpError(w, http.StatusBadRequest, "name, description, labels, or disabled is required")
 		return
 	}
 	update := &dbpb.UpdatePipelineRequest{Id: pipelineID}
@@ -1045,6 +1052,10 @@ func (s *Server) patchPipeline(w http.ResponseWriter, r *http.Request) {
 		}
 		update.Labels = labels
 		update.HasLabels = true
+	}
+	if req.Disabled != nil {
+		update.Disabled = *req.Disabled
+		update.HasDisabled = true
 	}
 	// Fetch the current state first so the audit records old vs new (a
 	// concurrent deletion surfacing as an error below is fine).

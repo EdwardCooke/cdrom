@@ -560,6 +560,10 @@ func (s *Server) reimportPipelineFile(ctx context.Context, pipelineID int64, nam
 		return fmt.Errorf("invalid jobs: %w", err)
 	}
 	policy := periodicRefreshPolicy(req)
+	// The disabled flag is NOT a definition facet: a re-import preserves the
+	// stored value (the PATCH door owns it), so a source sync never silently
+	// re-enables a disabled pipeline.
+	current, _ := s.clients.Database.GetPipeline(ctx, &dbpb.GetPipelineRequest{Id: pipelineID})
 	upd := &dbpb.UpdatePipelineRequest{
 		Id:              pipelineID,
 		Name:            name, // keep the pipeline's existing name (see above)
@@ -572,6 +576,8 @@ func (s *Server) reimportPipelineFile(ctx context.Context, pipelineID int64, nam
 		ConcurrencyKeys: req.ConcurrencyKeys,
 		Labels:          req.Labels,
 		HasLabels:       true,
+		Disabled:        current.GetDisabled(),
+		HasDisabled:     true,
 		Annotations:     req.Annotations,
 		VariableSets:    variableSets,
 		SecretSources:   secretSources,

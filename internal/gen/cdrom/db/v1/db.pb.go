@@ -1282,7 +1282,13 @@ type Pipeline struct {
 	// annotations are the pipeline's free-form key/value pairs (F-21.7,
 	// metadata.annotations): used only for UI searchability — they never affect
 	// behavior (distinct from labels, which are combined onto a job run, F-29).
-	Annotations   map[string]string `protobuf:"bytes,22,rep,name=annotations,proto3" json:"annotations,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Annotations map[string]string `protobuf:"bytes,22,rep,name=annotations,proto3" json:"annotations,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// disabled, when true, stops the pipeline from starting NEW runs: every
+	// run-creation door in the database service (manual CreateRun, trigger
+	// TriggerRun, resumption RestartRun, job RerunJob) refuses a disabled
+	// pipeline. Runs already in flight are untouched. False (the default)
+	// means the pipeline may run.
+	Disabled      bool `protobuf:"varint,23,opt,name=disabled,proto3" json:"disabled,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1469,6 +1475,13 @@ func (x *Pipeline) GetAnnotations() map[string]string {
 		return x.Annotations
 	}
 	return nil
+}
+
+func (x *Pipeline) GetDisabled() bool {
+	if x != nil {
+		return x.Disabled
+	}
+	return false
 }
 
 // Trigger is a way to start a pipeline run other than a manual click (F-09).
@@ -1679,7 +1692,10 @@ type CreatePipelineRequest struct {
 	// annotations are the pipeline's free-form key/value pairs (F-21.7,
 	// metadata.annotations); see Pipeline.annotations. They are persisted
 	// alongside the pipeline.
-	Annotations   map[string]string `protobuf:"bytes,16,rep,name=annotations,proto3" json:"annotations,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Annotations map[string]string `protobuf:"bytes,16,rep,name=annotations,proto3" json:"annotations,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// disabled, when true, stops the pipeline from starting NEW runs (see
+	// Pipeline.disabled). Persisted alongside the pipeline.
+	Disabled      bool `protobuf:"varint,17,opt,name=disabled,proto3" json:"disabled,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1824,6 +1840,13 @@ func (x *CreatePipelineRequest) GetAnnotations() map[string]string {
 		return x.Annotations
 	}
 	return nil
+}
+
+func (x *CreatePipelineRequest) GetDisabled() bool {
+	if x != nil {
+		return x.Disabled
+	}
+	return false
 }
 
 type GetPipelineRequest struct {
@@ -2074,7 +2097,16 @@ type UpdatePipelineRequest struct {
 	// update that does not mention them never wipes them. A presence flag is
 	// required because proto3 maps lose presence over the wire: an empty map
 	// decodes as nil, indistinguishable from an absent one.
-	HasLabels     bool `protobuf:"varint,23,opt,name=has_labels,json=hasLabels,proto3" json:"has_labels,omitempty"`
+	HasLabels bool `protobuf:"varint,23,opt,name=has_labels,json=hasLabels,proto3" json:"has_labels,omitempty"`
+	// has_disabled, when true, directs the update to set the pipeline's
+	// disabled flag to the request's value. When false (the default) the flag
+	// is left unchanged, so a partial update that does not mention it never
+	// flips it. A presence flag is required because proto3 bools lose
+	// presence over the wire: an explicit false (re-enabling) decodes as
+	// indistinguishable from an absent one.
+	HasDisabled bool `protobuf:"varint,24,opt,name=has_disabled,json=hasDisabled,proto3" json:"has_disabled,omitempty"`
+	// disabled is the value applied when has_disabled is true.
+	Disabled      bool `protobuf:"varint,25,opt,name=disabled,proto3" json:"disabled,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2266,6 +2298,20 @@ func (x *UpdatePipelineRequest) GetHasDescription() bool {
 func (x *UpdatePipelineRequest) GetHasLabels() bool {
 	if x != nil {
 		return x.HasLabels
+	}
+	return false
+}
+
+func (x *UpdatePipelineRequest) GetHasDisabled() bool {
+	if x != nil {
+		return x.HasDisabled
+	}
+	return false
+}
+
+func (x *UpdatePipelineRequest) GetDisabled() bool {
+	if x != nil {
+		return x.Disabled
 	}
 	return false
 }
@@ -21428,7 +21474,7 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\n" +
 	"use_latest\x18\x04 \x01(\bR\tuseLatest\x12*\n" +
 	"\x11allow_pre_release\x18\x05 \x01(\bR\x0fallowPreRelease\x12*\n" +
-	"\x11pre_release_regex\x18\x06 \x01(\tR\x0fpreReleaseRegex\"\xcd\t\n" +
+	"\x11pre_release_regex\x18\x06 \x01(\tR\x0fpreReleaseRegex\"\xe9\t\n" +
 	"\bPipeline\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -21456,7 +21502,8 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\x19periodic_refresh_schedule\x18\x13 \x01(\tR\x17periodicRefreshSchedule\x12K\n" +
 	"\"periodic_refresh_overrides_allowed\x18\x14 \x01(\bR\x1fperiodicRefreshOverridesAllowed\x12:\n" +
 	"\tartifacts\x18\x15 \x03(\v2\x1c.cdrom.db.v1.PackageArtifactR\tartifacts\x12H\n" +
-	"\vannotations\x18\x16 \x03(\v2&.cdrom.db.v1.Pipeline.AnnotationsEntryR\vannotations\x1a9\n" +
+	"\vannotations\x18\x16 \x03(\v2&.cdrom.db.v1.Pipeline.AnnotationsEntryR\vannotations\x12\x1a\n" +
+	"\bdisabled\x18\x17 \x01(\bR\bdisabled\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a>\n" +
@@ -21480,7 +21527,7 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a=\n" +
 	"\x0fOidcClaimsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x92\b\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xae\b\n" +
 	"\x15CreatePipelineRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12;\n" +
@@ -21498,7 +21545,8 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\x19periodic_refresh_schedule\x18\r \x01(\tR\x17periodicRefreshSchedule\x12K\n" +
 	"\"periodic_refresh_overrides_allowed\x18\x0e \x01(\bR\x1fperiodicRefreshOverridesAllowed\x12:\n" +
 	"\tartifacts\x18\x0f \x03(\v2\x1c.cdrom.db.v1.PackageArtifactR\tartifacts\x12U\n" +
-	"\vannotations\x18\x10 \x03(\v23.cdrom.db.v1.CreatePipelineRequest.AnnotationsEntryR\vannotations\x1a9\n" +
+	"\vannotations\x18\x10 \x03(\v23.cdrom.db.v1.CreatePipelineRequest.AnnotationsEntryR\vannotations\x12\x1a\n" +
+	"\bdisabled\x18\x11 \x01(\bR\bdisabled\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a>\n" +
@@ -21514,7 +21562,7 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"L\n" +
 	"\x15ListPipelinesResponse\x123\n" +
-	"\tpipelines\x18\x01 \x03(\v2\x15.cdrom.db.v1.PipelineR\tpipelines\"\x83\n" +
+	"\tpipelines\x18\x01 \x03(\v2\x15.cdrom.db.v1.PipelineR\tpipelines\"\xc2\n" +
 	"\n" +
 	"\x15UpdatePipelineRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x12\n" +
@@ -21543,7 +21591,9 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\vannotations\x18\x15 \x03(\v23.cdrom.db.v1.UpdatePipelineRequest.AnnotationsEntryR\vannotations\x12'\n" +
 	"\x0fhas_description\x18\x16 \x01(\bR\x0ehasDescription\x12\x1d\n" +
 	"\n" +
-	"has_labels\x18\x17 \x01(\bR\thasLabels\x1a9\n" +
+	"has_labels\x18\x17 \x01(\bR\thasLabels\x12!\n" +
+	"\fhas_disabled\x18\x18 \x01(\bR\vhasDisabled\x12\x1a\n" +
+	"\bdisabled\x18\x19 \x01(\bR\bdisabled\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a>\n" +

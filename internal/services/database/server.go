@@ -153,6 +153,8 @@ func (s *Server) CreatePipeline(ctx context.Context, req *dbpb.CreatePipelineReq
 		PeriodicRefreshOverridesAllowed: ptrBool(req.GetPeriodicRefreshOverridesAllowed()),
 		// The pipeline's named package references (F-21.6, spec.artifacts).
 		Artifacts: packageArtifactsFromProto(req.GetArtifacts()),
+		// Whether the pipeline starts disabled (no new runs until enabled).
+		Disabled: req.GetDisabled(),
 	}
 	if err := validateTriggers(req.GetTriggers()); err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
@@ -395,6 +397,14 @@ func (s *Server) UpdatePipeline(ctx context.Context, req *dbpb.UpdatePipelineReq
 	// the wire, so an empty map (clearing the set) decodes as nil.
 	if req.GetHasLabels() {
 		pipeline.Labels = req.GetLabels()
+	}
+	// When the request carries the disabled flag (has_disabled) it replaces
+	// the pipeline's flag. When absent the flag is left unchanged, so a
+	// partial update that does not mention it never flips it. A presence
+	// flag is required: proto3 bools lose presence over the wire, so an
+	// explicit false (re-enabling) decodes as indistinguishable from absent.
+	if req.GetHasDisabled() {
+		pipeline.Disabled = req.GetDisabled()
 	}
 	// When annotations are supplied (F-21.7) they replace the pipeline's
 	// existing annotations. When none are supplied the pipeline's annotations
@@ -649,6 +659,14 @@ func (s *Server) DeletePipeline(ctx context.Context, req *dbpb.DeletePipelineReq
 // the scheduler's CreateRun RPC (which calls this) then drives the instances,
 // and the scheduler's run-status loop derives the run's overall status from
 // them.
+// errPipelineDisabled is the refusal every run-creation door returns for a
+// disabled pipeline: no NEW runs start (manual, trigger, resumption, or
+// rerun). Runs already in flight are untouched — they finish normally.
+func errPipelineDisabled(pipelineID uint) error {
+	return status.Error(codes.FailedPrecondition,
+		fmt.Sprintf("pipeline %d is disabled; enable it to start runs", pipelineID))
+}
+
 func (s *Server) CreateRun(ctx context.Context, req *dbpb.CreateRunRequest) (*dbpb.CreateRunResponse, error) {
 	if req.GetPipelineId() == 0 {
 		return nil, status.Error(codes.InvalidArgument, "pipeline_id is required")
@@ -657,6 +675,9 @@ func (s *Server) CreateRun(ctx context.Context, req *dbpb.CreateRunRequest) (*db
 	var pipeline models.Pipeline
 	if err := s.db.WithContext(ctx).First(&pipeline, pipelineID).Error; err != nil {
 		return nil, grpcErr(err)
+	}
+	if pipeline.Disabled {
+		return nil, errPipelineDisabled(pipelineID)
 	}
 	// Hydrate the pipeline's labels (F-29) from the Label table: a run against the
 	// current version combines them onto the run's job instances.
@@ -817,6 +838,14 @@ func (s *Server) RestartRun(ctx context.Context, req *dbpb.RestartRunRequest) (*
 	var anchor models.PipelineRun
 	if err := s.db.WithContext(ctx).First(&anchor, anchorID).Error; err != nil {
 		return nil, grpcErr(err)
+	}
+	// A disabled pipeline starts no new runs — a resumption is a new run.
+	var anchorPipeline models.Pipeline
+	if err := s.db.WithContext(ctx).First(&anchorPipeline, anchor.PipelineID).Error; err != nil {
+		return nil, grpcErr(err)
+	}
+	if anchorPipeline.Disabled {
+		return nil, errPipelineDisabled(anchor.PipelineID)
 	}
 	if anchor.Status != models.RunStatusSucceeded {
 		return nil, status.Error(codes.FailedPrecondition,
@@ -1535,6 +1564,12 @@ func (s *Server) TriggerRun(ctx context.Context, req *dbpb.TriggerRunRequest) (*
 		var pipeline models.Pipeline
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&pipeline, pipelineID).Error; err != nil {
 			return err
+		}
+		// A disabled pipeline starts no new runs — including trigger-fired
+		// ones. Checked inside the locked transaction so a disable racing
+		// a fire cannot slip a run through.
+		if pipeline.Disabled {
+			return errPipelineDisabled(pipelineID)
 		}
 		// Hydrate the pipeline's labels (F-29) from the Label table: a trigger-fired
 		// run (always the current version) combines them onto the run's job
@@ -3869,6 +3904,17 @@ func (s *Server) RerunJob(ctx context.Context, req *dbpb.RerunJobRequest) (*dbpb
 	var job models.Job
 	if err := s.db.WithContext(ctx).First(&job, req.GetId()).Error; err != nil {
 		return nil, grpcErr(err)
+	}
+	// A disabled pipeline starts no new runs — a rerun is a new attempt.
+	// A job with no pipeline (a standalone job) has no disabled gate.
+	if job.PipelineID != nil {
+		var jobPipeline models.Pipeline
+		if err := s.db.WithContext(ctx).First(&jobPipeline, *job.PipelineID).Error; err != nil {
+			return nil, grpcErr(err)
+		}
+		if jobPipeline.Disabled {
+			return nil, errPipelineDisabled(*job.PipelineID)
+		}
 	}
 	// Only a job in a terminal state can be re-run.
 	switch job.Status {
@@ -7431,6 +7477,7 @@ func toProtoPipeline(pipeline *models.Pipeline) *dbpb.Pipeline {
 		PeriodicRefreshSchedule:         pipeline.PeriodicRefreshSchedule,
 		PeriodicRefreshOverridesAllowed: pipeline.AllowsPeriodicRefreshOverrides(),
 		Artifacts:                       packageArtifactsToProto(pipeline.Artifacts),
+		Disabled:                        pipeline.Disabled,
 	}
 }
 
