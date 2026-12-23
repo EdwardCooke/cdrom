@@ -1,5 +1,6 @@
 import React, {useEffect, useState} from 'react';
-import {Banner, Button, Select, TextInput} from '@primer/react';
+import {Banner, Button, TextInput} from '@primer/react';
+import {SelectPicker} from './select-picker';
 import {GitPullRequestIcon, SyncIcon, TrashIcon} from '@primer/octicons-react';
 
 // A pipeline's source (F-21.5.1): where its definition is pulled from. The
@@ -260,9 +261,12 @@ function SourceForm({pipelineId, existing, onSaved, onCancel}) {
 
       <div className="field">
         <label htmlFor={`source-kind-${pipelineId}`}>Kind</label>
-        <Select id={`source-kind-${pipelineId}`} value={kind} onChange={event => setKind(event.target.value)}>
-          {KINDS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-        </Select>
+        <SelectPicker
+          id={`source-kind-${pipelineId}`}
+          value={kind}
+          onChange={event => setKind(event.target.value)}
+          options={KINDS.map(option => ({value: option.value, label: option.label}))}
+        />
       </div>
 
       <div className="field">
@@ -279,18 +283,18 @@ function SourceForm({pipelineId, existing, onSaved, onCancel}) {
 
       <div className="field">
         <label htmlFor={`source-credential-${pipelineId}`}>Credential <span className="optional">(optional)</span></label>
-        <Select
+        <SelectPicker
           id={`source-credential-${pipelineId}`}
           value={credential}
           onChange={event => setCredential(event.target.value)}
-        >
-          <option value="">None (public source)</option>
-          {credentials.map(cred => (
-            <option key={cred.name ?? cred.Name} value={cred.name ?? cred.Name}>
-              {cred.name ?? cred.Name}{cred.kind ?? cred.Kind ? ` (${cred.kind ?? cred.Kind})` : ''}
-            </option>
-          ))}
-        </Select>
+          options={[
+            {value: '', label: 'None (public source)'},
+            ...credentials.map(cred => ({
+              value: cred.name ?? cred.Name,
+              label: `${cred.name ?? cred.Name}${cred.kind ?? cred.Kind ? ` (${cred.kind ?? cred.Kind})` : ''}`,
+            })),
+          ]}
+        />
         <span className="field-hint">A named source credential for private sources; None means the source is public.</span>
       </div>
 
@@ -523,16 +527,13 @@ function PipelineSource({pipelineId, source, systemInfo, onChange}) {
               {cadenceMode === 'interval' ? (
                 <div className="source-cadence-row">
                   <label className="source-cadence-label" htmlFor={`cadence-${pipelineId}`}>Refresh interval</label>
-                  <Select
+                  <SelectPicker
                     id={`cadence-${pipelineId}`}
                     size="small"
                     value={cadenceInterval}
                     onChange={event => setCadenceInterval(event.target.value)}
-                  >
-                    {INTERVAL_CHOICES.map(choice => (
-                      <option key={choice.value} value={choice.value}>{choice.label}</option>
-                    ))}
-                  </Select>
+                    options={INTERVAL_CHOICES.map(choice => ({value: choice.value, label: choice.label}))}
+                  />
                 </div>
               ) : (
                 <div className="source-cadence-row">

@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {Banner, Button, Checkbox, Select, TextInput} from '@primer/react';
+import {Banner, Button, Checkbox, TextInput} from '@primer/react';
 import {PersonIcon, PlusIcon, SyncIcon, TrashIcon} from '@primer/octicons-react';
 import {navigate, onRouteChange, parsePath} from './router';
 import {ListPager, ListSearch, SortableHeader, filterItems, paginate, readStoredPageSize, sortItems, storePageSize} from './list-controls';

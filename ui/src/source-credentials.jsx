@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Banner, Button, Select, TextInput, Textarea} from '@primer/react';
+import {Banner, Button, TextInput, Textarea} from '@primer/react';
+import {SelectPicker} from './select-picker';
 import {KeyIcon, PlusIcon, SyncIcon, TrashIcon, UploadIcon} from '@primer/octicons-react';
 import {navigate, onRouteChange, parsePath} from './router';
 
@@ -245,9 +246,13 @@ function CredentialForm({existing, onSaved, onCancel}) {
 
       <div className="field">
         <label htmlFor="credential-kind">Kind</label>
-        <Select id="credential-kind" value={kind} onChange={event => setKind(event.target.value)} disabled={Boolean(existing)}>
-          {KINDS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-        </Select>
+        <SelectPicker
+          id="credential-kind"
+          value={kind}
+          onChange={event => setKind(event.target.value)}
+          disabled={Boolean(existing)}
+          options={KINDS.map(option => ({value: option.value, label: option.label}))}
+        />
         {existing && <span className="field-hint">The kind is immutable.</span>}
       </div>
 

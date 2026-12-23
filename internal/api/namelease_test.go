@@ -373,7 +373,7 @@ func TestPollLeaseKeyedOnAgentNameNotGroup(t *testing.T) {
 		},
 		agentRows: map[string]*dbpb.Agent{
 			"dev-agent":  {Name: "dev-agent", Group: "default"},
-			"beta-agent":  {Name: "beta-agent", Group: "default"},
+			"beta-agent": {Name: "beta-agent", Group: "default"},
 		},
 	}
 	sim := newFakeLeaseSimulator()

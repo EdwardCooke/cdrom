@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {Banner, Button, Textarea, TextInput} from '@primer/react';
+import {SelectPicker} from './select-picker';
 import {ArrowLeftIcon, CheckIcon, PencilIcon, PlayIcon, XIcon} from '@primer/octicons-react';
 import {
   field,
@@ -490,9 +491,9 @@ function RunJobRow({job, onChanged}) {
                 {gens.length > 1 && (
                   <div className="run-job-log-gen">
                     <label htmlFor={`job-${jobId}-log-gen`}>Attempt</label>
-                    <select
+                    <SelectPicker
                       id={`job-${jobId}-log-gen`}
-                      value={safeGen}
+                      value={String(safeGen)}
                       onChange={event => {
                         const gen = Number.parseInt(event.target.value, 10);
                         userGenIntent.current = gen;
@@ -518,8 +519,7 @@ function RunJobRow({job, onChanged}) {
                         if (preferred) loadLogFile(preferred.name);
                         else setLogBody('(no output for this attempt)');
                       }}
-                    >
-                      {gens.map(gen => {
+                      options={gens.map(gen => {
                         // The option text carries WHEN the attempt started
                         // (clock time for today's attempts, date + time for
                         // older ones); an unknown start leaves the bare
@@ -528,25 +528,22 @@ function RunJobRow({job, onChanged}) {
                         const base = gen === 0 ? 'Current' : `Previous (#${gen})`;
                         const startedAt = genStart.get(gen);
                         const clock = formatAttemptStart(startedAt);
-                        return (
-                          <option
-                            key={gen}
-                            value={gen}
-                            title={Number.isFinite(startedAt)
-                              ? `Started ${new Date(startedAt).toLocaleString()}`
-                              : undefined}
-                          >
-                            {clock ? `${base} — started ${clock}` : base}
-                          </option>
-                        );
+                        return {
+                          value: String(gen),
+                          label: clock ? `${base} — started ${clock}` : base,
+                          title: Number.isFinite(startedAt)
+                            ? `Started ${new Date(startedAt).toLocaleString()}`
+                            : undefined,
+                        };
                       })}
-                    </select>
+                      placeholder="Choose an attempt…"
+                    />
                   </div>
                 )}
                 {agents.length > 1 && (
                   <div className="run-job-log-gen">
                     <label htmlFor={`job-${jobId}-log-agent`}>Agent</label>
-                    <select
+                    <SelectPicker
                       id={`job-${jobId}-log-agent`}
                       value={safeAgent}
                       onChange={event => {
@@ -562,20 +559,17 @@ function RunJobRow({job, onChanged}) {
                         if (preferred) loadLogFile(preferred.name);
                         else setLogBody('(no output from this agent)');
                       }}
-                    >
-                      {agents.map(agent => (
-                        <option
-                          key={agent}
-                          value={agent}
-                          disabled={!agentsInGen.has(agent)}
-                          title={agentsInGen.has(agent)
-                            ? undefined
-                            : 'No output from this agent in the selected attempt.'}
-                        >
-                          {agent === '' ? 'All agents (blended)' : agent}
-                        </option>
-                      ))}
-                    </select>
+                      options={agents.map(agent => ({
+                        value: agent,
+                        label: agent === '' ? 'All agents (blended)' : agent,
+                        disabled: !agentsInGen.has(agent),
+                        title: agentsInGen.has(agent)
+                          ? undefined
+                          : 'No output from this agent in the selected attempt.',
+                      }))}
+                      placeholder="Choose an agent…"
+                      filterable
+                    />
                   </div>
                 )}
                 {orderedTabs.length > 1 && (

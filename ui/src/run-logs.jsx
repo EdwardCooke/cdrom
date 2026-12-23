@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {Banner, Button, Dialog, SegmentedControl, SelectPanel, TextInput, ToggleSwitch} from '@primer/react';
+import {Banner, Button, Dialog, SegmentedControl, TextInput, ToggleSwitch} from '@primer/react';
+import {SelectPicker} from './select-picker';
 import {ArrowLeftIcon, CheckIcon, PlayIcon, StopIcon, SyncIcon, XIcon} from '@primer/octicons-react';
 import {
   field,
@@ -160,25 +161,12 @@ function deriveSteps(job, logs) {
   });
 }
 
-// The PICKER ANCHORS: a button dressed like the app's inputs (same height,
-// radius, border, and typography as the collapsed invocation box) that opens
-// a Primer SelectPanel. Native <select> POPUPS are painted by the OS/browser
-// and cannot be themed (square, unstyled lists); SelectPanel's popover CAN —
-// rounded panel, themed ActionList items, keyboard navigation included.
-// NB: AnchoredOverlay spreads ref/listeners/aria onto the anchor but passes
-// NO children — the selected text arrives via SelectPanel's closure, so the
-// factory takes it as an argument. The caret is ours.
-function makePickerAnchor(selectedText) {
-  return function PickerAnchor(props) {
-    const {children, ...rest} = props;
-    return (
-      <button type="button" {...rest}>
-        <span className="run-logs-picker-value">{selectedText}</span>
-        <span className="run-logs-picker-caret" aria-hidden="true">▾</span>
-      </button>
-    );
-  };
-}
+// The pickers below use the shared SelectPicker (./select-picker) — the
+// app-wide select standard: a Primer SelectPanel popover (rounded, themed
+// ActionList) behind an input-dressed anchor, instead of a native <select>
+// whose OS-painted popup cannot be themed. The Attempt picker hides its
+// filter row (2–4 attempts never warrant a search box); the Agent picker
+// keeps it for type-ahead over big fleets.
 
 // One job's log viewer: the listing fetch, the pick resolution, the body
 // fetch, and the picker chrome. Mounted per selected job (keyed by the job
@@ -195,19 +183,8 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSe
   const [logs, setLogs] = useState(null);       // null = not fetched yet
   const [logBody, setLogBody] = useState('');
   const [logName, setLogName] = useState('');
-  // Open/closed state of the Attempt and Agent SelectPanels (controlled so
-  // picking an item closes its panel deterministically). SelectPanel wires a
-  // CONTROLLED filter input into its list — even though the app HIDES that
-  // input (tiny lists never warrant a search box), the handler must exist or
-  // interaction crashes it; the setters simply swallow the (invisible)
-  // keystrokes.
-  const [genPanelOpen, setGenPanelOpen] = useState(false);
-  const [, setGenFilter] = useState('');
-  const [agentPanelOpen, setAgentPanelOpen] = useState(false);
-  // Type-ahead filter for the Agent picker's panel: the filter row is KEPT
-  // visible THERE (fleets grow; typing narrows the list) while the Attempt
-  // picker's panel hides its row (2–4 attempts never warrant a search box).
-  const [agentFilter, setAgentFilter] = useState('');
+  // The Attempt and Agent pickers are SelectPickers (shared select standard);
+  // their open/filter state lives inside the component.
   // Which attempt GENERATION the pane displays (F-04 log history): 0 = the
   // current attempt (canonical names), N>0 = archived records "#N".
   const [logGen, setLogGen] = useState(0);
@@ -465,65 +442,48 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSe
           // time for today's attempts, date + time for older ones); an
           // unknown start leaves the bare label. Hoisted so the anchor can
           // quote the SAME text for the selected generation.
-          const genItems = gens.map(gen => {
+          const genOptions = gens.map(gen => {
             const base = gen === 0 ? 'Current' : `Previous (#${gen})`;
             const startedAt = genStart.get(gen);
             const clock = formatAttemptStart(startedAt);
-            return {
-              // SelectPanel compares selection by ITEM.ID (not key), so the
-              // selected prop and the items must agree on ids.
-              id: String(gen),
-              text: clock ? `${base} — started ${clock}` : base,
-              selected: gen === safeGen,
-            };
+            return {value: String(gen), label: clock ? `${base} — started ${clock}` : base};
           });
-          const selectedText = genItems.find(item => item.selected)?.text || '';
           return (
             <div className="run-logs-picker">
               <span className="run-logs-picker-label" id={`logs-job-${jobId}-gen-label`}>Attempt</span>
-              {/* Themed popover picker (SelectPanel) replacing the native
-                  <select>: the OPTION LIST is a rounded, styled ActionList
-                  instead of the OS's square paint. Selection mirrors the old
-                  onChange semantics exactly (intent refs, agent
-                  renormalisation, full-listing file resolution). */}
-              <SelectPanel
-                variant="anchored"
-                className="run-logs-no-filter"
-                open={genPanelOpen}
-                onOpenChange={open => setGenPanelOpen(open)}
-                renderAnchor={makePickerAnchor(selectedText)}
+              {/* Shared SelectPicker (SelectPanel popover): the OPTION LIST
+                  is a rounded, styled ActionList instead of the OS's square
+                  paint. Selection mirrors the old onChange semantics exactly
+                  (intent refs, agent renormalisation, full-listing file
+                  resolution). */}
+              <SelectPicker
                 aria-labelledby={`logs-job-${jobId}-gen-label`}
-                filterValue=""
-                onFilterChange={setGenFilter}
-                placeholder="Choose an attempt…"
-                selected={{id: String(safeGen)}}
-                onSelectedChange={item => {
-                  if (!item) return;
-                  const gen = Number.parseInt(item.id, 10);
-                  if (!Number.isNaN(gen)) {
-                    userGenIntent.current = gen;
-                    setLogGen(gen);
-                    // Keep the agent pick when that agent has records in the
-                    // new generation; otherwise normalize to a view the
-                    // generation offers (the universe is the TARGET
-                    // generation's records, drawn from the FULL listing).
-                    const agentInGen = [...new Set(
-                      (logs || [])
-                        .filter(l => logBaseName(l.name).gen === gen)
-                        .map(l => splitLogName(l.name).agent))];
-                    const effAgent = normalizeAgent(agentInGen, userAgentIntent.current);
-                    userAgentIntent.current = effAgent;
-                    setLogAgent(effAgent);
-                    // Resolve the file over the FULL listing: a momentary
-                    // mismatch snaps to the generation's newest record
-                    // instead of blanking the pane.
-                    const preferred = pickPreferredLog(logs || [], gen, effAgent);
-                    if (preferred) loadLogFile(preferred.name);
-                    else setLogBody('(no output for this attempt)');
-                  }
-                  setGenPanelOpen(false);
+                value={String(safeGen)}
+                onChange={event => {
+                  const gen = Number.parseInt(event.target.value, 10);
+                  if (Number.isNaN(gen)) return;
+                  userGenIntent.current = gen;
+                  setLogGen(gen);
+                  // Keep the agent pick when that agent has records in the
+                  // new generation; otherwise normalize to a view the
+                  // generation offers (the universe is the TARGET
+                  // generation's records, drawn from the FULL listing).
+                  const agentInGen = [...new Set(
+                    (logs || [])
+                      .filter(l => logBaseName(l.name).gen === gen)
+                      .map(l => splitLogName(l.name).agent))];
+                  const effAgent = normalizeAgent(agentInGen, userAgentIntent.current);
+                  userAgentIntent.current = effAgent;
+                  setLogAgent(effAgent);
+                  // Resolve the file over the FULL listing: a momentary
+                  // mismatch snaps to the generation's newest record
+                  // instead of blanking the pane.
+                  const preferred = pickPreferredLog(logs || [], gen, effAgent);
+                  if (preferred) loadLogFile(preferred.name);
+                  else setLogBody('(no output for this attempt)');
                 }}
-                items={genItems}
+                options={genOptions}
+                placeholder="Choose an attempt…"
               />
             </div>
           );
@@ -534,38 +494,19 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSe
           // disabled> behaviour. The type-ahead filter narrows the LIST
           // only; the anchor quotes the UNFILTERED selection (a pick that
           // the current filter hides must still show on the face).
-          const agentItemsAll = agents.map(agent => ({
-            id: agent,
-            text: agent === '' ? 'All agents (blended)' : agent,
-            selected: agent === safeAgent,
-            ...(agentsInGen.has(agent) ? {} : {inactive: true}),
+          const agentOptions = agents.map(agent => ({
+            value: agent,
+            label: agent === '' ? 'All agents (blended)' : agent,
+            disabled: !agentsInGen.has(agent),
           }));
-          const selectedText = agentItemsAll.find(item => item.selected)?.text || '';
-          const needle = agentFilter.trim().toLowerCase();
-          const agentItems = needle
-            ? agentItemsAll.filter(item => item.text.toLowerCase().includes(needle))
-            : agentItemsAll;
           return (
             <div className="run-logs-picker">
               <span className="run-logs-picker-label" id={`logs-job-${jobId}-agent-label`}>Agent</span>
-              <SelectPanel
-                variant="anchored"
-                open={agentPanelOpen}
-                onOpenChange={open => {
-                  setAgentPanelOpen(open);
-                  // A stale filter shouldn't greet the NEXT open.
-                  if (!open) setAgentFilter('');
-                }}
-                renderAnchor={makePickerAnchor(selectedText)}
+              <SelectPicker
                 aria-labelledby={`logs-job-${jobId}-agent-label`}
-                filterValue={agentFilter}
-                onFilterChange={setAgentFilter}
-                placeholder="Choose an agent…"
-                placeholderText="Filter agents…"
-                selected={{id: safeAgent}}
-                onSelectedChange={item => {
-                  if (!item) return;
-                  const agent = item.id;
+                value={safeAgent}
+                onChange={event => {
+                  const agent = event.target.value;
                   userAgentIntent.current = agent;
                   setLogAgent(agent);
                   // PRESERVE THE VIEWED STEP: switching agents should show
@@ -583,9 +524,10 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSe
                     if (preferred) loadLogFile(preferred.name);
                     else setLogBody('(no output from this agent)');
                   }
-                  setAgentPanelOpen(false);
                 }}
-                items={agentItems}
+                options={agentOptions}
+                placeholder="Choose an agent…"
+                filterable
               />
             </div>
           );

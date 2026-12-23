@@ -1,5 +1,6 @@
 import React from 'react';
-import {Select, TextInput} from '@primer/react';
+import {TextInput} from '@primer/react';
+import {SelectPicker} from './select-picker';
 import {SearchIcon, TriangleDownIcon, TriangleUpIcon} from '@primer/octicons-react';
 
 // A reusable search box + page-size selector for the admin lists. The search
@@ -126,16 +127,16 @@ export function ListPager({page, pageSize, pageCount, onPageChange, onPageSizeCh
           </button>
         </div>
       )}
-      <Select
+      <SelectPicker
         aria-label="Page size"
         value={String(pageSize)}
         onChange={event => onPageSizeChange(event.target.value === 'all' ? 'all' : Number(event.target.value))}
         size="small"
-      >
-        {PAGE_SIZES.map(size => (
-          <option key={String(size)} value={String(size)}>{size === 'all' ? 'All' : `${size} / page`}</option>
-        ))}
-      </Select>
+        options={PAGE_SIZES.map(size => ({
+          value: String(size),
+          label: size === 'all' ? 'All' : `${size} / page`,
+        }))}
+      />
     </div>
   );
 }

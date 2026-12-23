@@ -7,7 +7,8 @@ import {createRoot} from 'react-dom/client';
 // ThemeProvider via data-color-mode) resolves.
 import '@primer/primitives/dist/css/functional/themes/light.css';
 import '@primer/primitives/dist/css/functional/themes/dark.css';
-import {BaseStyles, Banner, Button, Select, TextInput, ThemeProvider, UnderlineNav, VisuallyHidden} from '@primer/react';
+import {BaseStyles, Banner, Button, TextInput, ThemeProvider, UnderlineNav, VisuallyHidden} from '@primer/react';
+import {SelectPicker} from './select-picker';
 import {GearIcon, GitBranchIcon, KeyIcon, LockIcon, OrganizationIcon, PackageIcon, PencilIcon, PersonIcon, PlusIcon, PlayIcon, RocketIcon, ShieldIcon, ShieldLockIcon, SyncIcon} from '@primer/octicons-react';
 import Auth from './auth';
 import CreatePipeline from './create-pipeline';
@@ -119,15 +120,16 @@ function App() {
           <header className="topbar">
             <div className="brand"><span className="brand-mark"><PackageIcon size={20} /></span><span>cdrom</span><span className="brand-divider" /><span className="brand-subtitle">Delivery console</span></div>
             <div className="topbar-actions">
-              <Select
+              <SelectPicker
                 aria-label="Color theme"
                 value={colorMode}
                 onChange={event => setColorMode(event.target.value)}
-              >
-                <option value="auto">Auto</option>
-                <option value="light">Light</option>
-                <option value="dark">Dark</option>
-              </Select>
+                options={[
+                  {value: 'auto', label: 'Auto'},
+                  {value: 'light', label: 'Light'},
+                  {value: 'dark', label: 'Dark'},
+                ]}
+              />
             </div>
           </header>
           <div className="workspace">

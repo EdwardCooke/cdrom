@@ -157,24 +157,24 @@ func TestStreamJobLogsPersistsAndPublishes(t *testing.T) {
 	}
 	// Step 0 stdout: the first chunk carries metadata.
 	if err := stream.Send(&apipb.JobLogChunk{
-		Metadata: &apipb.JobLogMetadata{JobId: 42, StepName: "step0", Stream: apipb.JobLogStream_JOB_LOG_STREAM_STDOUT},
-		Data:     []byte("hello "),
+		Metadata:  &apipb.JobLogMetadata{JobId: 42, StepName: "step0", Stream: apipb.JobLogStream_JOB_LOG_STREAM_STDOUT},
+		Data:      []byte("hello "),
 		EmittedAt: timestamppb.New(emit),
 	}); err != nil {
 		t.Fatalf("send: %v", err)
 	}
 	// Step 0 stdout continued (the sink carries metadata on every chunk).
 	if err := stream.Send(&apipb.JobLogChunk{
-		Metadata: &apipb.JobLogMetadata{JobId: 42, StepName: "step0", Stream: apipb.JobLogStream_JOB_LOG_STREAM_STDOUT},
-		Data:     []byte("world"),
+		Metadata:  &apipb.JobLogMetadata{JobId: 42, StepName: "step0", Stream: apipb.JobLogStream_JOB_LOG_STREAM_STDOUT},
+		Data:      []byte("world"),
 		EmittedAt: timestamppb.New(emit),
 	}); err != nil {
 		t.Fatalf("send: %v", err)
 	}
 	// Step 1 stderr.
 	if err := stream.Send(&apipb.JobLogChunk{
-		Metadata: &apipb.JobLogMetadata{JobId: 42, StepName: "step1", Stream: apipb.JobLogStream_JOB_LOG_STREAM_STDERR},
-		Data:     []byte("boom"),
+		Metadata:  &apipb.JobLogMetadata{JobId: 42, StepName: "step1", Stream: apipb.JobLogStream_JOB_LOG_STREAM_STDERR},
+		Data:      []byte("boom"),
 		EmittedAt: timestamppb.New(emit),
 	}); err != nil {
 		t.Fatalf("send: %v", err)

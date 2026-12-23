@@ -1,5 +1,6 @@
 import React, {useEffect, useState} from 'react';
-import {Banner, Button, Checkbox, Select, TextInput, Textarea} from '@primer/react';
+import {Banner, Button, Checkbox, TextInput, Textarea} from '@primer/react';
+import {SelectPicker} from './select-picker';
 import {PlusIcon, ShieldIcon, SyncIcon, TrashIcon} from '@primer/octicons-react';
 import {navigate, onRouteChange, parsePath} from './router';
 import {ListPager, ListSearch, SortableHeader, filterItems, paginate, readStoredPageSize, sortItems, storePageSize} from './list-controls';
@@ -426,39 +427,60 @@ function RoleBindings() {
       )}
 
       <form className="binding-form" onSubmit={addBinding}>
-        <Select aria-label="Principal kind" value={principalKind} onChange={event => setPrincipalKind(event.target.value)}>
-          <option value="user">User</option>
-          <option value="service-account">Service account</option>
-        </Select>
+        <SelectPicker
+          aria-label="Principal kind"
+          value={principalKind}
+          onChange={event => setPrincipalKind(event.target.value)}
+          options={[
+            {value: 'user', label: 'User'},
+            {value: 'service-account', label: 'Service account'},
+          ]}
+        />
         {principalKind === 'user' ? (
-          <Select aria-label="User" value={principalId} onChange={event => setPrincipalId(event.target.value)} required>
-            <option value="" disabled>Choose a user…</option>
-            {activeUsers.map(user => (
-              <option key={field(user, 'id', 'Id')} value={String(field(user, 'id', 'Id'))}>{userUsername(user)}</option>
-            ))}
-          </Select>
+          <SelectPicker
+            aria-label="User"
+            value={principalId}
+            onChange={event => setPrincipalId(event.target.value)}
+            required
+            placeholder="Choose a user…"
+            options={activeUsers.map(user => ({
+              value: String(field(user, 'id', 'Id')),
+              label: userUsername(user),
+            }))}
+          />
         ) : (
-          <Select aria-label="Service account" value={principalId} onChange={event => setPrincipalId(event.target.value)} required>
-            <option value="" disabled>Choose a service account…</option>
-            {activeServiceAccounts.map(account => (
-              <option key={field(account, 'id', 'Id')} value={String(field(account, 'id', 'Id'))}>
-                {field(account, 'login_name', 'loginName') || field(account, 'display_name', 'displayName') || `service account ${field(account, 'id', 'Id')}`}
-              </option>
-            ))}
-          </Select>
+          <SelectPicker
+            aria-label="Service account"
+            value={principalId}
+            onChange={event => setPrincipalId(event.target.value)}
+            required
+            placeholder="Choose a service account…"
+            options={activeServiceAccounts.map(account => ({
+              value: String(field(account, 'id', 'Id')),
+              label: field(account, 'login_name', 'loginName') || field(account, 'display_name', 'displayName') || `service account ${field(account, 'id', 'Id')}`,
+            }))}
+          />
         )}
-        <Select aria-label="Role" value={roleNameValue} onChange={event => setRoleNameValue(event.target.value)} required>
-          <option value="" disabled>Choose a role…</option>
-          {roles.map(role => <option key={roleName(role)} value={roleName(role)}>{roleName(role)}</option>)}
-        </Select>
-        <Select aria-label="Pipeline scope" value={pipelineId} onChange={event => setPipelineId(event.target.value)}>
-          <option value="">Platform-wide</option>
-          {pipelines.map(pipeline => (
-            <option key={field(pipeline, 'id', 'Id')} value={String(field(pipeline, 'id', 'Id'))}>
-              {field(pipeline, 'name', 'Name')}
-            </option>
-          ))}
-        </Select>
+        <SelectPicker
+          aria-label="Role"
+          value={roleNameValue}
+          onChange={event => setRoleNameValue(event.target.value)}
+          required
+          placeholder="Choose a role…"
+          options={roles.map(role => ({value: roleName(role), label: roleName(role)}))}
+        />
+        <SelectPicker
+          aria-label="Pipeline scope"
+          value={pipelineId}
+          onChange={event => setPipelineId(event.target.value)}
+          options={[
+            {value: '', label: 'Platform-wide'},
+            ...pipelines.map(pipeline => ({
+              value: String(field(pipeline, 'id', 'Id')),
+              label: field(pipeline, 'name', 'Name'),
+            })),
+          ]}
+        />
         <Button type="submit" variant="primary" size="small" disabled={adding || !principalId || !roleNameValue}>
           {adding ? 'Adding…' : 'Add binding'}
         </Button>

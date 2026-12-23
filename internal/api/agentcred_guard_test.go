@@ -28,8 +28,8 @@ import (
 // (sentinel).
 type fakeAgentDB struct {
 	dbpb.DatabaseClient
-	mu        sync.Mutex
-	credRow   *dbpb.AgentCredential
+	mu      sync.Mutex
+	credRow *dbpb.AgentCredential
 	// credRows, when non-nil, serves GetAgentCredential by credential ID
 	// (multi-agent tests: one credential row per agent). Takes precedence
 	// over credRow when set.
