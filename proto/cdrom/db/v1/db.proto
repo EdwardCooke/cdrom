@@ -1444,6 +1444,13 @@ message UpdatePipelineRequest {
   // update that does not mention it (e.g. the lightweight rename door) never
   // wipes it.
   bool has_description = 22;
+  // has_labels, when true, directs the update to REPLACE the pipeline's
+  // labels with the request's map (which may be empty — clearing the set).
+  // When false (the default) the labels are left unchanged, so a partial
+  // update that does not mention them never wipes them. A presence flag is
+  // required because proto3 maps lose presence over the wire: an empty map
+  // decodes as nil, indistinguishable from an absent one.
+  bool has_labels = 23;
 }
 
 message DeletePipelineRequest {

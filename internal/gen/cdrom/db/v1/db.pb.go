@@ -2068,8 +2068,15 @@ type UpdatePipelineRequest struct {
 	// update that does not mention it (e.g. the lightweight rename door) never
 	// wipes it.
 	HasDescription bool `protobuf:"varint,22,opt,name=has_description,json=hasDescription,proto3" json:"has_description,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// has_labels, when true, directs the update to REPLACE the pipeline's
+	// labels with the request's map (which may be empty — clearing the set).
+	// When false (the default) the labels are left unchanged, so a partial
+	// update that does not mention them never wipes them. A presence flag is
+	// required because proto3 maps lose presence over the wire: an empty map
+	// decodes as nil, indistinguishable from an absent one.
+	HasLabels     bool `protobuf:"varint,23,opt,name=has_labels,json=hasLabels,proto3" json:"has_labels,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdatePipelineRequest) Reset() {
@@ -2252,6 +2259,13 @@ func (x *UpdatePipelineRequest) GetAnnotations() map[string]string {
 func (x *UpdatePipelineRequest) GetHasDescription() bool {
 	if x != nil {
 		return x.HasDescription
+	}
+	return false
+}
+
+func (x *UpdatePipelineRequest) GetHasLabels() bool {
+	if x != nil {
+		return x.HasLabels
 	}
 	return false
 }
@@ -21500,7 +21514,8 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"L\n" +
 	"\x15ListPipelinesResponse\x123\n" +
-	"\tpipelines\x18\x01 \x03(\v2\x15.cdrom.db.v1.PipelineR\tpipelines\"\xe4\t\n" +
+	"\tpipelines\x18\x01 \x03(\v2\x15.cdrom.db.v1.PipelineR\tpipelines\"\x83\n" +
+	"\n" +
 	"\x15UpdatePipelineRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -21526,7 +21541,9 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\tartifacts\x18\x13 \x03(\v2\x1c.cdrom.db.v1.PackageArtifactR\tartifacts\x12#\n" +
 	"\rhas_artifacts\x18\x14 \x01(\bR\fhasArtifacts\x12U\n" +
 	"\vannotations\x18\x15 \x03(\v23.cdrom.db.v1.UpdatePipelineRequest.AnnotationsEntryR\vannotations\x12'\n" +
-	"\x0fhas_description\x18\x16 \x01(\bR\x0ehasDescription\x1a9\n" +
+	"\x0fhas_description\x18\x16 \x01(\bR\x0ehasDescription\x12\x1d\n" +
+	"\n" +
+	"has_labels\x18\x17 \x01(\bR\thasLabels\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a>\n" +

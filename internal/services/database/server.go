@@ -389,9 +389,11 @@ func (s *Server) UpdatePipeline(ctx context.Context, req *dbpb.UpdatePipelineReq
 	if req.GetConcurrencyKeys() != nil {
 		pipeline.ConcurrencyKeys = req.GetConcurrencyKeys()
 	}
-	// When labels are supplied (F-29) they replace the pipeline's existing labels.
-	// When none are supplied the pipeline's labels are left unchanged.
-	if req.GetLabels() != nil {
+	// When the request carries the labels (has_labels, F-29) they replace the
+	// pipeline's existing labels. When absent the pipeline's labels are left
+	// unchanged. A presence flag is required: proto3 maps lose presence over
+	// the wire, so an empty map (clearing the set) decodes as nil.
+	if req.GetHasLabels() {
 		pipeline.Labels = req.GetLabels()
 	}
 	// When annotations are supplied (F-21.7) they replace the pipeline's
@@ -472,10 +474,10 @@ func (s *Server) UpdatePipeline(ctx context.Context, req *dbpb.UpdatePipelineReq
 			if err := tx.Save(&pipeline).Error; err != nil {
 				return err
 			}
-			// When labels are supplied (F-29) they replace the pipeline's
-			// existing labels in the Label table; when none are supplied the
-			// pipeline's labels are left unchanged.
-			if req.GetLabels() != nil {
+			// When the request carries the labels (has_labels, F-29) they
+			// replace the pipeline's existing labels in the Label table;
+			// when absent the pipeline's labels are left unchanged.
+			if req.GetHasLabels() {
 				if err := replaceLabels(tx, models.LabelOwnerPipeline, pipeline.ID, pipeline.Labels); err != nil {
 					return err
 				}
@@ -559,10 +561,10 @@ func (s *Server) UpdatePipeline(ctx context.Context, req *dbpb.UpdatePipelineReq
 			if err := tx.Save(&pipeline).Error; err != nil {
 				return err
 			}
-			// When labels are supplied (F-29) they replace the pipeline's
-			// existing labels in the Label table; when none are supplied the
-			// pipeline's labels are left unchanged.
-			if req.GetLabels() != nil {
+			// When the request carries the labels (has_labels, F-29) they
+			// replace the pipeline's existing labels in the Label table;
+			// when absent the pipeline's labels are left unchanged.
+			if req.GetHasLabels() {
 				if err := replaceLabels(tx, models.LabelOwnerPipeline, pipeline.ID, pipeline.Labels); err != nil {
 					return err
 				}

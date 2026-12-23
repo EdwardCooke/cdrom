@@ -247,6 +247,23 @@ h2 { font-size: 16px; margin: 0; }
 .pipeline-description { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font-size: 14px; color: var(--app-text-muted); }
 .pipeline-description-placeholder { font-style: italic; }
 .pipeline-description-editor { margin-top: 6px; }
+/* The pipeline list's label chips (F-29): muted key/value pills under the
+   name/description, sorted by key. The key is semibold so the pair scans
+   as `key=value` at a glance. */
+.pipeline-labels { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.label-chip { display: inline-flex; align-items: baseline; gap: 4px; padding: 2px 8px; border: 1px solid var(--app-border); border-radius: 12px; background: var(--app-chip-bg); font-size: 12px; color: var(--app-text-muted); }
+.label-chip-key { font-weight: 600; color: var(--app-text); }
+.label-chip-value { overflow-wrap: anywhere; }
+/* The Settings tab's labels editor (F-29): one key/value row per label,
+   with an Add/Save action row. */
+.labels-editor { margin-bottom: 28px; }
+.labels-editor-hint { margin: 0 0 12px; font-size: 13px; color: var(--app-text-muted); max-width: 640px; }
+.labels-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.labels-row .TextInput, .labels-row input { flex: 1 1 0; min-width: 0; }
+.labels-row-separator { color: var(--app-text-muted); }
+.labels-editor-actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.labels-editor-saved { font-size: 13px; color: var(--fgColor-success, #1a7f37); }
+.labels-editor-empty { margin: 8px 0 0; font-size: 13px; color: var(--app-text-muted); font-style: italic; }
 .run-cell-environments { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .run-cell-created { color: var(--app-text-faint); font-size: 12px; }
 /* The runs table's Duration column: a quiet, tabular-figure numeral so the

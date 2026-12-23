@@ -45,6 +45,16 @@ function field(object, ...names) {
 const pipelineId = pipeline => field(pipeline, 'id', 'Id');
 const pipelineName = pipeline => field(pipeline, 'name', 'Name');
 const pipelineDescription = pipeline => field(pipeline, 'description', 'Description');
+// The pipeline's labels (F-29): a plain object of key/value pairs, or an empty
+// object when the pipeline carries none. The API marshals the proto map as
+// a JSON object; read either casing.
+const pipelineLabels = pipeline => {
+  const labels = field(pipeline, 'labels', 'Labels');
+  return labels && typeof labels === 'object' && !Array.isArray(labels) ? labels : {};
+};
+// The label chips for a pipeline, sorted by key so the row reads
+// deterministically regardless of the map's iteration order.
+const sortedLabelEntries = labels => Object.entries(labels).sort(([a], [b]) => a.localeCompare(b, undefined, {sensitivity: 'base'}));
 
 function App() {
   const [pipelines, setPipelines] = useState([]);
@@ -123,10 +133,14 @@ function App() {
   );
 
   // The filtered view of the (already alphabetized) pipeline list: the
-  // filter only ever REMOVES rows, so the alphabetical order survives.
+  // filter only ever REMOVES rows, so the alphabetical order survives. The
+  // query matches the name, the description, and any label key or value
+  // (F-29) — a label's `key=value` form is searched too, so "team=backend"
+  // finds exactly the pipelines carrying that pair.
   const visiblePipelines = filterItems(pipelines, pipelineQuery, [
     pipeline => pipelineName(pipeline),
     pipeline => pipelineDescription(pipeline),
+    pipeline => Object.entries(pipelineLabels(pipeline)).flatMap(([key, value]) => [key, value, `${key}=${value}`]),
   ]);
 
   return (
@@ -271,9 +285,10 @@ function App() {
                 {status === 'loading' && <div className="message">Loading pipelines...</div>}
                 {status === 'error' && <div className="message error"><strong>Unable to load pipelines.</strong><span>{error}</span></div>}
                 {status === 'ready' && pipelines.length === 0 && <div className="message empty"><span className="empty-icon"><GitBranchIcon size={20} /></span><strong>No pipelines yet</strong><span>Pipelines will appear here when they are created.</span></div>}
-                {status === 'ready' && pipelines.length > 0 && visiblePipelines.length === 0 && <div className="message empty"><span className="empty-icon"><GitBranchIcon size={20} /></span><strong>No pipelines match “{pipelineQuery.trim()}”</strong><span>Try a different name or description.</span></div>}
+                {status === 'ready' && pipelines.length > 0 && visiblePipelines.length === 0 && <div className="message empty"><span className="empty-icon"><GitBranchIcon size={20} /></span><strong>No pipelines match “{pipelineQuery.trim()}”</strong><span>Try a different name, description, or label.</span></div>}
                 {status === 'ready' && visiblePipelines.map(pipeline => {
                   const id = pipelineId(pipeline);
+                  const labels = sortedLabelEntries(pipelineLabels(pipeline));
                   return (
                     <div className="pipeline-item" key={id}>
                       <div className="pipeline-row row-linked">
@@ -297,6 +312,16 @@ function App() {
                             <strong>{pipelineName(pipeline)}</strong>
                           </a>
                           {pipelineDescription(pipeline) && <p>{pipelineDescription(pipeline)}</p>}
+                          {labels.length > 0 && (
+                            <div className="pipeline-labels" aria-label="Labels">
+                              {labels.map(([key, value]) => (
+                                <span className="label-chip" key={key} title={`${key}=${value}`}>
+                                  <span className="label-chip-key">{key}</span>
+                                  <span className="label-chip-value">{value}</span>
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -518,6 +543,13 @@ function PipelineView({id, tab, pipelines, sourceByPipeline, systemInfo, onChang
       ) : (
         <div className="pipeline-settings">
           <div className="section-heading settings-section-heading">
+            <h2>Labels</h2>
+          </div>
+          <PipelineLabelsEditor
+            pipeline={pipeline}
+            onChange={onChange}
+          />
+          <div className="section-heading settings-section-heading">
             <h2>Pipeline source</h2>
           </div>
           <PipelineSource
@@ -529,6 +561,122 @@ function PipelineView({id, tab, pipelines, sourceByPipeline, systemInfo, onChang
         </div>
       )}
     </>
+  );
+}
+
+// The pipeline's LABELS editor (F-29), on the Settings tab: a key/value row
+// list saved through the lightweight PATCH door ({"labels": {...}} — an
+// empty set clears them), so editing labels does not churn the pipeline's
+// version history. The draft is seeded from the pipeline's current labels
+// whenever the pipeline object changes (a save re-fetches, which re-seeds
+// the editor with the stored set). Rows are keyed by their position, so a
+// duplicate key is caught at save time rather than silently overwriting.
+function PipelineLabelsEditor({pipeline, onChange}) {
+  const [rows, setRows] = useState(() => sortedLabelEntries(pipelineLabels(pipeline)).map(([key, value]) => ({key, value})));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+
+  // Re-seed when the pipeline object is replaced (after a save, the parent
+  // re-fetches the list and passes the fresh pipeline down). The `saved`
+  // confirmation is NOT cleared here — it is cleared only by an edit, so the
+  // user actually sees it after a save.
+  useEffect(() => {
+    setRows(sortedLabelEntries(pipelineLabels(pipeline)).map(([key, value]) => ({key, value})));
+  }, [pipeline]);
+
+  function updateRow(index, patch) {
+    setRows(current => current.map((row, i) => (i === index ? {...row, ...patch} : row)));
+    setSaved(false);
+  }
+
+  async function saveLabels() {
+    const labels = {};
+    for (const row of rows) {
+      const key = row.key.trim();
+      if (!key) {
+        setError('Every label needs a key.');
+        return;
+      }
+      if (key in labels) {
+        setError(`Duplicate label key “${key}”.`);
+        return;
+      }
+      labels[key] = row.value.trim();
+    }
+    setSaving(true);
+    setError('');
+    try {
+      const response = await fetch(`/api/pipelines/${encodeURIComponent(pipelineId(pipeline))}`, {
+        method: 'PATCH',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({labels}),
+      });
+      if (!response.ok) {
+        const detail = await response.json().catch(() => null);
+        throw new Error(detail?.error || `Request failed (${response.status})`);
+      }
+      setSaved(true);
+      onChange();
+    } catch (reason) {
+      setError(reason.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="labels-editor">
+      <p className="labels-editor-hint">
+        Key/value metadata attached to this pipeline. Labels are combined with the labels of a run's
+        other resources (job, environment, agent group, agent) onto the run — they never gate or route work.
+      </p>
+      {rows.map((row, index) => (
+        <div className="labels-row" key={index}>
+          <TextInput
+            value={row.key}
+            placeholder="key"
+            aria-label={`Label ${index + 1} key`}
+            disabled={saving}
+            onChange={event => updateRow(index, {key: event.target.value})}
+          />
+          <span className="labels-row-separator" aria-hidden="true">=</span>
+          <TextInput
+            value={row.value}
+            placeholder="value"
+            aria-label={`Label ${index + 1} value`}
+            disabled={saving}
+            onChange={event => updateRow(index, {value: event.target.value})}
+          />
+          <Button
+            size="small"
+            variant="danger"
+            disabled={saving}
+            aria-label={`Remove label ${row.key || index + 1}`}
+            onClick={() => {
+              setRows(current => current.filter((_, i) => i !== index));
+              setSaved(false);
+            }}
+          >
+            Remove
+          </Button>
+        </div>
+      ))}
+      <div className="labels-editor-actions">
+        <Button size="small" disabled={saving} onClick={() => {
+          setRows(current => [...current, {key: '', value: ''}]);
+          setSaved(false);
+        }}>
+          Add label
+        </Button>
+        <Button size="small" variant="primary" disabled={saving} onClick={saveLabels}>
+          {saving ? 'Saving…' : 'Save labels'}
+        </Button>
+        {saved && <span className="labels-editor-saved">Saved</span>}
+        {error && <span className="run-rename-error">{error}</span>}
+      </div>
+      {rows.length === 0 && <p className="labels-editor-empty">No labels yet — add one, or save to clear the set.</p>}
+    </div>
   );
 }
 

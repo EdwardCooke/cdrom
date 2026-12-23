@@ -698,6 +698,79 @@ func TestPatchPipelineDescription(t *testing.T) {
 	}
 }
 
+// TestPatchPipelineLabels verifies the labels half of the LIGHTWEIGHT door:
+// a labels-only PATCH forwards the trimmed set (a non-nil map, so the Database
+// service replaces the Label rows — an empty map clears them) and leaves the
+// name and description untouched. An empty label key is refused.
+func TestPatchPipelineLabels(t *testing.T) {
+	fake := &fakeDatabase{pipeline: &dbpb.Pipeline{Id: 7, Name: "keep-me"}}
+	srv := New(Clients{Database: fake}, nil)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	req, err := http.NewRequest(http.MethodPatch, ts.URL+"/api/pipelines/7", bytes.NewBufferString(`{"labels": {" team ": " platform ", "cost-center": "1234"}}`))
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{}).Do(req)
+	if err != nil {
+		t.Fatalf("do: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		data, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d, want 200 (body %s)", resp.StatusCode, data)
+	}
+	if fake.updatedPipeline == nil {
+		t.Fatal("database.UpdatePipeline was not called")
+	}
+	if got := fake.updatedPipeline.GetLabels(); len(got) != 2 || got["team"] != "platform" || got["cost-center"] != "1234" {
+		t.Errorf("labels = %v, want trimmed {team: platform, cost-center: 1234}", got)
+	}
+	if !fake.updatedPipeline.GetHasLabels() {
+		t.Error("has_labels = false, want true (a labels PATCH must carry the presence flag)")
+	}
+	if fake.updatedPipeline.GetName() != "" || fake.updatedPipeline.GetHasDescription() {
+		t.Errorf("labels-only PATCH touched name/description: name = %q has_description = %v", fake.updatedPipeline.GetName(), fake.updatedPipeline.GetHasDescription())
+	}
+
+	// An empty labels map CLEARS the set (still a non-nil map).
+	req2, err := http.NewRequest(http.MethodPatch, ts.URL+"/api/pipelines/7", bytes.NewBufferString(`{"labels": {}}`))
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req2.Header.Set("Content-Type", "application/json")
+	resp2, err := (&http.Client{}).Do(req2)
+	if err != nil {
+		t.Fatalf("do: %v", err)
+	}
+	defer resp2.Body.Close()
+	if resp2.StatusCode != http.StatusOK {
+		data, _ := io.ReadAll(resp2.Body)
+		t.Fatalf("clear status = %d, want 200 (body %s)", resp2.StatusCode, data)
+	}
+	if fake.updatedPipeline.GetLabels() == nil {
+		t.Error("clear: labels = nil, want a non-nil empty map (so the Database service clears the rows)")
+	}
+
+	// An empty label key is refused.
+	req3, err := http.NewRequest(http.MethodPatch, ts.URL+"/api/pipelines/7", bytes.NewBufferString(`{"labels": {"  ": "x"}}`))
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req3.Header.Set("Content-Type", "application/json")
+	resp3, err := (&http.Client{}).Do(req3)
+	if err != nil {
+		t.Fatalf("do: %v", err)
+	}
+	defer resp3.Body.Close()
+	if resp3.StatusCode != http.StatusBadRequest {
+		data, _ := io.ReadAll(resp3.Body)
+		t.Fatalf("empty-key status = %d, want 400 (body %s)", resp3.StatusCode, data)
+	}
+}
+
 // TestListPipelineVersions verifies that GET /api/pipelines/{id}/versions
 // returns the pipeline's version history (F-11).
 func TestListPipelineVersions(t *testing.T) {

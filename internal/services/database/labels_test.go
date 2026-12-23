@@ -114,6 +114,71 @@ func TestLabelsStoredNormalized(t *testing.T) {
 	}
 }
 
+// TestUpdatePipelineLabelsOnly verifies that a labels-only UpdatePipeline
+// (the lightweight PATCH door: no jobs, no name, no description) replaces
+// the pipeline's Label rows and that the response + a subsequent GetPipeline
+// carry the new set — and that a later labels-less update leaves them intact.
+func TestUpdatePipelineLabelsOnly(t *testing.T) {
+	client, db := startServerDB(t)
+	ctx := context.Background()
+
+	pipeline, err := client.CreatePipeline(ctx, &dbpb.CreatePipelineRequest{
+		Name:   "build",
+		Labels: map[string]string{"cost": "1234"},
+	})
+	if err != nil {
+		t.Fatalf("CreatePipeline: %v", err)
+	}
+
+	updated, err := client.UpdatePipeline(ctx, &dbpb.UpdatePipelineRequest{
+		Id:        pipeline.GetId(),
+		Labels:    map[string]string{"team": "platform", "cost-center": "1234"},
+		HasLabels: true,
+	})
+	if err != nil {
+		t.Fatalf("UpdatePipeline: %v", err)
+	}
+	if got := updated.GetLabels(); len(got) != 2 || got["team"] != "platform" || got["cost-center"] != "1234" {
+		t.Errorf("update response labels = %v, want {team:platform, cost-center:1234}", got)
+	}
+	if got := labelRows(t, db, models.LabelOwnerPipeline, uint(pipeline.GetId())); len(got) != 2 || got["team"] != "platform" {
+		t.Errorf("pipeline label rows = %v, want {team:platform, cost-center:1234}", got)
+	}
+
+	got, err := client.GetPipeline(ctx, &dbpb.GetPipelineRequest{Id: pipeline.GetId()})
+	if err != nil {
+		t.Fatalf("GetPipeline: %v", err)
+	}
+	if got.GetLabels()["team"] != "platform" {
+		t.Errorf("GetPipeline labels = %v, want team=platform", got.GetLabels())
+	}
+
+	// A labels-less update (e.g. a rename) must not wipe the set.
+	if _, err := client.UpdatePipeline(ctx, &dbpb.UpdatePipelineRequest{Id: pipeline.GetId(), Name: "build-2"}); err != nil {
+		t.Fatalf("rename UpdatePipeline: %v", err)
+	}
+	got, err = client.GetPipeline(ctx, &dbpb.GetPipelineRequest{Id: pipeline.GetId()})
+	if err != nil {
+		t.Fatalf("GetPipeline after rename: %v", err)
+	}
+	if got.GetLabels()["team"] != "platform" {
+		t.Errorf("labels after rename = %v, want team=platform preserved", got.GetLabels())
+	}
+
+	// An empty labels map with has_labels set clears the set (proto3 maps
+	// lose presence over the wire, so the flag — not the map — carries it).
+	if _, err := client.UpdatePipeline(ctx, &dbpb.UpdatePipelineRequest{Id: pipeline.GetId(), Labels: map[string]string{}, HasLabels: true}); err != nil {
+		t.Fatalf("clear UpdatePipeline: %v", err)
+	}
+	got, err = client.GetPipeline(ctx, &dbpb.GetPipelineRequest{Id: pipeline.GetId()})
+	if err != nil {
+		t.Fatalf("GetPipeline after clear: %v", err)
+	}
+	if len(got.GetLabels()) != 0 {
+		t.Errorf("labels after clear = %v, want empty", got.GetLabels())
+	}
+}
+
 // TestAgentGroupCRUD exercises the agent-group management RPCs (F-29):
 // create, get, list, update, and delete, and that a missing group returns
 // NotFound.

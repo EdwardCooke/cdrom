@@ -942,6 +942,7 @@ func (s *Server) updatePipeline(w http.ResponseWriter, r *http.Request) {
 		Secrets:         secrets,
 		ConcurrencyKeys: req.ConcurrencyKeys,
 		Labels:          req.Labels,
+		HasLabels:       true,
 		Annotations:     req.Annotations,
 		VariableSets:    req.VariableSets,
 		SecretSources:   req.SecretSources,
@@ -975,15 +976,18 @@ func (s *Server) updatePipeline(w http.ResponseWriter, r *http.Request) {
 }
 
 // patchPipelineRequest is the body of PATCH /api/pipelines/{id}: the
-// LIGHTWEIGHT door for the pipeline's cosmetic facets — name and description.
-// Carrying ONLY those avoids the full definition body a PUT demands — a
-// cosmetic relabel should not churn the pipeline's version history (every
-// PUT snapshots a new version, F-11). Both fields are optional, but at
-// least one must be present; a present description (even an empty one, which
-// clears it) is distinguished from an absent one by pointer presence.
+// LIGHTWEIGHT door for the pipeline's cosmetic facets — name, description,
+// and labels (F-29). Carrying ONLY those avoids the full definition body a
+// PUT demands — a cosmetic relabel should not churn the pipeline's version
+// history (every PUT snapshots a new version, F-11). All fields are
+// optional, but at least one must be present; a present description (even an
+// empty one, which clears it) is distinguished from an absent one by pointer
+// presence, and a present labels map (even an empty one, which clears the
+// set) is distinguished from an absent one by nil-ness.
 type patchPipelineRequest struct {
-	Name        *string `json:"name,omitempty"`
-	Description *string `json:"description,omitempty"`
+	Name        *string           `json:"name,omitempty"`
+	Description *string           `json:"description,omitempty"`
+	Labels      map[string]string `json:"labels,omitempty"`
 }
 
 // patchPipeline edits a pipeline's name and/or description (the lightweight
@@ -1007,8 +1011,8 @@ func (s *Server) patchPipeline(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if req.Name == nil && req.Description == nil {
-		httpError(w, http.StatusBadRequest, "name or description is required")
+	if req.Name == nil && req.Description == nil && req.Labels == nil {
+		httpError(w, http.StatusBadRequest, "name, description, or labels is required")
 		return
 	}
 	update := &dbpb.UpdatePipelineRequest{Id: pipelineID}
@@ -1023,6 +1027,24 @@ func (s *Server) patchPipeline(w http.ResponseWriter, r *http.Request) {
 	if req.Description != nil {
 		update.Description = strings.TrimSpace(*req.Description)
 		update.HasDescription = true
+	}
+	if req.Labels != nil {
+		// A present labels map REPLACES the pipeline's set (an empty map
+		// clears it); keys are trimmed and must be non-empty, values are
+		// trimmed (an empty value is legitimate). has_labels carries the
+		// presence (proto3 maps lose it over the wire), so a
+		// name/description-only PATCH leaves the labels untouched.
+		labels := make(map[string]string, len(req.Labels))
+		for key, value := range req.Labels {
+			key = strings.TrimSpace(key)
+			if key == "" {
+				httpError(w, http.StatusBadRequest, "label keys must be non-empty")
+				return
+			}
+			labels[key] = strings.TrimSpace(value)
+		}
+		update.Labels = labels
+		update.HasLabels = true
 	}
 	// Fetch the current state first so the audit records old vs new (a
 	// concurrent deletion surfacing as an error below is fine).

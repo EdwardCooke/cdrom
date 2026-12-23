@@ -571,6 +571,7 @@ func (s *Server) reimportPipelineFile(ctx context.Context, pipelineID int64, nam
 		Params:          pipelineParamsToProto(req.Params),
 		ConcurrencyKeys: req.ConcurrencyKeys,
 		Labels:          req.Labels,
+		HasLabels:       true,
 		Annotations:     req.Annotations,
 		VariableSets:    variableSets,
 		SecretSources:   secretSources,
