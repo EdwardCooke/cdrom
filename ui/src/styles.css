@@ -150,9 +150,12 @@ h2 { font-size: 16px; margin: 0; }
 /* The panel's TITLE doubles as the listbox's aria-labelledby target — keep
    it in the accessibility tree even though its header row is hidden. */
 [class*="SelectPanel-Title"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-/* Form fields: a SelectPicker fills its .field column like a TextInput. */
+/* Form fields: a SelectPicker fills its .field column like a TextInput. The
+   value span stretches to fill the anchor so the caret pins to the RIGHT
+   edge (the base 260px cap would strand it mid-button, leaving dead space
+   on the right); overflow still ellipsizes on narrow columns. */
 .field .select-picker-anchor { width: 100%; }
-.field .select-picker-value { flex: 1 1 auto; }
+.field .select-picker-value { flex: 1 1 auto; max-width: none; }
 /* The sortable column header row: a quiet strip above the list whose buttons
    toggle asc/desc. The header and the rows share ONE grid template (the
    --list-cols custom property) so every column lines up exactly; the leading
@@ -221,6 +224,17 @@ h2 { font-size: 16px; margin: 0; }
    the other header overrides: the class combo beats the generic
    .list-header-row template. */
 .run-header-row { --list-cols: minmax(0, 1.2fr) 110px minmax(0, 1fr) 170px 90px; display: grid; grid-template-columns: 16px var(--list-cols); align-items: center; gap: 14px; }
+/* The environments list: Name / Description / Target group / Automation /
+   Approval columns plus the actions column. The header row shares the
+   template so the header labels sit exactly over their columns. */
+.env-row, .env-header-row { --list-cols: 160px minmax(0, 1.4fr) minmax(0, 1fr) 130px 150px; --list-actions: 130px; display: grid; grid-template-columns: 16px var(--list-cols) var(--list-actions); align-items: center; gap: 14px; }
+.env-cell { min-width: 0; overflow-wrap: anywhere; }
+.env-cell-name { display: flex; align-items: center; gap: 8px; }
+.env-cell-empty { color: var(--app-text-faint); }
+.env-cell-automation, .env-cell-approval { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+/* An environment's label chips sit on their own line under the data row,
+   spanning the data columns (not the icon or actions columns). */
+.env-labels { grid-column: 2 / -1; margin-top: 0; }
 /* Linked rows (the runs tab + the pipelines list): the row's TITLE anchor is
    stretched over the whole row (::after overlay — see .stretch-link), so the
    POINTER target is the entire row while the ACCESSIBLE target stays the one

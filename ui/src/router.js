@@ -15,6 +15,9 @@
 //   /users                 the users list
 //   /users/new             the new-user form
 //   /users/<id>            the edit-user form
+//   /environments          the environments list
+//   /environments/new     the new-environment form
+//   /environments/<name>   the edit-environment form
 //   /roles                 the roles list
 //   /roles/new             the new-role form
 //   /roles/<name>          the edit-role form
@@ -40,6 +43,8 @@ export const ROUTES = {
   newCredential: 'credentials/new',
   users: 'users',
   newUser: 'users/new',
+  environments: 'environments',
+  newEnvironment: 'environments/new',
   roles: 'roles',
   newRole: 'roles/new',
   bindings: 'bindings',
@@ -77,6 +82,11 @@ export function parsePath(pathname) {
     if (segments[1] === 'new') return {page: 'users', view: 'new'};
     if (segments[1]) return {page: 'users', view: 'edit', id: decodeURIComponent(segments[1])};
     return {page: 'users', view: null};
+  }
+  if (segments[0] === 'environments') {
+    if (segments[1] === 'new') return {page: 'environments', view: 'new'};
+    if (segments[1]) return {page: 'environments', view: 'edit', name: decodeURIComponent(segments[1])};
+    return {page: 'environments', view: null};
   }
   if (segments[0] === 'roles') {
     if (segments[1] === 'new') return {page: 'roles', view: 'new'};
@@ -121,6 +131,11 @@ export function buildPath(route) {
     if (route.view === 'new') return '/users/new';
     if (route.view === 'edit' && route.id) return `/users/${encodeURIComponent(route.id)}`;
     return '/users';
+  }
+  if (route.page === 'environments') {
+    if (route.view === 'new') return '/environments/new';
+    if (route.view === 'edit' && route.name) return `/environments/${encodeURIComponent(route.name)}`;
+    return '/environments';
   }
   if (route.page === 'roles') {
     if (route.view === 'new') return '/roles/new';

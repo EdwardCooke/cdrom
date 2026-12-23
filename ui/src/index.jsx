@@ -12,6 +12,7 @@ import {SelectPicker} from './select-picker';
 import {GearIcon, GitBranchIcon, KeyIcon, LockIcon, OrganizationIcon, PackageIcon, PencilIcon, PersonIcon, PlusIcon, PlayIcon, RocketIcon, ShieldIcon, ShieldLockIcon, SyncIcon} from '@primer/octicons-react';
 import Auth from './auth';
 import CreatePipeline from './create-pipeline';
+import Environments from './environments';
 import {ListSearch, SortableHeader, filterItems, sortItems} from './list-controls';
 import {PipelineSource} from './pipeline-source';
 import Roles, {RoleBindings} from './roles';
@@ -198,6 +199,14 @@ function App() {
                 </button>
                 <button
                   type="button"
+                  className={route.page === 'environments' ? 'nav-item nav-current' : 'nav-item'}
+                  aria-current={route.page === 'environments' ? 'page' : undefined}
+                  onClick={() => navigate({page: 'environments'})}
+                >
+                  <RocketIcon size={16} /> Environments
+                </button>
+                <button
+                  type="button"
                   className={route.page === 'roles' ? 'nav-item nav-current' : 'nav-item'}
                   aria-current={route.page === 'roles' ? 'page' : undefined}
                   onClick={() => navigate({page: 'roles'})}
@@ -235,6 +244,8 @@ function App() {
                 <SourceCredentials />
               ) : route.page === 'users' ? (
                 <Users systemInfo={systemInfo} />
+              ) : route.page === 'environments' ? (
+                <Environments />
               ) : route.page === 'roles' ? (
                 <Roles />
               ) : route.page === 'bindings' ? (

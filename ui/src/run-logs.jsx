@@ -1135,9 +1135,10 @@ export default function RunLogs({pipelineId, runId, job, step, onBack}) {
                           job→steps tree). Only the selected job expands — the
                           rail stays scannable with many jobs. The step model
                           is reported up by the viewer (empty until it loads,
-                          and cleared on job switch), so a single-step job
-                          shows no list (nothing to navigate). */}
-                      {isSelected && stepModel.length > 1 && (
+                          and cleared on job switch). A single-step job shows
+                          its one step too: the list is the job's outline,
+                          not just a navigation aid. */}
+                      {isSelected && stepModel.length > 0 && (
                         <ul className="run-logs-steps" aria-label="Steps in this job">
                           {stepModel.map(step => {
                             // Match by INDEX (normal jumps/auto-select) OR by STEM
