@@ -343,3 +343,60 @@ func (s *stubWatchStream) Context() context.Context {
 	return context.Background()
 }
 func (s *stubWatchStream) Send(*apipb.WatchMessage) error { return nil }
+
+// leaseGuardServer builds a server over the lease simulator WITH a real
+// agent-credential verifier installed (the guard tests' IdP harness), so the
+// poll's identity binding resolves the caller's AGENT NAME — the path the
+// group-lease bug hid behind.
+func leaseGuardServer(t *testing.T, sim *fakeLeaseSimulator, base string, db *fakeAgentDB) *GRPCServer {
+	t.Helper()
+	s := NewGRPCServer(&leaseDB{fakeAgentDB: db, sim: sim}, nil, nil, nil, nil, quietLog())
+	s.SetAgentCredentialVerifier(newGuardVerifier(t, base, db))
+	return s
+}
+
+// TestPollLeaseKeyedOnAgentNameNotGroup is the F-31 §4 fan-out regression:
+// two agents SHARE a group ("default"). Each holds its OWN name lease. The
+// poll's lease check must key on the AGENT NAME — a group-keyed check lets
+// whichever incarnation grabbed the group lease first block every sibling
+// from polling forever (the witnessed starvation: beta-agent's poll was
+// refused 1773 times while dev-agent held the "default" lease, so beta
+// never drew work and fan-out jobs ran on one agent only).
+func TestPollLeaseKeyedOnAgentNameNotGroup(t *testing.T) {
+	base, idpClient, _ := startTestIDPCredentials(t)
+	credDev, jwtDev := issueCred(t, idpClient, "dev-agent")
+	credBeta, jwtBeta := issueCred(t, idpClient, "beta-agent")
+	db := &fakeAgentDB{
+		credRows: map[string]*dbpb.AgentCredential{
+			credDev.GetId():  credDev,
+			credBeta.GetId(): credBeta,
+		},
+		agentRows: map[string]*dbpb.Agent{
+			"dev-agent":  {Name: "dev-agent", Group: "default"},
+			"beta-agent":  {Name: "beta-agent", Group: "default"},
+		},
+	}
+	sim := newFakeLeaseSimulator()
+	s := leaseGuardServer(t, sim, base, db)
+
+	// Both agents register (each acquires its OWN name lease).
+	if _, err := s.RegisterAgent(bearerCtx(jwtDev), &apipb.RegisterAgentRequest{Name: "dev-agent", Group: "default", Incarnation: "inc-dev"}); err != nil {
+		t.Fatalf("dev register: %v", err)
+	}
+	if _, err := s.RegisterAgent(bearerCtx(jwtBeta), &apipb.RegisterAgentRequest{Name: "beta-agent", Group: "default", Incarnation: "inc-beta"}); err != nil {
+		t.Fatalf("beta register: %v", err)
+	}
+	// BOTH poll the shared group queue: each holds its own name lease, so
+	// neither is blocked by the other's presence in the group.
+	if _, err := s.ListPendingJobs(bearerCtx(jwtDev), &apipb.ListPendingJobsRequest{Group: "default", Incarnation: "inc-dev"}); err != nil {
+		t.Errorf("dev poll: %v, want admitted (holds its own name lease)", err)
+	}
+	if _, err := s.ListPendingJobs(bearerCtx(jwtBeta), &apipb.ListPendingJobsRequest{Group: "default", Incarnation: "inc-beta"}); err != nil {
+		t.Errorf("beta poll: %v, want admitted (holds its own name lease)", err)
+	}
+	// A DISPLACED incarnation of dev-agent (lease held by inc-dev) is still
+	// refused — the name-keyed check keeps its teeth.
+	if _, err := s.ListPendingJobs(bearerCtx(jwtDev), &apipb.ListPendingJobsRequest{Group: "default", Incarnation: "inc-rival"}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("displaced dev poll: code = %v (err %v), want PermissionDenied", status.Code(err), err)
+	}
+}

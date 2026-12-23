@@ -30,6 +30,10 @@ type fakeAgentDB struct {
 	dbpb.DatabaseClient
 	mu        sync.Mutex
 	credRow   *dbpb.AgentCredential
+	// credRows, when non-nil, serves GetAgentCredential by credential ID
+	// (multi-agent tests: one credential row per agent). Takes precedence
+	// over credRow when set.
+	credRows  map[string]*dbpb.AgentCredential
 	agentRows map[string]*dbpb.Agent
 	regCalls  int
 	hbCalls   int
@@ -50,6 +54,12 @@ type fakeAgentDB struct {
 func (f *fakeAgentDB) GetAgentCredential(_ context.Context, in *dbpb.GetAgentCredentialRequest, _ ...grpc.CallOption) (*dbpb.AgentCredential, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.credRows != nil {
+		if row, ok := f.credRows[in.GetId()]; ok {
+			return row, nil
+		}
+		return nil, status.Error(codes.NotFound, "agent credential not found: "+in.GetId())
+	}
 	if f.credRow == nil || f.credRow.GetId() != in.GetId() {
 		return nil, status.Error(codes.NotFound, "agent credential not found: "+in.GetId())
 	}

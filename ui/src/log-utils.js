@@ -101,6 +101,38 @@ export function pickPreferredLog(files, gen, agent) {
     || null;
 }
 
+// resolveStepLogForAgent finds the file for the SAME STEP the pane is
+// currently showing, but for a DIFFERENT agent (the Agent picker's switch).
+// The current file's stem identifies the step (agent-scoped "<stem>.<agent>.log"
+// or job-level "<stem>.log"); the target is the record with the same stem in
+// the same generation for the new agent. Returns null when the new agent has
+// no record for that step (the caller then falls back to pickPreferredLog —
+// the combined log — rather than blanking the pane). A COMBINED current file
+// (job.log[.agent]) has no step identity, so it resolves to null (the
+// combined log is the right fallback there).
+//
+// splitLogName's `stem` is the full name MINUS the generation suffix —
+// including the trailing ".log" and the agent segment. The bare step stem
+// is recovered by stripping ".log" first, then peeling the trailing agent
+// segment (the last dot) when one is present.
+function bareStepStem(dims) {
+  const body = dims.stem.endsWith('.log') ? dims.stem.slice(0, -4) : dims.stem;
+  if (!dims.agent) return body;
+  const dot = body.lastIndexOf('.');
+  return dot > 0 ? body.slice(0, dot) : body;
+}
+export function resolveStepLogForAgent(files, currentName, gen, agent) {
+  if (!currentName) return null;
+  const cur = splitLogName(currentName);
+  if (cur.combined || cur.gen !== gen) return null;
+  const bareStem = bareStepStem(cur);
+  return (files || []).find(f => {
+    const d = splitLogName(f.name);
+    if (d.gen !== gen || d.agent !== agent || d.combined) return false;
+    return bareStepStem(d) === bareStem;
+  }) || null;
+}
+
 // resolveLogDims computes everything a log pane needs to render its pickers
 // from ONE listing: the generation universe (newest first), the agent
 // universe (the UNION across ALL generations — a fan-out job's agents differ

@@ -354,9 +354,27 @@ func (s *Server) ResolveApproval(ctx context.Context, req *schedpb.ResolveApprov
 	// best-effort: a dropped push degrades to the agent's periodic poll (the
 	// parked job's execution is still PARKED, and the poll's start attempt
 	// revives it — the resume flavor is idempotent server-side).
-	if resp.GetResolved() && req.GetDecision() == "approved" && updated.GetStatus() == dbpb.JobStatus_JOB_STATUS_PARKED {
+	//
+	// A LEADING-EDGE gate (F-13.1: the spec's HEAD step is an approval, so
+	// the gate synthesized at dispatch with NO worker) flips the job back
+	// to PENDING on approval. The ordinary dispatch machinery (the admission
+	// loop, 5s) would eventually publish an assignment — but a FAST job can
+	// complete before the second agent's poll sees it pending (the witnessed
+	// fan-out starvation: dev-agent started and finished job 113 in <1s, beta's
+	// next poll arrived after it was terminal). So publish the assignment
+	// IMMEDIATELY here too: every agent in the group gets a push nudge at
+	// the decision instant, and each claims its own execution via the
+	// ordinary start lane. Best-effort, like the parked wake-up: a dropped
+	// push degrades to the poll / admission loop.
+	if resp.GetResolved() && req.GetDecision() == "approved" &&
+		(updated.GetStatus() == dbpb.JobStatus_JOB_STATUS_PARKED ||
+			updated.GetStatus() == dbpb.JobStatus_JOB_STATUS_PENDING) {
 		s.publishAssignment(ctx, updated.GetId(), updated.GetTargetGroup(), updated.GetEnvironment())
-		s.logger.Info("scheduler: parked job approved; nudged agents to resume", "job", req.GetId())
+		if updated.GetStatus() == dbpb.JobStatus_JOB_STATUS_PARKED {
+			s.logger.Info("scheduler: parked job approved; nudged agents to resume", "job", req.GetId())
+		} else {
+			s.logger.Info("scheduler: leading-edge gate approved; nudged agents to dispatch", "job", req.GetId())
+		}
 	}
 	if resp.GetResolved() {
 		s.logger.Info("scheduler: approval gate resolved", "job", req.GetId(), "decision", req.GetDecision(), "actor", req.GetActor(), "quorum", current.GetApprovalQuorum())

@@ -421,32 +421,41 @@ func (s *GRPCServer) requireAgentCredential(ctx context.Context, claimedName str
 // its STORED group equals the claim — a credential cannot poll another
 // group's queue. Denied credentials are UNAUTHENTICATED; mismatches are
 // PERMISSION_DENIED. A no-op when the verifier is not installed.
-func (s *GRPCServer) bindAgentIdentity(ctx context.Context, claimedGroup string) error {
+// bindAgentIdentity verifies the caller's agent credential and binds the
+// claimed group to the credential holder's REGISTERED group (a credential
+// cannot poll another group's queue). It returns the holder's registered
+// AGENT NAME so callers can lease-check the NAME (F-31 §4) — never the
+// group: a group is SHARED by every agent in it, so a group-keyed lease
+// would let whichever incarnation grabbed it first block every sibling
+// from polling forever (the witnessed fan-out starvation: one agent held
+// the "default" group lease, the other could never draw work). The empty
+// return with nil error is the disabled posture (no verifier installed).
+func (s *GRPCServer) bindAgentIdentity(ctx context.Context, claimedGroup string) (string, error) {
 	if s.agentCred == nil {
-		return nil
+		return "", nil
 	}
 	tok := bearerToken(ctx)
 	if tok == "" {
-		return status.Error(codes.Unauthenticated, "agent credential is required")
+		return "", status.Error(codes.Unauthenticated, "agent credential is required")
 	}
 	_, name, err := s.agentCred.Verify(ctx, tok)
 	if err != nil {
-		return status.Error(codes.Unauthenticated, err.Error())
+		return "", status.Error(codes.Unauthenticated, err.Error())
 	}
 	if s.db == nil {
-		return status.Error(codes.Unavailable, "database service is not configured")
+		return "", status.Error(codes.Unavailable, "database service is not configured")
 	}
 	ag, err := s.db.GetAgent(ctx, &dbpb.GetAgentRequest{Name: name})
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
-			return status.Error(codes.PermissionDenied, "agent "+name+" is not registered")
+			return "", status.Error(codes.PermissionDenied, "agent "+name+" is not registered")
 		}
-		return status.Error(codes.Internal, err.Error())
+		return "", status.Error(codes.Internal, err.Error())
 	}
 	if ag.GetGroup() != claimedGroup {
-		return status.Error(codes.PermissionDenied, "requested group does not match the credential holder's group")
+		return "", status.Error(codes.PermissionDenied, "requested group does not match the credential holder's group")
 	}
-	return nil
+	return name, nil
 }
 
 // SetResolver installs the (namespace, name) <-> storage_object bridge used
@@ -1089,13 +1098,24 @@ func (s *GRPCServer) ListPendingJobs(ctx context.Context, req *apipb.ListPending
 	}
 	// F-30.3 S2: the poll CLAIMS A GROUP — bind it to the credential holder's
 	// REGISTERED group (a credential cannot poll another group's queue).
-	if err := s.bindAgentIdentity(ctx, req.GetGroup()); err != nil {
+	agentName, err := s.bindAgentIdentity(ctx, req.GetGroup())
+	if err != nil {
 		return nil, err
 	}
 	// F-31 §4 (HA): the poll is admitted only for the incarnation that HOLDS
-	// the name's lease (a displaced agent must not DRAW WORK for a contested
-	// name). Legacy posture (no incarnation) is admitted.
-	if err := s.requireNameLease(ctx, req.GetGroup(), req.GetIncarnation()); err != nil {
+	// the AGENT NAME's lease (a displaced agent must not DRAW WORK for a
+	// contested name). The lease is keyed on the AGENT NAME, never the group:
+	// a group is shared by every agent in it, so a group-keyed lease would
+	// let whichever incarnation grabbed it first block every sibling from
+	// polling (the witnessed fan-out starvation). When the credential
+	// verifier is disabled (legacy posture) the agent name is unknown, so the
+	// check falls back to the group key — the pre-fix behavior, kept for the
+	// credential-less deployments and tests that present no identity.
+	leaseName := agentName
+	if leaseName == "" {
+		leaseName = req.GetGroup()
+	}
+	if err := s.requireNameLease(ctx, leaseName, req.GetIncarnation()); err != nil {
 		return nil, err
 	}
 	resp, err := s.db.ListPendingByGroup(ctx, &dbpb.ListPendingByGroupRequest{

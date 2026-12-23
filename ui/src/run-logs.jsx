@@ -8,6 +8,7 @@ import {
   splitLogName,
   normalizeAgent,
   pickPreferredLog,
+  resolveStepLogForAgent,
   resolveLogDims,
   genStartTimes,
   formatAttemptStart,
@@ -567,12 +568,21 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSe
                   const agent = item.id;
                   userAgentIntent.current = agent;
                   setLogAgent(agent);
-                  // Same full-listing resolution as the generation picker,
-                  // resolved against the SAFE generation (the one actually
-                  // rendered).
-                  const preferred = pickPreferredLog(logs || [], safeGen, agent);
-                  if (preferred) loadLogFile(preferred.name);
-                  else setLogBody('(no output from this agent)');
+                  // PRESERVE THE VIEWED STEP: switching agents should show
+                  // the SAME step's log for the new agent, not snap to the
+                  // agent's combined (all-steps) log. Resolve the current
+                  // file's step for the new agent first; only when that
+                  // agent has no record for the step fall back to the
+                  // combined/preferred log (the generation picker's
+                  // resolution, against the SAFE generation).
+                  const sameStep = resolveStepLogForAgent(logs || [], logName, safeGen, agent);
+                  if (sameStep) {
+                    loadLogFile(sameStep.name);
+                  } else {
+                    const preferred = pickPreferredLog(logs || [], safeGen, agent);
+                    if (preferred) loadLogFile(preferred.name);
+                    else setLogBody('(no output from this agent)');
+                  }
                   setAgentPanelOpen(false);
                 }}
                 items={agentItems}
