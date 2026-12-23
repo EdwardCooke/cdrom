@@ -1,6 +1,6 @@
 import React from 'react';
 import {TextInput} from '@primer/react';
-import {SelectPicker} from './select-picker';
+import {SelectPicker} from '../components/SelectPicker';
 import {SearchIcon, TriangleDownIcon, TriangleUpIcon} from '@primer/octicons-react';
 
 // A reusable search box + page-size selector for the admin lists. The search

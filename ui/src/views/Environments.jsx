@@ -1,9 +1,9 @@
 import React, {useEffect, useState} from 'react';
 import {Banner, Button, Checkbox, TextInput} from '@primer/react';
 import {PlusIcon, RocketIcon, SyncIcon, TrashIcon} from '@primer/octicons-react';
-import {navigate, onRouteChange, parsePath} from './router';
-import {ListPager, ListSearch, SortableHeader, filterItems, paginate, readStoredPageSize, sortItems, storePageSize} from './list-controls';
-import {SelectPicker} from './select-picker';
+import {navigate, onRouteChange, parsePath} from '../lib/router';
+import {ListPager, ListSearch, SortableHeader, filterItems, paginate, readStoredPageSize, sortItems, storePageSize} from '../components/ListControls';
+import {SelectPicker} from '../components/SelectPicker';
 
 // Environments (F-17): named deployment targets carrying the policy that
 // governs how work reaches them — an approval gate (requires_approval) and an

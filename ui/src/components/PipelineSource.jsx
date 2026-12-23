@@ -1,6 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import {Banner, Button, TextInput} from '@primer/react';
-import {SelectPicker} from './select-picker';
+import {SelectPicker} from '../components/SelectPicker';
 import {GitPullRequestIcon, SyncIcon, TrashIcon} from '@primer/octicons-react';
 
 // A pipeline's source (F-21.5.1): where its definition is pulled from. The

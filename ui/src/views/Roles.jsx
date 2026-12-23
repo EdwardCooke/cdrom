@@ -1,9 +1,9 @@
 import React, {useEffect, useState} from 'react';
 import {Banner, Button, Checkbox, TextInput, Textarea} from '@primer/react';
-import {SelectPicker} from './select-picker';
+import {SelectPicker} from '../components/SelectPicker';
 import {PlusIcon, ShieldIcon, SyncIcon, TrashIcon} from '@primer/octicons-react';
-import {navigate, onRouteChange, parsePath} from './router';
-import {ListPager, ListSearch, SortableHeader, filterItems, paginate, readStoredPageSize, sortItems, storePageSize} from './list-controls';
+import {navigate, onRouteChange, parsePath} from '../lib/router';
+import {ListPager, ListSearch, SortableHeader, filterItems, paginate, readStoredPageSize, sortItems, storePageSize} from '../components/ListControls';
 
 // Role management (F-14, RBAC): the role catalog and role bindings. The API
 // surface: GET/POST /api/roles, GET/PUT/DELETE /api/roles/{name} (built-in

@@ -1,8 +1,8 @@
 import React, {useEffect, useState} from 'react';
 import {Banner, Button, Checkbox, TextInput} from '@primer/react';
 import {PersonIcon, PlusIcon, SyncIcon, TrashIcon} from '@primer/octicons-react';
-import {navigate, onRouteChange, parsePath} from './router';
-import {ListPager, ListSearch, SortableHeader, filterItems, paginate, readStoredPageSize, sortItems, storePageSize} from './list-controls';
+import {navigate, onRouteChange, parsePath} from '../lib/router';
+import {ListPager, ListSearch, SortableHeader, filterItems, paginate, readStoredPageSize, sortItems, storePageSize} from '../components/ListControls';
 
 // User management (F-28): the admin surface for the local user directory. The
 // API surface: GET /api/users (list; ?include_deleted=true for tombstoned),

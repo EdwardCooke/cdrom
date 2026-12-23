@@ -1,6 +1,6 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {Banner, Button, Textarea, TextInput} from '@primer/react';
-import {SelectPicker} from './select-picker';
+import {SelectPicker} from '../components/SelectPicker';
 import {ArrowLeftIcon, CheckIcon, PencilIcon, PlayIcon, XIcon} from '@primer/octicons-react';
 import {
   field,
@@ -12,7 +12,7 @@ import {
   resolveLogDims,
   genStartTimes,
   formatAttemptStart,
-} from './log-utils';
+} from '../lib/log-utils';
 
 // The run detail page: ONE pipeline run's jobs, with the actions that matter
 // while a run is in flight — approving/rejecting an F-13 approval gate (the

@@ -1,8 +1,8 @@
 import React, {useEffect, useState} from 'react';
 import {Banner, Button, Checkbox, TextInput, Textarea} from '@primer/react';
 import {KeyIcon, OrganizationIcon, PlusIcon, SyncIcon, TrashIcon} from '@primer/octicons-react';
-import {navigate, onRouteChange, parsePath} from './router';
-import {ListPager, ListSearch, SortableHeader, filterItems, paginate, readStoredPageSize, sortItems, storePageSize} from './list-controls';
+import {navigate, onRouteChange, parsePath} from '../lib/router';
+import {ListPager, ListSearch, SortableHeader, filterItems, paginate, readStoredPageSize, sortItems, storePageSize} from '../components/ListControls';
 
 // Service account management (F-26): the admin surface for non-human
 // identities used by automation. The API surface (thin proxies to the IdP):

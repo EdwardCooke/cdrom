@@ -1,6 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Banner, Button, Dialog, SegmentedControl, TextInput, ToggleSwitch} from '@primer/react';
-import {SelectPicker} from './select-picker';
+import {SelectPicker} from '../components/SelectPicker';
 import {ArrowLeftIcon, CheckIcon, PencilIcon, PlayIcon, StopIcon, SyncIcon, XIcon} from '@primer/octicons-react';
 import {
   field,
@@ -15,7 +15,7 @@ import {
   formatAttemptStart,
   stripLogStamps,
   localizeLogStamps,
-} from './log-utils';
+} from '../lib/log-utils';
 
 // The LOGS page (/pipelines/<id>/runs/<runId>): ONE pipeline run's output,
 // presented as a full-page log viewer instead of the cramped inline pane the

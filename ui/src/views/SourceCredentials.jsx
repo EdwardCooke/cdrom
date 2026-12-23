@@ -1,8 +1,8 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Banner, Button, TextInput, Textarea} from '@primer/react';
-import {SelectPicker} from './select-picker';
+import {SelectPicker} from '../components/SelectPicker';
 import {KeyIcon, PlusIcon, SyncIcon, TrashIcon, UploadIcon} from '@primer/octicons-react';
-import {navigate, onRouteChange, parsePath} from './router';
+import {navigate, onRouteChange, parsePath} from '../lib/router';
 
 // Source credentials (F-21.3): named credentials that authenticate a fetch of
 // a private source. The API surface: GET /api/source-credentials (list, secret
