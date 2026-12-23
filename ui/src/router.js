@@ -49,12 +49,16 @@ export const ROUTES = {
 };
 
 // Parse the current location INTO a route object. The QUERY STRING is
-// consulted for the run page's optional ?step=<stem> (the selected step's
-// log-addressing stem — a shareable deep-link); every other route ignores it.
+// consulted for the run page's optional ?job=<id>&step=<stem> (the selected
+// job + step — a shareable deep-link). The job id is REQUIRED for the link
+// to be unambiguous: step names are only unique WITHIN a job, so a bare
+// ?step= always lands on the first job. Every other route ignores it.
 export function parseLocation(search) {
   const route = parsePath(window.location.pathname);
   if (route.view === 'run') {
     const params = new URLSearchParams(search || window.location.search);
+    const job = params.get('job');
+    if (job) route.job = job;
     const step = params.get('step');
     if (step) route.step = step;
   }
@@ -138,10 +142,15 @@ export function buildPath(route) {
     return `/pipelines/${encodeURIComponent(route.id)}`;
   }
   if (route.view === 'run' && route.id && route.runId) {
-    // The selected step rides as a QUERY param (?step=<stem>) so a link to a
-    // specific step's log is shareable; the base path stays canonical.
+    // The selected job + step ride as QUERY params (?job=<id>&step=<stem>) so
+    // a link to a specific step's log is shareable AND unambiguous (step
+    // names are only unique within a job); the base path stays canonical.
     const base = `/pipelines/${encodeURIComponent(route.id)}/runs/${encodeURIComponent(route.runId)}`;
-    return route.step ? `${base}?step=${encodeURIComponent(route.step)}` : base;
+    const params = new URLSearchParams();
+    if (route.job) params.set('job', route.job);
+    if (route.step) params.set('step', route.step);
+    const query = params.toString();
+    return query ? `${base}?${query}` : base;
   }
   return '/';
 }

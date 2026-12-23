@@ -248,6 +248,7 @@ function App() {
                 <RunLogs
                   pipelineId={route.id}
                   runId={route.runId}
+                  job={route.job}
                   step={route.step}
                   onBack={() => navigate({page: 'pipelines', view: 'view', id: route.id})}
                 />

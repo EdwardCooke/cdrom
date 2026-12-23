@@ -700,11 +700,13 @@ function LogBody({body, showTimestamps}) {
 }
 
 // The page: heading (release name, status, timings), the job rail, and the
-// selected job's log viewer. `step` is the URL-carried selected step's
-// log-addressing stem (?step=<stem>): when present it drives the viewer's
-// initial pick (shareable deep-links); when absent the page AUTO-SELECTS the
-// first step of the selected job once its model loads.
-export default function RunLogs({pipelineId, runId, step, onBack}) {
+// selected job's log viewer. `job` + `step` are the URL-carried selection
+// (?job=<id>&step=<stem>): when present they drive the viewer's initial
+// pick (shareable deep-links). The job id is REQUIRED for the link to be
+// unambiguous — step names are only unique WITHIN a job, so a bare ?step=
+// (legacy links) falls back to the first job. When absent the page
+// AUTO-SELECTS the first step of the selected job once its model loads.
+export default function RunLogs({pipelineId, runId, job, step, onBack}) {
   const [run, setRun] = useState(null);
   const [jobs, setJobs] = useState([]);
   const [status, setStatus] = useState('loading');
@@ -744,19 +746,23 @@ export default function RunLogs({pipelineId, runId, step, onBack}) {
   const handleSelectStep = useCallback((steps) => setStepModel(steps), []);
   const jumpToStep = useCallback((jobId, index, stem) => {
     setFocusStep({jobId, index, stem, at: Date.now()});
+    // The URL carries BOTH the job and the step: a bare ?step= is ambiguous
+    // (step names repeat across jobs), so every rewrite writes ?job= too.
     const url = new URL(window.location.href);
+    if (jobId) url.searchParams.set('job', String(jobId));
     if (stem) url.searchParams.set('step', stem);
     else url.searchParams.delete('step');
     window.history.replaceState({}, '', url.pathname + url.search);
   }, []);
 
-  // URL-SEEDED SELECTION: the ?step=<stem> param (parsed by the router) aims
-  // the viewer at that step of the selected job. Applied ONCE per arrival
+  // URL-SEEDED SELECTION: the ?job=<id>&step=<stem> params (parsed by the
+  // router) aim the viewer at that step of that job. Applied ONCE per arrival
   // (a ref remembers the last-applied value) so later step clicks don't
   // fight it; a step param that names no step of the job is ignored (the
   // auto-select/default governs). The seed is REGISTERED SYNCHRONOUSLY (a
   // ref the auto-select respects) so a cold load of a deep link never races
-  // the viewer's first-mount auto-select into step 0.
+  // the viewer's first-mount auto-select into step 0. A legacy ?step=-only
+  // link (no ?job=) falls back to the FIRST job — the old behaviour.
   const appliedStep = useRef(null);
   const urlSeedPending = useRef(Boolean(step));
   useEffect(() => {
@@ -766,14 +772,16 @@ export default function RunLogs({pipelineId, runId, step, onBack}) {
     // the effect re-runs when jobs land but the appliedStep guard returns
     // early, the viewer's auto-select (whose pending-flag just cleared) steals
     // the moment, and the deep link silently degrades to step 0.
-    const job = jobs[0];
-    if (!job) return;
+    const seededJob = job
+      ? jobs.find(candidate => String(field(candidate, 'id', 'Id')) === String(job))
+      : jobs[0];
+    if (!seededJob) return;
     appliedStep.current = step;
     urlSeedPending.current = false;
-    const jobId = field(job, 'id', 'Id');
+    const jobId = field(seededJob, 'id', 'Id');
     setSelectedJobId(jobId);
     setFocusStep({jobId: String(jobId), index: -1, stem: step, at: Date.now()});
-  }, [step, jobs]);
+  }, [step, job, jobs]);
 
   // Fetch the run + its jobs. The run comes from the pipeline's run list
   // (matched by id); the jobs from the pipeline's job list (filtered by
@@ -964,7 +972,17 @@ export default function RunLogs({pipelineId, runId, step, onBack}) {
                           type="button"
                           className={`run-logs-rail-item${isSelected ? ' active' : ''}${gated ? ' gated' : ''}`}
                           aria-current={isSelected ? 'true' : undefined}
-                          onClick={() => setSelectedJobId(jobId)}
+                          onClick={() => {
+                            setSelectedJobId(jobId);
+                            // Keep the URL job-aware: the previous job's
+                            // ?step= belongs to the PREVIOUS job, so drop it
+                            // (the new job's auto-select writes its own
+                            // ?job=&step= once its model loads).
+                            const url = new URL(window.location.href);
+                            url.searchParams.set('job', String(jobId));
+                            url.searchParams.delete('step');
+                            window.history.replaceState({}, '', url.pathname + url.search);
+                          }}
                         >
                           <span className="run-logs-rail-name">{field(job, 'name', 'Name')}</span>
                           <span className="run-logs-rail-chips">
