@@ -317,6 +317,12 @@ function RunJobRow({job, onChanged}) {
     }, 1000);
     return () => {
       mounted = false;
+      // Re-arm the latch: React StrictMode mounts, unmounts (running this
+      // cleanup), then remounts — refs survive the cycle, so without this
+      // reset the second mount bails out on the latch while the first
+      // mount's response was discarded by the mounted guard, leaving the
+      // pane stuck on "Loading logs…" forever.
+      logsLoaded.current = false;
       clearTimeout(retryTimer);
     };
   }, [expanded, jobId, jobSignature]);
