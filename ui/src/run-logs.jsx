@@ -728,6 +728,14 @@ export default function RunLogs({pipelineId, runId, step, onBack}) {
   const [actionError, setActionError] = useState('');
   const [reason, setReason] = useState('');
   const [approveDialogOpen, setApproveDialogOpen] = useState(false);
+  // The job the approve dialog is deciding — the job whose rail button was
+  // clicked, NOT the selected job. The rail's approve buttons sit beside
+  // every gated row, so binding the dialog to `selectedJob` (the first job
+  // by default) silently approved the WRONG job: the dialog named Alpha
+  // while the user clicked Delta, the POST hit the already-resolved job, and
+  // the scheduler no-op'd it ("already resolved or not awaiting") — the
+  // pipeline looked stuck at "awaiting approval" forever.
+  const [approveJobId, setApproveJobId] = useState(null);
   // Stable callbacks: the viewer reports its step model up; the rail's step
   // click sets the jump directive (fresh object identity each click, so repeat
   // clicks on the same step re-fire) AND rewrites the URL so the selection
@@ -977,6 +985,9 @@ export default function RunLogs({pipelineId, runId, step, onBack}) {
                               onClick={event => {
                                 event.stopPropagation();
                                 setReason('');
+                                // Decide THE CLICKED job (not the selected one):
+                                // the dialog and its POST bind to this id.
+                                setApproveJobId(jobId);
                                 setApproveDialogOpen(true);
                               }}
                             >
@@ -1079,11 +1090,15 @@ export default function RunLogs({pipelineId, runId, step, onBack}) {
       )}
       {/* The APPROVE reason dialog: popping up when the gate's play-button
           is pressed, collecting the optional decision reason, and submitting
-          on confirm. Escape/backdrop/X cancel without deciding. */}
-      {approveDialogOpen && selectedJob && (
+          on confirm. Escape/backdrop/X cancel without deciding. Bound to
+          the CLICKED job (approveJobId), not the selected job. */}
+      {approveDialogOpen && (() => {
+        const approveJob = jobs.find(job => String(field(job, 'id', 'Id')) === String(approveJobId));
+        if (!approveJob) return null;
+        return (
         <Dialog
           title="Approve gate"
-          subtitle={`${field(selectedJob, 'name', 'Name')} is waiting at an approval gate.${field(selectedJob, 'approval_message', 'ApprovalMessage') ? ` ${field(selectedJob, 'approval_message', 'ApprovalMessage')}` : ''}`}
+          subtitle={`${field(approveJob, 'name', 'Name')} is waiting at an approval gate.${field(approveJob, 'approval_message', 'ApprovalMessage') ? ` ${field(approveJob, 'approval_message', 'ApprovalMessage')}` : ''}`}
           width="medium"
           onClose={() => setApproveDialogOpen(false)}
           footerButtons={[
@@ -1097,7 +1112,7 @@ export default function RunLogs({pipelineId, runId, step, onBack}) {
               buttonType: 'primary',
               autoFocus: true,
               disabled: !!acting,
-              onClick: () => act(field(selectedJob, 'id', 'Id'), 'approve', reason ? {reason} : {}),
+              onClick: () => act(field(approveJob, 'id', 'Id'), 'approve', reason ? {reason} : {}),
             },
           ]}
         >
@@ -1114,7 +1129,8 @@ export default function RunLogs({pipelineId, runId, step, onBack}) {
             />
           </Dialog.Body>
         </Dialog>
-      )}
+        );
+      })()}
     </>
   );
 }
