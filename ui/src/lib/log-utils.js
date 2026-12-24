@@ -133,6 +133,29 @@ export function resolveStepLogForAgent(files, currentName, gen, agent) {
   }) || null;
 }
 
+// resolveStepLogForGen finds the file for the SAME STEP the pane is
+// currently showing, but in a DIFFERENT generation (the Attempt picker's
+// switch). The current file's stem identifies the step (agent-scoped
+// "<stem>.<agent>.log" or job-level "<stem>.log"); the target is the record
+// with the same stem in the new generation for the same agent. Returns null
+// when the new generation has no record for that step (the caller then
+// falls back to pickPreferredLog — the generation's combined log — rather
+// than blanking the pane). A COMBINED current file has no step identity, so
+// it resolves to null (the combined log is the right fallback there).
+export function resolveStepLogForGen(files, currentName, gen, agent) {
+  if (!currentName) return null;
+  // Accepts either a file name ("<stem>.<agent>.log") or a bare step stem
+  // ("step2"): a bare stem has no agent segment to peel.
+  const bareStem = currentName.includes('.')
+    ? bareStepStem(splitLogName(currentName))
+    : currentName;
+  return (files || []).find(f => {
+    const d = splitLogName(f.name);
+    if (d.gen !== gen || d.agent !== agent || d.combined) return false;
+    return bareStepStem(d) === bareStem;
+  }) || null;
+}
+
 // resolveLogDims computes everything a log pane needs to render its pickers
 // from ONE listing: the generation universe (newest first), the agent
 // universe (the UNION across ALL generations — a fan-out job's agents differ

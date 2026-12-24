@@ -10,6 +10,7 @@ import {
   normalizeAgent,
   pickPreferredLog,
   resolveStepLogForAgent,
+  resolveStepLogForGen,
   resolveLogDims,
   genStartTimes,
   formatAttemptStart,
@@ -126,27 +127,52 @@ function deriveSteps(job, logs) {
   // NAME (F-21.1.2): the authored name when the step carries one, the
   // positional "step<i>" otherwise — mirrored here so the ran-check and the
   // click-to-jump resolve the SAME file the API wrote.
+  // Two stem sets: ANY generation (a step that ran in some attempt) and the
+  // CURRENT attempt's files — gen-0 records, plus archived ("#N") records
+  // CREATED at/after the job's started_at (a re-run that appended onto the
+  // outgoing episode's record leaves its current-attempt output in a "#N"
+  // blob created during the previous episode, so the time test alone is
+  // not enough — gen-0 files cover the normal case, and the frontier rule
+  // below covers the shared-blob case).
   const ranStems = new Set();
   const ranStemsByName = new Set();
+  const currentStems = new Set();
+  const currentStemsByName = new Set();
+  const startedAtMs = timestampMillis(field(job, 'started_at', 'StartedAt'));
+  const stemOf = (i, name) => name ? name.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 64) : `step${i}`;
   for (const logFile of logs || []) {
     const dims = splitLogName(logFile.name);
-    if (dims.gen !== 0 || dims.combined) continue; // per-step records only
+    if (dims.combined) continue; // per-step records only
     const m = /^step(\d+)\./.exec(dims.stem);
+    const stem = dims.stem.split('.')[0];
     if (m) ranStems.add(Number(m[1]));
-    ranStemsByName.add(dims.stem.split('.')[0]);
+    ranStemsByName.add(stem);
+    const isCurrent = dims.gen === 0
+      || (Number.isFinite(startedAtMs) && Date.parse(logFile.createdAt || '') >= startedAtMs);
+    if (isCurrent) {
+      if (m) currentStems.add(Number(m[1]));
+      currentStemsByName.add(stem);
+    }
   }
   // WHICH STEP IS IN FLIGHT / ENDED THE JOB: the job row carries no
-  // per-step results, but steps run in order, so the LAST step with a log
-  // file is the frontier — while the job runs (status 2) it is the step
-  // currently executing; when the job failed (4) or timed out (6) it is
-  // the step that ended it. Gates (waiting) outrank both.
-  const hasRan = (i, name) => name ? ranStemsByName.has(name.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 64)) : ranStems.has(i);
+  // per-step results, but steps run in order, so the LAST step with a
+  // CURRENT-attempt log file is the frontier — while the job runs (status
+  // 2) it is the step currently executing; when the job failed (4) or timed
+  // out (6) it is the step that ended it. Gates (waiting) outrank both.
+  const hasCurrent = (i, name) => name ? currentStemsByName.has(stemOf(i, name)) : currentStems.has(i);
   let frontierIndex = -1;
   for (let i = specSteps.length - 1; i >= 0; i--) {
-    if (hasRan(i, field(specSteps[i], 'name', 'Name') || '')) { frontierIndex = i; break; }
+    if (hasCurrent(i, field(specSteps[i], 'name', 'Name') || '')) { frontierIndex = i; break; }
   }
   const isRunningStep = i => jobStatusCode === 2 && i === frontierIndex;
   const isFailedStep = i => (jobStatusCode === 4 || jobStatusCode === 6) && i === frontierIndex;
+  // A step counts as ran when it is at/beyond... at or before the frontier
+  // AND has a log file in ANY generation (the shared-blob case: the
+  // current attempt's step-1 output lives in a "#N" record created during
+  // the previous episode, so the current-set test alone misses it).
+  const ranWithinFrontier = (i, name) =>
+    i <= frontierIndex
+    && (name ? ranStemsByName.has(stemOf(i, name)) : ranStems.has(i));
   return specSteps.map((step, i) => {
     const command = field(field(step, 'params', 'Params'), 'command', 'Command');
     const commandString = field(command, 'string', 'String') || '';
@@ -163,7 +189,7 @@ function deriveSteps(job, logs) {
       // label otherwise.
       label: name || `Step ${i + 1}`,
       command: commandString,
-      ran: name ? ranStemsByName.has(stem) : ranStems.has(i),
+      ran: ranWithinFrontier(i, name),
       // The log file this step's output lives under, for the click-to-jump.
       logStem: stem,
       // True when this step IS the gate the job is paused at (awaits
@@ -175,6 +201,34 @@ function deriveSteps(job, logs) {
       failed: !isWaitingStep(i, stem) && isFailedStep(i),
     };
   });
+}
+
+// findStepFile resolves a step's log file for a jump: the file in the
+// SELECTED generation for the SELECTED agent first (agent-scoped
+// "<stem>.<agent>.log", else job-level "<stem>.log"); when the selected
+// generation has no record for the step (the job was cancelled before
+// reaching it, or the step only ran in an earlier attempt), the NEWEST
+// generation that does — so clicking a step always shows its output
+// instead of leaving the previous step's body standing.
+function findStepFile(logs, wanted, gen, agent) {
+  const files = logs || [];
+  const isStepFile = (f, g) => {
+    const d = splitLogName(f.name);
+    return d.gen === g && !d.combined && d.stem.startsWith(wanted + '.');
+  };
+  const inGen = files.filter(f => isStepFile(f, gen));
+  const ownAgent = inGen.find(f => splitLogName(f.name).agent === agent);
+  if (ownAgent) return ownAgent;
+  if (inGen.length > 0) return inGen[0];
+  const gens = [...new Set(files.map(f => splitLogName(f.name).gen))].sort((a, b) => b - a);
+  for (const g of gens) {
+    if (g === gen) continue;
+    const inOlder = files.filter(f => isStepFile(f, g));
+    const own = inOlder.find(f => splitLogName(f.name).agent === agent);
+    if (own) return own;
+    if (inOlder.length > 0) return inOlder[0];
+  }
+  return null;
 }
 
 // The pickers below use the shared SelectPicker (./select-picker) — the
@@ -556,13 +610,7 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSe
     if (!focusStep || String(focusStep.jobId) !== String(jobId)) return;
     appliedDirective.current = focusStep;
     const wanted = focusStep.stem || `step${focusStep.index}`;
-    const match = (logs || []).find(f => {
-      const d = splitLogName(f.name);
-      return d.gen === safeGen && !d.combined && d.stem.startsWith(wanted + '.');
-    }) || (logs || []).find(f => {
-      const d = splitLogName(f.name);
-      return d.gen === safeGen && d.stem === wanted;
-    });
+    const match = findStepFile(logs, wanted, safeGen, safeAgent);
     if (match) loadLogFile(match.name);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusStep]);
@@ -577,13 +625,7 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSe
     const directive = appliedDirective.current;
     if (String(directive.jobId) !== String(jobId)) return;
     const wanted = directive.stem || `step${directive.index}`;
-    const match = (logs || []).find(f => {
-      const d = splitLogName(f.name);
-      return d.gen === safeGen && !d.combined && d.stem.startsWith(wanted + '.');
-    }) || (logs || []).find(f => {
-      const d = splitLogName(f.name);
-      return d.gen === safeGen && d.stem === wanted;
-    });
+    const match = findStepFile(logs, wanted, safeGen, safeAgent);
     if (match && match.name !== logName) loadLogFile(match.name);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [logs]);
@@ -629,12 +671,25 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSe
                   const effAgent = normalizeAgent(agentInGen, userAgentIntent.current);
                   userAgentIntent.current = effAgent;
                   setLogAgent(effAgent);
-                  // Resolve the file over the FULL listing: a momentary
-                  // mismatch snaps to the generation's newest record
-                  // instead of blanking the pane.
-                  const preferred = pickPreferredLog(logs || [], gen, effAgent);
-                  if (preferred) loadLogFile(preferred.name);
-                  else setLogBody('(no output for this attempt)');
+                  // PRESERVE THE VIEWED STEP: switching attempts should
+                  // show the SAME step's log from the new generation, not
+                  // snap to the generation's combined (all-steps) log.
+                  // The rail's directive names the viewed step even when
+                  // the pane currently shows the combined log (a step
+                  // with no record in the outgoing generation); fall
+                  // back to the current file's stem when no directive
+                  // is outstanding.
+                  const viewedStem = focusStep?.stem || (logName ? splitLogName(logName).stem : '');
+                  const sameStep = viewedStem
+                    ? resolveStepLogForGen(logs || [], viewedStem, gen, effAgent)
+                    : null;
+                  if (sameStep) {
+                    loadLogFile(sameStep.name);
+                  } else {
+                    const preferred = pickPreferredLog(logs || [], gen, effAgent);
+                    if (preferred) loadLogFile(preferred.name);
+                    else setLogBody('(no output for this attempt)');
+                  }
                 }}
                 options={genOptions}
                 placeholder="Choose an attempt…"

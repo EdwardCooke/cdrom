@@ -2349,6 +2349,15 @@ func (s *GRPCServer) ReportChildDeath(ctx context.Context, req *apipb.ReportChil
 	if err != nil {
 		return nil, err
 	}
+	// Evict the uid cache when the execution flipped terminal: the next
+	// attempt's first append must miss the cache and allocate a fresh blob
+	// (the archive freed the canonical name). Without this, a child that
+	// died mid-step (no terminal ReportJobStatus) left the cache pointing
+	// at the outgoing episode's blob, and the re-run APPENDED onto it —
+	// stacking two episodes in one "#N" record (witness: job 217).
+	if resp.GetFailed() {
+		s.evictLogUIDs(req.GetJobId())
+	}
 	s.logger.Info("api: child death reported", "job", req.GetJobId(), "agent", req.GetAgentName(), "failed", resp.GetFailed(), "reason", req.GetReason())
 	s.recordAuditGRPC(audit.Event{
 		Action:     audit.ActionJobStatus,
