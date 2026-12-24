@@ -30,6 +30,11 @@ type Event struct {
 	// (F-02 log separation: "job.log" or an agent-scoped "job.log.<agent>");
 	// empty means the job-level combined log.
 	Log string `json:"log,omitempty"`
+	// StepLog is the PER-STEP log FILE NAME a job_log event's output was
+	// persisted under ("<step>.log" or an agent-scoped "<step>.<agent>.log");
+	// empty when the event carries no step. The UI matches it against the
+	// file on screen to append live chunks without re-deriving the name.
+	StepLog string `json:"step_log,omitempty"`
 	// Data is the log text a job_log event carries.
 	Data string `json:"data,omitempty"`
 	// Attempt is the 1-based attempt number of a job_status event (F-04); 0

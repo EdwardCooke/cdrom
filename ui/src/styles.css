@@ -16,6 +16,10 @@
   --app-accent-bg: #e8f5f0;
   --app-chip-bg: #eaeef2;
   --app-error: #a40e26;
+  --app-error-bg: #fdeef1;
+  --app-error-strong: #a40e26;
+  --app-gate: #0969da;
+  --app-gate-bg: #ddf4ff;
 }
 [data-component='ThemeProvider'][data-color-mode='dark'] {
   color-scheme: dark;
@@ -30,6 +34,10 @@
   --app-accent-bg: #12261e;
   --app-chip-bg: #212830;
   --app-error: #f85149;
+  --app-error-bg: rgba(248, 81, 73, 0.16);
+  --app-error-strong: #f85149;
+  --app-gate: #58a6ff;
+  --app-gate-bg: rgba(88, 166, 255, 0.16);
 }
 /* Auto mode: Primer leaves data-color-mode="auto" on its wrapper; resolve the
    custom properties from the OS preference instead. */
@@ -47,6 +55,10 @@
     --app-accent-bg: #12261e;
     --app-chip-bg: #212830;
     --app-error: #f85149;
+    --app-error-bg: rgba(248, 81, 73, 0.16);
+    --app-error-strong: #f85149;
+    --app-gate: #58a6ff;
+    --app-gate-bg: rgba(88, 166, 255, 0.16);
   }
 }
 * { box-sizing: border-box; }
@@ -415,7 +427,7 @@ h2 { font-size: 16px; margin: 0; }
 .run-logs-rail-item:last-child { border-bottom: 0; }
 .run-logs-rail-item:hover { background: var(--app-chip-bg); }
 .run-logs-rail-item.active { border-left-color: var(--app-accent); background: var(--app-accent-bg); }
-.run-logs-rail-item.gated:not(.active) { border-left-color: var(--fgColor-attention, #9a6700); }
+.run-logs-rail-item.gated:not(.active) { border-left-color: var(--app-gate); }
 .run-logs-rail-name { font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
 .run-logs-rail-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 /* The job→steps TREE: the selected job's steps nest beneath it as a compact
@@ -456,26 +468,36 @@ h2 { font-size: 16px; margin: 0; }
    and gate chips wear — so "where the job is" reads at a glance instead of
    blending into the green ran-steps. Wins over .active's accent when both
    apply (later rule): the pause outranks mere focus. */
-.run-logs-step.waiting { border-left-color: var(--fgColor-attention, #9a6700); background: var(--bgColor-attention-muted, rgba(210, 153, 34, 0.06)); color: var(--app-text); }
+.run-logs-step.waiting { border-left-color: var(--app-gate); background: var(--app-gate-bg); color: var(--app-text); }
 /* The status dot: hollow grey before the step has run, filled accent once its
    log exists (shape + colour redundancy for color-vision deficiency). */
 .run-logs-step-dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--app-text-faint); background: transparent; align-self: center; }
 .run-logs-step-dot.done { border-color: var(--app-accent); background: var(--app-accent); }
+/* The RUNNING step: yellow ring + fill, pulsing like the waiting gate so
+   the in-flight step announces itself. Yellow (attention) reads as
+   "in progress" against the green done-dots and red failed-dot. */
+.run-logs-step-dot.running { border-color: #d29922; background: #d29922; animation: run-logs-wait-pulse 1.6s ease-in-out infinite; }
+/* The FAILED step: red ring + fill (the step that ended a failed /
+   timed-out job). */
+.run-logs-step-dot.failed { border-color: var(--app-error); background: var(--app-error-bg, var(--app-error)); }
 /* The waiting gate's dot: amber ring + fill, pulsing gently so a paused job
    announces itself even in peripheral vision (motion honours the reduced-motion
    preference below). */
-.run-logs-step-dot.waiting { border-color: var(--fgColor-attention, #9a6700); background: var(--fgColor-attention, #9a6700); animation: run-logs-wait-pulse 1.6s ease-in-out infinite; }
+.run-logs-step-dot.waiting { border-color: var(--app-gate); background: var(--app-gate); animation: run-logs-wait-pulse 1.6s ease-in-out infinite; }
 @keyframes run-logs-wait-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .run-logs-step-dot.waiting { animation: none; }
+  .run-logs-step-dot.waiting, .run-logs-step-dot.running { animation: none; }
 }
 .run-logs-step-label { font-size: 12px; font-weight: 600; }
 /* The waiting badge: a tiny amber caption under the label spelling out WHY
    the step is coloured (colour-alone is never the only signal). */
-.run-logs-step-waiting { grid-column: 2; font-size: 10px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--fgColor-attention, #9a6700); }
+.run-logs-step-waiting { grid-column: 2; font-size: 10px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--app-gate); }
+/* Captions under running / failed steps, mirroring the waiting badge. */
+.run-logs-step-running { grid-column: 2; font-size: 10px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: #9a6700; }
+.run-logs-step-failed { grid-column: 2; font-size: 10px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--app-error); }
 /* The command subtitle: one line, ellipsised, quieter than the label. */
 .run-logs-step-command { grid-column: 2; font-size: 11px; color: var(--app-text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 /* The viewer: the picker strip above, the mono body filling the rest. The
@@ -559,7 +581,7 @@ h2 { font-size: 16px; margin: 0; }
 .run-job-list { display: flex; flex-direction: column; }
 .run-job-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; padding: 14px 20px; border-bottom: 1px solid var(--app-border); }
 .run-job-row:last-child { border-bottom: 0; }
-.run-job-gated { border-left: 3px solid var(--fgColor-attention, #9a6700); background: var(--bgColor-attention-muted, rgba(210, 153, 34, 0.06)); }
+.run-job-gated { border-left: 3px solid var(--app-gate); background: var(--app-gate-bg); }
 .run-job-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .run-job-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .run-job-meta { display: flex; flex-wrap: wrap; gap: 12px; color: var(--app-text-faint); font-size: 12px; }
@@ -574,9 +596,18 @@ h2 { font-size: 16px; margin: 0; }
 /* The job status chips, keyed by tone (the enum's numbers map to tones in
    run-detail.jsx): gate states wear the amber attention palette. */
 .job-status-success { background: var(--app-accent-bg); color: var(--app-accent-strong); }
-.job-status-danger { background: var(--app-error); color: #fff; }
+/* Failed: a LIGHT tint of the error colour (easier on the eyes than the
+   solid --app-error fill), with the strong error colour as text. */
+.job-status-danger { background: var(--app-error-bg, var(--app-error)); color: var(--app-error-strong, #fff); }
+/* Running: YELLOW, matching the running step dot (#d29922) — distinct from
+   the green succeeded chip and the red failed chip. */
+.job-status-running { background: #fff8c5; color: #9a6700; border: 1px solid #d29922; }
+[data-component='ThemeProvider'][data-color-mode='dark'] .job-status-running { background: rgba(210, 153, 34, 0.16); color: #d29922; border-color: #d29922; }
+@media (prefers-color-scheme: dark) {
+  [data-component='ThemeProvider'][data-color-mode='auto'] .job-status-running { background: rgba(210, 153, 34, 0.16); color: #d29922; border-color: #d29922; }
+}
 .job-status-accent { background: var(--app-accent-bg); color: var(--app-accent-strong); }
-.job-status-gate { background: var(--bgColor-attention-muted, #fff8c5); color: var(--fgColor-attention, #9a6700); }
+.job-status-gate { background: var(--app-gate-bg); color: var(--app-gate); border: 1px solid var(--app-gate); }
 .job-status-muted { background: var(--app-chip-bg); color: var(--app-text-muted); }
 /* The collapsible log pane: a mono pre in a recessed box, with a file picker
    strip when a job produced more than one log file. */
@@ -593,13 +624,19 @@ h2 { font-size: 16px; margin: 0; }
    the enum as its number): 1 pending, 2 running, 3 succeeded, 4 failed,
    5 cancelled. */
 .run-status-1 { background: var(--app-chip-bg); color: var(--app-text-muted); }
-.run-status-2 { background: var(--app-accent-bg); color: var(--app-accent-strong); }
+/* Run-level chips mirror the job chips: running yellow, succeeded green,
+   failed a light error tint (not the harsh solid fill). */
+.run-status-2 { background: #fff8c5; color: #9a6700; border: 1px solid #d29922; }
+[data-component='ThemeProvider'][data-color-mode='dark'] .run-status-2 { background: rgba(210, 153, 34, 0.16); color: #d29922; border-color: #d29922; }
+@media (prefers-color-scheme: dark) {
+  [data-component='ThemeProvider'][data-color-mode='auto'] .run-status-2 { background: rgba(210, 153, 34, 0.16); color: #d29922; border-color: #d29922; }
+}
 .run-status-3 { background: var(--app-accent-bg); color: var(--app-accent-strong); }
-.run-status-4 { background: var(--app-error); color: #fff; }
+.run-status-4 { background: var(--app-error-bg, var(--app-error)); color: var(--app-error-strong, #fff); }
 .run-status-5 { background: var(--app-chip-bg); color: var(--app-text-muted); }
 /* waiting_gate (6): the run is paused at a gate — the same attention tone
    the job gate chips wear, so "waiting on a decision" reads consistently. */
-.run-status-6 { background: var(--bgColor-attention-muted, #fff8c5); color: var(--fgColor-attention, #9a6700); }
+.run-status-6 { background: var(--app-gate-bg); color: var(--app-gate); border: 1px solid var(--app-gate); }
 /* The role-bindings list: Principal / Kind / Role / Scope columns. The
    principal column is a little wider (usernames and service-account login
    names), the kind column is narrow (User / Service account). */
@@ -686,7 +723,12 @@ h2 { font-size: 16px; margin: 0; }
 .source-panel-main { min-width: 0; flex: 1; }
 .source-reference { color: var(--app-text-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
 .source-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 12px; }
-.kind-chip { padding: 1px 8px; border-radius: 12px; background: var(--app-chip-bg); color: var(--app-text-muted); font-weight: 600; text-transform: uppercase; font-size: 10px; letter-spacing: 0.04em; }
+/* Base chip chrome. Bare .kind-chip usages get the neutral chip colours;
+   the toned variants (.job-status-*, .run-status-*, .kind-*) set their own
+   background/color — the :not() keeps this rule from overriding them
+   regardless of source order. */
+.kind-chip { padding: 1px 8px; border-radius: 12px; font-weight: 600; text-transform: uppercase; font-size: 10px; letter-spacing: 0.04em; }
+.kind-chip:not(.job-status-success):not(.job-status-danger):not(.job-status-running):not(.job-status-accent):not(.job-status-gate):not(.job-status-muted):not([class*='run-status-']):not([class*='kind-']) { background: var(--app-chip-bg); color: var(--app-text-muted); }
 .source-credential { color: var(--app-text-faint); }
 .source-synced { color: var(--app-text-faint); }
 .source-error { color: var(--app-error); }

@@ -61,15 +61,15 @@ function formatTimestamp(timestamp) {
 // implementation detail, not something to ask the approver to interpret).
 const JOB_STATUS_META = {
   1: {label: 'pending', tone: 'muted'},
-  2: {label: 'running', tone: 'accent'},
+  2: {label: 'running', tone: 'running'},
   3: {label: 'succeeded', tone: 'success'},
   4: {label: 'failed', tone: 'danger'},
   5: {label: 'cancelled', tone: 'muted'},
   6: {label: 'timed out', tone: 'danger'},
   7: {label: 'skipped', tone: 'muted'},
-  8: {label: 'awaiting approval', tone: 'gate'},
+  8: {label: 'gated', tone: 'gate'},
   9: {label: 'awaiting proceed', tone: 'gate'},
-  10: {label: 'awaiting approval', tone: 'gate'},
+  10: {label: 'gated', tone: 'gate'},
 };
 
 // The run status enum (mirrors the API's RunStatus; the API marshals the
@@ -135,6 +135,18 @@ function deriveSteps(job, logs) {
     if (m) ranStems.add(Number(m[1]));
     ranStemsByName.add(dims.stem.split('.')[0]);
   }
+  // WHICH STEP IS IN FLIGHT / ENDED THE JOB: the job row carries no
+  // per-step results, but steps run in order, so the LAST step with a log
+  // file is the frontier — while the job runs (status 2) it is the step
+  // currently executing; when the job failed (4) or timed out (6) it is
+  // the step that ended it. Gates (waiting) outrank both.
+  const hasRan = (i, name) => name ? ranStemsByName.has(name.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 64)) : ranStems.has(i);
+  let frontierIndex = -1;
+  for (let i = specSteps.length - 1; i >= 0; i--) {
+    if (hasRan(i, field(specSteps[i], 'name', 'Name') || '')) { frontierIndex = i; break; }
+  }
+  const isRunningStep = i => jobStatusCode === 2 && i === frontierIndex;
+  const isFailedStep = i => (jobStatusCode === 4 || jobStatusCode === 6) && i === frontierIndex;
   return specSteps.map((step, i) => {
     const command = field(field(step, 'params', 'Params'), 'command', 'Command');
     const commandString = field(command, 'string', 'String') || '';
@@ -157,6 +169,10 @@ function deriveSteps(job, logs) {
       // True when this step IS the gate the job is paused at (awaits
       // approval / parked) — the rail dresses it in the attention tone.
       waiting: isWaitingStep(i, stem),
+      // Frontier inferences (see above): the step currently executing
+      // (yellow dot) or the step that ended a failed/timed-out job (red).
+      running: !isWaitingStep(i, stem) && isRunningStep(i),
+      failed: !isWaitingStep(i, stem) && isFailedStep(i),
     };
   });
 }
@@ -177,7 +193,7 @@ function deriveSteps(job, logs) {
 // job; `onFocusStep` lets the viewer SELF-SELECT the first step when the page
 // arrived without a URL-steered pick; `urlSeedPending` tells the viewer a
 // ?step= seed is inbound (suppressing the auto-select until it lands).
-function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSeedPending}) {
+function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSeedPending, onLogChunk}) {
   const jobId = field(job, 'id', 'Id');
   const jobStatus = field(job, 'status', 'Status');
   const [logs, setLogs] = useState(null);       // null = not fetched yet
@@ -357,6 +373,119 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSe
       clearTimeout(retryTimer);
     };
   }, [jobId, jobSignature]);
+
+  // LIVE POLL: while the job is RUNNING (status 2), re-fetch the CURRENT
+  // file's body every 2s so a long step's output grows in place — the
+  // status-event refetch only fires when the job transitions, so without
+  // this the pane would sit frozen until the step ends. Only the body is
+  // re-fetched (not the listing), so the pickers and step model are
+  // undisturbed. Scroll is preserved: if the user was pinned to the bottom
+  // they stay pinned (new lines appear under them); otherwise their
+  // scrollTop is restored after the re-render. Stops the moment the job
+  // leaves the running state (the signature effect re-fetches the listing
+  // then, as before).
+  const logNameRef = useRef('');
+  useEffect(() => { logNameRef.current = logName; }, [logName]);
+  const logsRef = useRef(null);
+  useEffect(() => { logsRef.current = logs; }, [logs]);
+  // LIVE REFRESH: the page's socket forwards `job_log` events (one per
+  // chunk the API persisted) for this job. An event for the file currently
+  // on screen marks it dirty; a 500ms throttle then re-fetches the file
+  // ONCE, so a burst of lines coalesces into one request and the pane
+  // always shows the persisted, stamped bytes. The 2s poll below stays
+  // as the safety net (socket drop, missed events).
+  const refreshTimer = useRef(null);
+  const refreshDirty = useRef(false);
+  const refreshViewedFile = useCallback(() => {
+    const name = logNameRef.current;
+    if (!name) return;
+    const bodyEl = document.querySelector('.run-logs-body');
+    const wasPinned = bodyEl
+      && bodyEl.scrollHeight - bodyEl.scrollTop - bodyEl.clientHeight < 24;
+    const prevScrollTop = bodyEl ? bodyEl.scrollTop : 0;
+    const seq = ++bodySeq.current;
+    fetch(`/api/jobs/${jobId}/logs/${encodeURIComponent(name)}`)
+      .then(response => (response.ok ? response.text() : null))
+      .then(text => {
+        if (seq !== bodySeq.current || text === null) return;
+        setLogBody(text || '(empty)');
+        requestAnimationFrame(() => {
+          const el = document.querySelector('.run-logs-body');
+          if (!el) return;
+          if (wasPinned) el.scrollTop = el.scrollHeight;
+          else el.scrollTop = prevScrollTop;
+        });
+      })
+      .catch(() => {});
+  }, [jobId]);
+  useEffect(() => () => { if (refreshTimer.current) clearTimeout(refreshTimer.current); }, []);
+  // LISTING REFRESH: the step rail's "ran" dots derive from the listing,
+  // which otherwise only refetches on status transitions — so a step that
+  // starts mid-job would stay hollow (and unclickable) until the job ends.
+  // When a chunk names a per-step file the listing does not have yet,
+  // re-fetch ONLY the listing (throttled to 1s) so the new step lights up
+  // and becomes clickable. The body and picks are untouched.
+  const listingTimer = useRef(null);
+  const refreshListing = useCallback(() => {
+    fetch(`/api/jobs/${jobId}/logs`)
+      .then(response => (response.ok ? response.json() : null))
+      .then(list => { if (Array.isArray(list)) setLogs(list); })
+      .catch(() => {});
+  }, [jobId]);
+  useEffect(() => () => { if (listingTimer.current) clearTimeout(listingTimer.current); }, []);
+  const handleLogChunk = useCallback((evt) => {
+    if (!evt || String(evt.job_id) !== String(jobId)) return;
+    const viewed = logNameRef.current;
+    if (!viewed) return;
+    if (evt.step_log && !(logsRef.current || []).some(f => f.name === evt.step_log)
+      && !listingTimer.current) {
+      listingTimer.current = setTimeout(() => {
+        listingTimer.current = null;
+        refreshListing();
+      }, 1000);
+    }
+    // The chunk belongs to the viewed file when it is the combined log
+    // (evt.log) or the per-step file (evt.step_log, computed Go-side).
+    if (evt.log !== viewed && evt.step_log !== viewed) return;
+    refreshDirty.current = true;
+    if (!refreshTimer.current) {
+      refreshTimer.current = setTimeout(() => {
+        refreshTimer.current = null;
+        if (refreshDirty.current) {
+          refreshDirty.current = false;
+          refreshViewedFile();
+        }
+      }, 500);
+    }
+  }, [jobId, refreshViewedFile, refreshListing]);
+  useEffect(() => { onLogChunk?.(handleLogChunk); }, [onLogChunk, handleLogChunk]);
+  useEffect(() => {
+    if (jobStatus !== 2) return undefined;
+    const timer = setInterval(() => {
+      const name = logNameRef.current;
+      if (!name) return;
+      const bodyEl = document.querySelector('.run-logs-body');
+      const wasPinned = bodyEl
+        && bodyEl.scrollHeight - bodyEl.scrollTop - bodyEl.clientHeight < 24;
+      const prevScrollTop = bodyEl ? bodyEl.scrollTop : 0;
+      const seq = ++bodySeq.current;
+      fetch(`/api/jobs/${jobId}/logs/${encodeURIComponent(name)}`)
+        .then(response => (response.ok ? response.text() : null))
+        .then(text => {
+          if (seq !== bodySeq.current || text === null) return;
+          setLogBody(text || '(empty)');
+          // Restore scroll after React re-renders the body.
+          requestAnimationFrame(() => {
+            const el = document.querySelector('.run-logs-body');
+            if (!el) return;
+            if (wasPinned) el.scrollTop = el.scrollHeight;
+            else el.scrollTop = prevScrollTop;
+          });
+        })
+        .catch(() => {});
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [jobId, jobStatus]);
 
   // BODY SYNC: heal the DRIFT between the stored pick and the listing — when
   // the STORED logGen is no longer offered (a re-run archived the generation
@@ -869,7 +998,10 @@ export default function RunLogs({pipelineId, runId, job, step, onBack}) {
   useEffect(() => () => clearTimeout(bumpTimer.current), []);
 
   // Live updates over the shared event bus (opportunistic: a failed socket
-  // leaves the manual Refresh in place).
+  // leaves the manual Refresh in place). The viewer registers its chunk
+  // handler here (a ref, so the socket effect does not re-subscribe per
+  // render).
+  const logChunkHandler = useRef(null);
   useEffect(() => {
     let socket;
     try {
@@ -886,6 +1018,14 @@ export default function RunLogs({pipelineId, runId, job, step, onBack}) {
         return;
       }
       const evt = message.event || message;
+      if (evt.type === 'job_log') {
+        // Forward to the viewer (it filters by the viewed file); the
+        // viewer batches appends every 500ms.
+        if (evt.job_id && jobs.some(job => String(field(job, 'id', 'Id')) === String(evt.job_id))) {
+          logChunkHandler.current?.(evt);
+        }
+        return;
+      }
       if (evt.type !== 'job_status' && evt.type !== 'run_status') return;
       const touchesRun = String(evt.run_id || '') === String(runId)
         || (evt.job_id && jobs.some(job => String(field(job, 'id', 'Id')) === String(evt.job_id)));
@@ -1191,10 +1331,16 @@ export default function RunLogs({pipelineId, runId, job, step, onBack}) {
                                   title={step.command || step.label}
                                   onClick={() => jumpToStep(String(jobId), step.index, step.logStem)}
                                 >
-                                  <span className={`run-logs-step-dot${step.waiting ? ' waiting' : step.ran ? ' done' : ''}`} aria-hidden="true"/>
+                                  <span className={`run-logs-step-dot${step.waiting ? ' waiting' : step.running ? ' running' : step.failed ? ' failed' : step.ran ? ' done' : ''}`} aria-hidden="true"/>
                                   <span className="run-logs-step-label">{step.label}</span>
                                   {step.waiting && (
-                                    <span className="run-logs-step-waiting">awaiting approval</span>
+                                    <span className="run-logs-step-waiting">gated</span>
+                                  )}
+                                  {step.running && (
+                                    <span className="run-logs-step-running">running</span>
+                                  )}
+                                  {step.failed && (
+                                    <span className="run-logs-step-failed">failed</span>
                                   )}
                                   {step.command && (
                                     <span className="run-logs-step-command">{step.command}</span>
@@ -1222,6 +1368,7 @@ export default function RunLogs({pipelineId, runId, job, step, onBack}) {
                     focusStep={focusStep}
                     onFocusStep={({index, stem}) => jumpToStep(String(field(selectedJob, 'id', 'Id')), index, stem)}
                     urlSeedPending={urlSeedPending.current}
+                    onLogChunk={handler => { logChunkHandler.current = handler; }}
                   />
                 )}
               </div>

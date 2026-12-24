@@ -1613,10 +1613,11 @@ func (s *GRPCServer) handleLogChunk(ctx context.Context, jobID int64, metadata *
 	if s.metrics != nil {
 		s.metrics.AddLogStreamBytes(int64(len(data)))
 	}
-	// The LIVE event carries the REDACTED-BUT-UNSTAMPED data: the UI applies
-	// the same line-prefixing to its appended chunks (matching the persisted
-	// form), so a viewer with timestamps toggled on never double-prefixes and
-	// one with it off sees the raw output either way.
+	// The LIVE event is a lightweight "this log grew" signal: it carries
+	// only the file names (combined + per-step), not the chunk text. The UI
+	// re-fetches the viewed file (throttled to one request per 500ms), so
+	// the hub stays lean however chatty the output is and the pane always
+	// shows the persisted, stamped bytes.
 	s.publish(Event{
 		Type:     EventJobLog,
 		JobID:    jobID,
@@ -1624,7 +1625,7 @@ func (s *GRPCServer) handleLogChunk(ctx context.Context, jobID int64, metadata *
 		Stream:   streamName,
 		Agent:    agentName,
 		Log:      combinedName,
-		Data:     string(data),
+		StepLog:  stepLogName,
 	})
 	return nil
 }

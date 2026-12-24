@@ -64,15 +64,15 @@ const RUN_STATUS_TITLES = {
 // the job paused.
 const JOB_STATUS_META = {
   1: {label: 'pending', tone: 'muted'},
-  2: {label: 'running', tone: 'accent'},
+  2: {label: 'running', tone: 'running'},
   3: {label: 'succeeded', tone: 'success'},
   4: {label: 'failed', tone: 'danger'},
   5: {label: 'cancelled', tone: 'muted'},
   6: {label: 'timed out', tone: 'danger'},
   7: {label: 'skipped', tone: 'muted'},
-  8: {label: 'awaiting approval', tone: 'gate'},
+  8: {label: 'gated', tone: 'gate'},
   9: {label: 'awaiting proceed', tone: 'gate'},
-  10: {label: 'awaiting approval', tone: 'gate'},
+  10: {label: 'gated', tone: 'gate'},
 };
 
 // Format a protobuf Timestamp ({seconds, nanos}) for display; '—' when absent.

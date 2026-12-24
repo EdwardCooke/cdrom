@@ -1,0 +1,886 @@
+# A log-viewer demo pipeline: five chained jobs, fifteen steps each,
+# ~13 random log lines per step (~975 lines per run, plus each step's
+# invocation block). Each line is emitted 0.25s apart so the log pane
+# visibly grows while a step runs (the viewer polls the current file
+# every 2s while the job is running).
+#
+# The final job's last step fails when the run number is EVEN and
+# succeeds when it is ODD (F-10 run identity: {{ .run.ID }}), so
+# triggering the pipeline twice shows both a failed and a succeeded run.
+#
+# Requires the `default` agent group (the dev stack's agents). The
+# steps use bash arrays / $RANDOM / seq / fractional sleep, so they run
+# on Linux agents (bash is the default shell there).
+apiVersion: cdrom/alphav1
+kind: Pipeline
+metadata:
+  name: log-demo
+  description: "Log-viewer demo: 5 jobs x 15 steps of delayed random log lines; final step fails on even run numbers"
+  labels:
+    team: platform
+    example: "true"
+    purpose: log-demo
+spec:
+  agentGroup: default
+  jobs:
+
+    # 1. Alpha — Intake
+    alpha:
+      name: "Alpha — Intake"
+      steps:
+        alpha_step01:
+          shell: |
+            # alpha step 01: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[ALPHA] step 01 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[ALPHA] step 01 complete: 13 lines emitted"
+        alpha_step02:
+          shell: |
+            # alpha step 02: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[ALPHA] step 02 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[ALPHA] step 02 complete: 13 lines emitted"
+        alpha_step03:
+          shell: |
+            # alpha step 03: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[ALPHA] step 03 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[ALPHA] step 03 complete: 13 lines emitted"
+        alpha_step04:
+          shell: |
+            # alpha step 04: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[ALPHA] step 04 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[ALPHA] step 04 complete: 13 lines emitted"
+        alpha_step05:
+          shell: |
+            # alpha step 05: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[ALPHA] step 05 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[ALPHA] step 05 complete: 13 lines emitted"
+        alpha_step06:
+          shell: |
+            # alpha step 06: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[ALPHA] step 06 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[ALPHA] step 06 complete: 13 lines emitted"
+        alpha_step07:
+          shell: |
+            # alpha step 07: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[ALPHA] step 07 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[ALPHA] step 07 complete: 13 lines emitted"
+        alpha_step08:
+          shell: |
+            # alpha step 08: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[ALPHA] step 08 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[ALPHA] step 08 complete: 13 lines emitted"
+        alpha_step09:
+          shell: |
+            # alpha step 09: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[ALPHA] step 09 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[ALPHA] step 09 complete: 13 lines emitted"
+        alpha_step10:
+          shell: |
+            # alpha step 10: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[ALPHA] step 10 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[ALPHA] step 10 complete: 13 lines emitted"
+        alpha_step11:
+          shell: |
+            # alpha step 11: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[ALPHA] step 11 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[ALPHA] step 11 complete: 13 lines emitted"
+        alpha_step12:
+          shell: |
+            # alpha step 12: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[ALPHA] step 12 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[ALPHA] step 12 complete: 13 lines emitted"
+        alpha_step13:
+          shell: |
+            # alpha step 13: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[ALPHA] step 13 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[ALPHA] step 13 complete: 13 lines emitted"
+        alpha_step14:
+          shell: |
+            # alpha step 14: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[ALPHA] step 14 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[ALPHA] step 14 complete: 13 lines emitted"
+        alpha_step15:
+          shell: |
+            # alpha step 15: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[ALPHA] step 15 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[ALPHA] step 15 complete: 13 lines emitted"
+
+    # 2. Beta — Transform
+    beta:
+      name: "Beta — Transform"
+      needs: [alpha]
+      steps:
+        beta_step01:
+          shell: |
+            # beta step 01: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[BETA] step 01 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[BETA] step 01 complete: 13 lines emitted"
+        beta_step02:
+          shell: |
+            # beta step 02: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[BETA] step 02 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[BETA] step 02 complete: 13 lines emitted"
+        beta_step03:
+          shell: |
+            # beta step 03: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[BETA] step 03 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[BETA] step 03 complete: 13 lines emitted"
+        beta_step04:
+          shell: |
+            # beta step 04: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[BETA] step 04 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[BETA] step 04 complete: 13 lines emitted"
+        beta_step05:
+          shell: |
+            # beta step 05: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[BETA] step 05 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[BETA] step 05 complete: 13 lines emitted"
+        beta_step06:
+          shell: |
+            # beta step 06: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[BETA] step 06 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[BETA] step 06 complete: 13 lines emitted"
+        beta_step07:
+          shell: |
+            # beta step 07: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[BETA] step 07 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[BETA] step 07 complete: 13 lines emitted"
+        beta_step08:
+          shell: |
+            # beta step 08: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[BETA] step 08 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[BETA] step 08 complete: 13 lines emitted"
+        beta_step09:
+          shell: |
+            # beta step 09: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[BETA] step 09 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[BETA] step 09 complete: 13 lines emitted"
+        beta_step10:
+          shell: |
+            # beta step 10: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[BETA] step 10 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[BETA] step 10 complete: 13 lines emitted"
+        beta_step11:
+          shell: |
+            # beta step 11: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[BETA] step 11 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[BETA] step 11 complete: 13 lines emitted"
+        beta_step12:
+          shell: |
+            # beta step 12: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[BETA] step 12 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[BETA] step 12 complete: 13 lines emitted"
+        beta_step13:
+          shell: |
+            # beta step 13: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[BETA] step 13 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[BETA] step 13 complete: 13 lines emitted"
+        beta_step14:
+          shell: |
+            # beta step 14: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[BETA] step 14 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[BETA] step 14 complete: 13 lines emitted"
+        beta_step15:
+          shell: |
+            # beta step 15: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[BETA] step 15 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[BETA] step 15 complete: 13 lines emitted"
+
+    # 3. Gamma — Validate
+    gamma:
+      name: "Gamma — Validate"
+      needs: [beta]
+      steps:
+        gamma_step01:
+          shell: |
+            # gamma step 01: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[GAMMA] step 01 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[GAMMA] step 01 complete: 13 lines emitted"
+        gamma_step02:
+          shell: |
+            # gamma step 02: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[GAMMA] step 02 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[GAMMA] step 02 complete: 13 lines emitted"
+        gamma_step03:
+          shell: |
+            # gamma step 03: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[GAMMA] step 03 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[GAMMA] step 03 complete: 13 lines emitted"
+        gamma_step04:
+          shell: |
+            # gamma step 04: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[GAMMA] step 04 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[GAMMA] step 04 complete: 13 lines emitted"
+        gamma_step05:
+          shell: |
+            # gamma step 05: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[GAMMA] step 05 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[GAMMA] step 05 complete: 13 lines emitted"
+        gamma_step06:
+          shell: |
+            # gamma step 06: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[GAMMA] step 06 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[GAMMA] step 06 complete: 13 lines emitted"
+        gamma_step07:
+          shell: |
+            # gamma step 07: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[GAMMA] step 07 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[GAMMA] step 07 complete: 13 lines emitted"
+        gamma_step08:
+          shell: |
+            # gamma step 08: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[GAMMA] step 08 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[GAMMA] step 08 complete: 13 lines emitted"
+        gamma_step09:
+          shell: |
+            # gamma step 09: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[GAMMA] step 09 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[GAMMA] step 09 complete: 13 lines emitted"
+        gamma_step10:
+          shell: |
+            # gamma step 10: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[GAMMA] step 10 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[GAMMA] step 10 complete: 13 lines emitted"
+        gamma_step11:
+          shell: |
+            # gamma step 11: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[GAMMA] step 11 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[GAMMA] step 11 complete: 13 lines emitted"
+        gamma_step12:
+          shell: |
+            # gamma step 12: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[GAMMA] step 12 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[GAMMA] step 12 complete: 13 lines emitted"
+        gamma_step13:
+          shell: |
+            # gamma step 13: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[GAMMA] step 13 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[GAMMA] step 13 complete: 13 lines emitted"
+        gamma_step14:
+          shell: |
+            # gamma step 14: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[GAMMA] step 14 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[GAMMA] step 14 complete: 13 lines emitted"
+        gamma_step15:
+          shell: |
+            # gamma step 15: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[GAMMA] step 15 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[GAMMA] step 15 complete: 13 lines emitted"
+
+    # 4. Delta — Enrich
+    delta:
+      name: "Delta — Enrich"
+      needs: [gamma]
+      steps:
+        delta_step01:
+          shell: |
+            # delta step 01: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[DELTA] step 01 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[DELTA] step 01 complete: 13 lines emitted"
+        delta_step02:
+          shell: |
+            # delta step 02: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[DELTA] step 02 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[DELTA] step 02 complete: 13 lines emitted"
+        delta_step03:
+          shell: |
+            # delta step 03: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[DELTA] step 03 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[DELTA] step 03 complete: 13 lines emitted"
+        delta_step04:
+          shell: |
+            # delta step 04: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[DELTA] step 04 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[DELTA] step 04 complete: 13 lines emitted"
+        delta_step05:
+          shell: |
+            # delta step 05: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[DELTA] step 05 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[DELTA] step 05 complete: 13 lines emitted"
+        delta_step06:
+          shell: |
+            # delta step 06: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[DELTA] step 06 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[DELTA] step 06 complete: 13 lines emitted"
+        delta_step07:
+          shell: |
+            # delta step 07: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[DELTA] step 07 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[DELTA] step 07 complete: 13 lines emitted"
+        delta_step08:
+          shell: |
+            # delta step 08: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[DELTA] step 08 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[DELTA] step 08 complete: 13 lines emitted"
+        delta_step09:
+          shell: |
+            # delta step 09: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[DELTA] step 09 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[DELTA] step 09 complete: 13 lines emitted"
+        delta_step10:
+          shell: |
+            # delta step 10: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[DELTA] step 10 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[DELTA] step 10 complete: 13 lines emitted"
+        delta_step11:
+          shell: |
+            # delta step 11: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[DELTA] step 11 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[DELTA] step 11 complete: 13 lines emitted"
+        delta_step12:
+          shell: |
+            # delta step 12: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[DELTA] step 12 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[DELTA] step 12 complete: 13 lines emitted"
+        delta_step13:
+          shell: |
+            # delta step 13: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[DELTA] step 13 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[DELTA] step 13 complete: 13 lines emitted"
+        delta_step14:
+          shell: |
+            # delta step 14: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[DELTA] step 14 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[DELTA] step 14 complete: 13 lines emitted"
+        delta_step15:
+          shell: |
+            # delta step 15: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[DELTA] step 15 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[DELTA] step 15 complete: 13 lines emitted"
+
+    # 5. Epsilon — Deliver
+    epsilon:
+      name: "Epsilon — Deliver"
+      needs: [delta]
+      steps:
+        epsilon_step01:
+          shell: |
+            # epsilon step 01: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[EPSILON] step 01 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[EPSILON] step 01 complete: 13 lines emitted"
+        epsilon_step02:
+          shell: |
+            # epsilon step 02: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[EPSILON] step 02 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[EPSILON] step 02 complete: 13 lines emitted"
+        epsilon_step03:
+          shell: |
+            # epsilon step 03: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[EPSILON] step 03 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[EPSILON] step 03 complete: 13 lines emitted"
+        epsilon_step04:
+          shell: |
+            # epsilon step 04: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[EPSILON] step 04 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[EPSILON] step 04 complete: 13 lines emitted"
+        epsilon_step05:
+          shell: |
+            # epsilon step 05: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[EPSILON] step 05 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[EPSILON] step 05 complete: 13 lines emitted"
+        epsilon_step06:
+          shell: |
+            # epsilon step 06: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[EPSILON] step 06 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[EPSILON] step 06 complete: 13 lines emitted"
+        epsilon_step07:
+          shell: |
+            # epsilon step 07: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[EPSILON] step 07 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[EPSILON] step 07 complete: 13 lines emitted"
+        epsilon_step08:
+          shell: |
+            # epsilon step 08: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[EPSILON] step 08 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[EPSILON] step 08 complete: 13 lines emitted"
+        epsilon_step09:
+          shell: |
+            # epsilon step 09: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[EPSILON] step 09 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[EPSILON] step 09 complete: 13 lines emitted"
+        epsilon_step10:
+          shell: |
+            # epsilon step 10: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[EPSILON] step 10 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[EPSILON] step 10 complete: 13 lines emitted"
+        epsilon_step11:
+          shell: |
+            # epsilon step 11: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[EPSILON] step 11 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[EPSILON] step 11 complete: 13 lines emitted"
+        epsilon_step12:
+          shell: |
+            # epsilon step 12: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[EPSILON] step 12 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[EPSILON] step 12 complete: 13 lines emitted"
+        epsilon_step13:
+          shell: |
+            # epsilon step 13: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[EPSILON] step 13 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[EPSILON] step 13 complete: 13 lines emitted"
+        epsilon_step14:
+          shell: |
+            # epsilon step 14: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[EPSILON] step 14 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[EPSILON] step 14 complete: 13 lines emitted"
+        epsilon_step15:
+          shell: |
+            # epsilon step 15: emit 13 random log lines, 0.25s apart.
+            words=(aurora beacon cipher delta ember falcon granite harbor ion jolt krypton lunar mirage nebula onyx pulse quasar ridge sentinel tempest umbra vortex willow xenon yield zephyr)
+            for i in $(seq 1 13); do
+              w1=${words[$RANDOM % ${#words[@]}]}
+              w2=${words[$RANDOM % ${#words[@]}]}
+              echo "[EPSILON] step 15 line $i/13 :: $w1-$w2 :: checksum $((RANDOM * 1000 + RANDOM)) :: latency $((RANDOM % 900 + 10))ms"
+              sleep 0.25
+            done
+            echo "[EPSILON] step 15 complete: 13 lines emitted"
+            # Final step: fail on even run numbers, succeed on odd ones.
+            if [ $(( {{ .run.ID }} % 2 )) -eq 0 ]; then
+              echo "[EPSILON] run {{ .run.ID }} is EVEN - failing as designed"
+              exit 1
+            else
+              echo "[EPSILON] run {{ .run.ID }} is ODD - succeeding as designed"
+            fi
