@@ -1,7 +1,7 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Banner, Button, Dialog, SegmentedControl, TextInput, ToggleSwitch} from '@primer/react';
 import {SelectPicker} from '../components/SelectPicker';
-import {ArrowLeftIcon, CheckIcon, PencilIcon, PlayIcon, StopIcon, SyncIcon, XIcon} from '@primer/octicons-react';
+import {ArrowLeftIcon, CheckIcon, PencilIcon, PlayIcon, ScreenFullIcon, ScreenNormalIcon, StopIcon, SyncIcon, XIcon} from '@primer/octicons-react';
 import {
   field,
   timestampMillis,
@@ -197,6 +197,25 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSe
   // RENDER-TIME transform of the stored text (see stripLogStamps), so the
   // toggle never refetches and the stored bytes stay canonical.
   const [showTimestamps, setShowTimestamps] = useState(false);
+  // FULLSCREEN: the whole viewer (picker strip included) expands to a
+  // fixed viewport-filling overlay so long logs get the full screen.
+  // State only — the pickers, invocation block, and body all stay mounted
+  // and keep their state; CSS does the geometry.
+  const [fullscreen, setFullscreen] = useState(false);
+  useEffect(() => {
+    if (!fullscreen) return undefined;
+    const onKeyDown = event => {
+      if (event.key === 'Escape') setFullscreen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    // Lock the page behind the overlay so wheel/scroll stays in the pane.
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [fullscreen]);
   // The user's EXPLICIT picker intents, distinct from what the pane ENDS UP
   // showing: a re-run archives the current attempt, so a refetch may SNAP
   // the view somewhere else. Recording the intent separately lets the
@@ -441,7 +460,7 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSe
   }, [logs]);
 
   return (
-    <div className="run-logs-viewer">
+    <div className={`run-logs-viewer${fullscreen ? ' run-logs-viewer-fullscreen' : ''}`}>
       <div className="run-logs-pickers">
         {gens.length > 1 && (() => {
           // The attempt items: text carries WHEN the attempt started (clock
@@ -558,6 +577,16 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSe
             buttonLabelOff=""
           />
         </div>
+        {/* The FULLSCREEN toggle: expands the whole viewer (pickers,
+            invocation block, body) to fill the viewport. Escape exits. */}
+        <Button
+          size="small"
+          variant="invisible"
+          leadingVisual={fullscreen ? ScreenNormalIcon : ScreenFullIcon}
+          aria-label={fullscreen ? 'Exit fullscreen' : 'Expand to fullscreen'}
+          title={fullscreen ? 'Exit fullscreen (Esc)' : 'Expand to fullscreen'}
+          onClick={() => setFullscreen(value => !value)}
+        />
       </div>
       {logs === null ? (
         <pre className="run-logs-body" tabIndex={0}>Loading logs…</pre>

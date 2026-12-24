@@ -401,7 +401,11 @@ h2 { font-size: 16px; margin: 0; }
    pane never had. Navigation between a job's log FILES happens through the
    rail's step list, not a file-tab strip. */
 .run-logs-heading { margin-bottom: 24px; }
-.run-logs-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; align-items: start; }
+/* align-items: stretch (not start): the viewer stretches to the rail's
+   height (and vice versa) so the log pane is always as tall as the job
+   list — on short screens the rail's content (job rows + the steps floor)
+   drives the row, on large screens the rail's viewport min-height does. */
+.run-logs-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; align-items: stretch; }
 @media (max-width: 860px) { .run-logs-layout { grid-template-columns: 1fr; } }
 /* The job rail: a bordered list sharing .pipeline-list's chrome; the
    selected item wears the accent rail + wash, gated items the attention
@@ -422,7 +426,27 @@ h2 { font-size: 16px; margin: 0; }
    run, so the command is the recognizable hint). The focused step (the one
    whose log is showing) wears the accent. */
 .run-logs-rail-group { display: flex; flex-direction: column; }
-.run-logs-steps { list-style: none; margin: 0; padding: 2px 0 6px; display: flex; flex-direction: column; gap: 1px; border-bottom: 1px solid var(--app-border); }
+/* At least 10 steps' height (10 × 53px step + gaps/padding), and GROWS to
+   fill the rail's free space (the rail itself fills the viewport on desktop,
+   see below) so a maximized page uses all its real estate. A long job
+   scrolls INTERNALLY instead of pushing the rest of the rail (and the other
+   jobs) down the page. The job list itself is uncapped. */
+.run-logs-steps { list-style: none; margin: 0; padding: 2px 0 6px; display: flex; flex-direction: column; gap: 1px; border-bottom: 1px solid var(--app-border); flex: 1 1 547px; min-height: 547px; overflow-y: auto; overscroll-behavior: contain; }
+/* Desktop: the rail fills the viewport (sticky at top:16px, 16px bottom
+   margin) and the SELECTED job's group absorbs the free space, so the steps
+   list stretches to fill the screen. When the content (rows + the 547px
+   steps floor) exceeds the viewport, the rail simply grows past it — the
+   steps list stays at its floor and scrolls internally. Mobile keeps the
+   natural content height (the rail stacks above the viewer). */
+@media (min-width: 861px) {
+  /* The layout starts below the heading + status bar (268px on desktop
+     widths), so the rail fills from there to the main's bottom padding:
+     100dvh − 268px (heading offset) − 48px (main bottom padding) — matching
+     the viewer's height budget so the rail and the pane end together and the
+     page does not scroll. */
+  .run-logs-rail { min-height: calc(100dvh - 316px); }
+  .run-logs-rail-group:has(.run-logs-steps) { flex: 1 1 auto; min-height: 0; }
+}
 .run-logs-rail-group:last-child .run-logs-steps { border-bottom: 0; }
 .run-logs-step { display: grid; grid-template-columns: 10px minmax(0, 1fr); align-items: baseline; gap: 8px; width: 100%; padding: 5px 14px 5px 26px; border: 0; border-left: 3px solid transparent; background: transparent; color: var(--app-text-muted); text-align: left; font: inherit; cursor: pointer; }
 .run-logs-step:hover { background: var(--app-chip-bg); color: var(--app-text); }
@@ -458,7 +482,18 @@ h2 { font-size: 16px; margin: 0; }
    body scrolls INTERNALLY (its own scrollbar) at a generous height — the
    page itself barely moves while logs stream. */
 .run-logs-main { min-width: 0; }
-.run-logs-viewer { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-surface); padding: 14px; }
+/* height: 100% fills the stretched .run-logs-main wrapper, so the viewer
+   (and its flexing body) matches the rail's height. */
+.run-logs-viewer { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-surface); padding: 14px; height: 100%; min-height: 0; }
+/* FULLSCREEN: the viewer detaches from the layout and fills the viewport
+   (fixed overlay, above the shell). The picker strip stays pinned at the
+   top; the body flexes to fill the remaining height and scrolls internally,
+   so the whole pane — Attempt/Agent pickers, timestamps toggle, invocation
+   block, and output — is usable at full size. */
+.run-logs-viewer-fullscreen { position: fixed; inset: 0; z-index: 100; border: 0; border-radius: 0; padding: 16px; height: 100vh; height: 100dvh; }
+.run-logs-viewer-fullscreen .run-logs-body { flex: 1 1 auto; height: auto; min-height: 0; }
+.run-logs-viewer-fullscreen .run-logs-collapse { flex: 1 1 auto; min-height: 0; }
+.run-logs-viewer-fullscreen .run-logs-collapse .run-logs-body { flex: 1 1 auto; height: auto; min-height: 0; }
 /* The picker strip: Attempt / Agent pickers aligned with the Buttons and the
    collapsed invocation box. The pickers are Primer SelectPanel popovers (the
    native <select>'s OS-painted popup cannot be themed — square, unstyled —
@@ -480,7 +515,11 @@ h2 { font-size: 16px; margin: 0; }
 /* The BIG mono body: tall (fills most of the viewport), internally scrolling,
    tabular-friendly wrapping. tabIndex makes it keyboard-focusable so its
    scrollbar is reachable without a pointer. */
-.run-logs-body { margin: 0; padding: 14px; border-radius: 6px; background: var(--app-bg); border: 1px solid var(--app-border); color: var(--app-text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.55; height: calc(100vh - 340px); min-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The body FLEXES to fill the viewer (which stretches to the rail's height
+   via the layout's align-items: stretch), so the pane is as tall as the job
+   list on every screen size — no viewport arithmetic. min-height keeps a
+   usable pane when the rail is short. Fullscreen overrides with flex too. */
+.run-logs-body { margin: 0; padding: 14px; border-radius: 6px; background: var(--app-bg); border: 1px solid var(--app-border); color: var(--app-text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.55; flex: 1 1 auto; min-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* TIMESTAMPS ON: the body renders as structured ROWS (StampedLines) instead
    of a plain <pre> so the timestamp can wear its own lighter colour. Each
    row is a flex line: a fixed-width STAMP GUTTER (faint — metadata, not
@@ -501,7 +540,9 @@ h2 { font-size: 16px; margin: 0; }
    matters, the invocation is reference) sitting ABOVE the output body. The
    wrapper stacks the disclosure over the body; the body keeps its own height
    so the output stays the dominant element. */
-.run-logs-collapse { display: flex; flex-direction: column; gap: 10px; }
+/* Fills the viewer so the body inside it can flex to the rail's height
+   (the invocation disclosure takes its natural height above it). */
+.run-logs-collapse { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; }
 .run-logs-invocation { border: 1px solid var(--app-border); border-radius: 6px; background: var(--app-surface); }
 .run-logs-invocation > summary { display: flex; align-items: center; gap: 8px; padding: 8px 12px; cursor: pointer; color: var(--app-text-muted); font-size: 12px; font-weight: 600; list-style: none; user-select: none; }
 .run-logs-invocation > summary::-webkit-details-marker { display: none; }
