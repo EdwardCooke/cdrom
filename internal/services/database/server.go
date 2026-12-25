@@ -227,10 +227,9 @@ func (s *Server) CreatePipeline(ctx context.Context, req *dbpb.CreatePipelineReq
 				return err
 			}
 		}
-		// Materialize any environment the definitions name (F-17): a bare
-		// row at the end of the display order, so the environment is
-		// editable and sortable on the Environments page.
-		if err := ensureEnvironmentsExist(tx, definitionEnvironments(defs)); err != nil {
+		// Every environment the definitions name must already exist (F-17):
+		// environments are created first, then pipelines target them.
+		if err := validateDefinitionEnvironments(tx, defs); err != nil {
 			return err
 		}
 		// Snapshot the pipeline's definition as version 1 (F-11): the create
@@ -553,10 +552,10 @@ func (s *Server) UpdatePipeline(ctx context.Context, req *dbpb.UpdatePipelineReq
 			// labels (F-29) are written to the Label table (owner_type
 			// "pipeline_version"); its job labels are captured in the snapshot's
 			// JSON document.
-			// Materialize any environment the new definitions name (F-17):
-			// a bare row at the end of the display order, so the environment
-			// is editable and sortable on the Environments page.
-			if err := ensureEnvironmentsExist(tx, definitionEnvironments(defs)); err != nil {
+			// Every environment the new definitions name must already exist
+			// (F-17): environments are created first, then pipelines target
+			// them.
+			if err := validateDefinitionEnvironments(tx, defs); err != nil {
 				return err
 			}
 			snapshot := snapshotPipelineVersion(&pipeline, defs)
@@ -4213,20 +4212,18 @@ func (s *Server) GetEnvironment(ctx context.Context, req *dbpb.GetEnvironmentReq
 	return toProtoEnvironment(&env), nil
 }
 
-// ensureEnvironmentsExist materializes a bare Environment row (display
-// position = next free rank) for each distinct non-empty name not yet
-// present. Called from pipeline saves (inside their transaction) and from
-// ListEnvironments (so pipelines saved before materialization existed
-// surface too). Existing rows are untouched — policy edits and drag order
-// survive; a name that vanishes from every pipeline keeps its row (deletion
-// stays explicit).
-func ensureEnvironmentsExist(tx *gorm.DB, names []string) error {
-	seen := make(map[string]bool, len(names))
-	wanted := make([]string, 0, len(names))
-	for _, name := range names {
-		if name != "" && !seen[name] {
-			seen[name] = true
-			wanted = append(wanted, name)
+// validateDefinitionEnvironments requires every environment a set of job
+// definitions names to already exist (F-17): an environment is created
+// first (Environments page / API), then pipelines may target it. Saving a
+// typo'd name fails loudly instead of silently creating a bare row nobody
+// meant. Empty names (raw target_group jobs) are exempt.
+func validateDefinitionEnvironments(tx *gorm.DB, defs []models.JobDefinition) error {
+	seen := make(map[string]bool, len(defs))
+	wanted := make([]string, 0, len(defs))
+	for _, def := range defs {
+		if def.Environment != "" && !seen[def.Environment] {
+			seen[def.Environment] = true
+			wanted = append(wanted, def.Environment)
 		}
 	}
 	if len(wanted) == 0 {
@@ -4246,49 +4243,17 @@ func ensureEnvironmentsExist(tx *gorm.DB, names []string) error {
 			missing = append(missing, name)
 		}
 	}
-	if len(missing) == 0 {
-		return nil
-	}
-	var maxPosition int
-	if err := tx.Model(&models.Environment{}).Select("COALESCE(MAX(position), -1)").Scan(&maxPosition).Error; err != nil {
-		return err
-	}
-	for _, name := range missing {
-		// OnConflict DoNothing: a concurrent save may have raced us to the
-		// same name; the winner's row stands.
-		if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "name"}}, DoNothing: true}).
-			Create(&models.Environment{Name: name, Position: maxPosition + 1}).Error; err != nil {
-			return err
-		}
-		maxPosition++
+	if len(missing) > 0 {
+		sort.Strings(missing)
+		return status.Errorf(codes.InvalidArgument,
+			"unknown environment(s): %s — create the environment first", strings.Join(missing, ", "))
 	}
 	return nil
 }
 
-// definitionEnvironments extracts the distinct environment names a set of
-// job definitions targets (empty names excluded).
-func definitionEnvironments(defs []models.JobDefinition) []string {
-	names := make([]string, 0, len(defs))
-	for _, def := range defs {
-		if def.Environment != "" {
-			names = append(names, def.Environment)
-		}
-	}
-	return names
-}
-
 // ListEnvironments returns every environment, optionally filtered by name
-// prefix, ordered by display position (ties broken by name). Environments
-// named by job definitions but not yet materialized are created first, so a
-// pipeline's environment always shows up here (editable and sortable).
+// prefix, ordered by display position (ties broken by name).
 func (s *Server) ListEnvironments(ctx context.Context, req *dbpb.ListEnvironmentsRequest) (*dbpb.ListEnvironmentsResponse, error) {
-	var named []string
-	if err := s.db.WithContext(ctx).Model(&models.JobDefinition{}).Distinct("environment").Pluck("environment", &named).Error; err != nil {
-		return nil, grpcErr(err)
-	}
-	if err := ensureEnvironmentsExist(s.db.WithContext(ctx), named); err != nil {
-		return nil, grpcErr(err)
-	}
 	query := s.db.WithContext(ctx).Model(&models.Environment{})
 	if req.GetNamePrefix() != "" {
 		query = query.Where("name LIKE ?", req.GetNamePrefix()+"%")

@@ -137,6 +137,13 @@ never automatic, but `prod-auto` is" as data rather than as a pipeline edit.
   agent to an environment at runtime, with no redeployment. A change
   publishes an `environment` WS event (and is in the WS snapshot) so the UI
   stays current.
+- **Environments are created first.** A job definition may only name an
+  environment that already exists: `CreatePipeline` / `UpdatePipeline`
+  reject an unknown name with `InvalidArgument` naming it (atomically — no
+  partial save), so a typo fails loudly instead of silently spawning a bare
+  row. Raw `target_group` jobs (no environment) are exempt. Because every
+  named environment is a real row, the overview's columns are exactly the
+  Environments page's rows, in display-position order (drag to reorder).
 - **RBAC (F-14).** Viewing environments requires `environments.can-view`;
   creating/updating/deleting them requires `environments.can-manage` (admins
   have both). **Proceeding** a run held by a manual environment requires

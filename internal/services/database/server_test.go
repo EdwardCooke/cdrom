@@ -3321,6 +3321,11 @@ func TestCreateRunCarriesEveryAuthoringField(t *testing.T) {
 	client := startServer(t)
 	ctx := context.Background()
 
+	// Environments are created first, then pipelines may target them.
+	if _, err := client.CreateEnvironment(ctx, &dbpb.CreateEnvironmentRequest{Name: "prod"}); err != nil {
+		t.Fatalf("CreateEnvironment(prod): %v", err)
+	}
+
 	pipeline, err := client.CreatePipeline(ctx, &dbpb.CreatePipelineRequest{
 		Name: "full-fidelity",
 		Jobs: []*dbpb.JobDefinition{{
