@@ -143,10 +143,31 @@ func Migrate(db *gorm.DB, logger *slog.Logger) error {
 	if err := db.AutoMigrate(models.All()...); err != nil {
 		return fmt.Errorf("database: migrate: %w", err)
 	}
+	if err := backfillPipelineNameKeys(db); err != nil {
+		return fmt.Errorf("database: migrate: %w", err)
+	}
 	if err := EnsureIndexes(db, logger); err != nil {
 		return fmt.Errorf("database: migrate: %w", err)
 	}
 	logger.Info("database: schema migrated")
+	return nil
+}
+
+// backfillPipelineNameKeys derives name_key from name for rows that predate
+// the column (added with a ” default so SQLite could ALTER it in). Idempotent:
+// only rows whose key is empty or stale are touched.
+func backfillPipelineNameKeys(db *gorm.DB) error {
+	var pipelines []models.Pipeline
+	if err := db.Select("id", "name", "name_key").Find(&pipelines).Error; err != nil {
+		return err
+	}
+	for _, pipeline := range pipelines {
+		if want := models.NormalizePipelineName(pipeline.Name); pipeline.NameKey != want {
+			if err := db.Model(&models.Pipeline{}).Where("id = ?", pipeline.ID).Update("name_key", want).Error; err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 

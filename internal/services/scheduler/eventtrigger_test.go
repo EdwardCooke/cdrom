@@ -49,6 +49,37 @@ func (f *fakeEventDB) TriggerRun(ctx context.Context, in *dbpb.TriggerRunRequest
 	return &dbpb.TriggerRunResponse{Created: true}, nil
 }
 
+// TestEventFiresCaseInsensitively verifies the watched-name match folds
+// case: a trigger watching "Build" fires for a run of the pipeline displayed
+// as "build" (pipeline names are case-insensitive identities).
+func TestEventFiresCaseInsensitively(t *testing.T) {
+	db := &fakeEventDB{
+		pipelines: []*dbpb.Pipeline{
+			{
+				Id:   2,
+				Name: "deploy",
+				Triggers: []*dbpb.Trigger{
+					{
+						Name:          "on-build-success",
+						Type:          dbpb.TriggerType_TRIGGER_TYPE_EVENT,
+						EventPipeline: "Build",
+						EventStatus:   dbpb.RunStatus_RUN_STATUS_SUCCEEDED,
+					},
+				},
+			},
+		},
+		runs: []*dbpb.PipelineRun{
+			{Id: 100, PipelineId: 1, PipelineName: "build", Status: dbpb.RunStatus_RUN_STATUS_SUCCEEDED,
+				FinishedAt: timestamppb.New(time.Now().Add(-time.Minute))},
+		},
+	}
+	s := &Server{logger: testLogger()}
+	s.processEventTriggers(context.Background(), db, make(map[int64]struct{}))
+	if len(db.triggerRuns) != 1 {
+		t.Fatalf("TriggerRun called %d times, want 1 (case-insensitive match)", len(db.triggerRuns))
+	}
+}
+
 // TestEventFiresMatchingRun verifies the event loop (F-09): when a run of the
 // watched pipeline reaches the watched status, the loop starts a run of the
 // triggered pipeline (via TriggerRun), recording the source run's id and the

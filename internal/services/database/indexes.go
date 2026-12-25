@@ -69,7 +69,7 @@ func EnsureIndexes(db *gorm.DB, logger *slog.Logger) error {
 			return fmt.Errorf("database: ensure indexes: %w", err)
 		}
 	}
-	logger.Info("database: supplemental indexes ensured", "indexes", []string{jobExecutionActiveIndexName, jobDefinitionIdentityIndexName})
+	logger.Info("database: supplemental indexes ensured", "indexes", []string{jobExecutionActiveIndexName, jobDefinitionIdentityIndexName, pipelineLiveNameKeyIndexName})
 	return nil
 }
 
@@ -84,6 +84,9 @@ func supplementalStatements(db *gorm.DB) (stmts []string, ok bool) {
 			fmt.Sprintf(
 				"CREATE UNIQUE INDEX IF NOT EXISTS %s ON job_definitions (pipeline_id, key) WHERE deleted_at IS NULL",
 				jobDefinitionIdentityIndexName),
+			fmt.Sprintf(
+				"CREATE UNIQUE INDEX IF NOT EXISTS %s ON pipelines (name_key) WHERE deleted_at IS NULL",
+				pipelineLiveNameKeyIndexName),
 		}, true
 	case "sqlite":
 		return []string{
@@ -93,6 +96,9 @@ func supplementalStatements(db *gorm.DB) (stmts []string, ok bool) {
 			fmt.Sprintf(
 				"CREATE UNIQUE INDEX IF NOT EXISTS %s ON job_definitions (CASE WHEN deleted_at IS NULL THEN 0 ELSE id END, pipeline_id, key)",
 				jobDefinitionIdentityIndexName),
+			fmt.Sprintf(
+				"CREATE UNIQUE INDEX IF NOT EXISTS %s ON pipelines (CASE WHEN deleted_at IS NULL THEN 0 ELSE id END, name_key)",
+				pipelineLiveNameKeyIndexName),
 		}, true
 	default:
 		return nil, false

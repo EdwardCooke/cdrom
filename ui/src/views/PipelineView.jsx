@@ -5,6 +5,7 @@ import {PipelineSource} from '../components/PipelineSource';
 import PipelineRuns from './PipelineRuns';
 import PipelineLabelsEditor from '../components/PipelineLabelsEditor';
 import PipelineEnabledToggle from '../components/PipelineEnabledToggle';
+import PipelineRenameCard from '../components/PipelineRenameCard';
 import PipelineDeleteCard from '../components/PipelineDeleteCard';
 import {pipelineId, pipelineName, pipelineDescription, pipelineDisabled} from '../lib/pipeline';
 
@@ -283,6 +284,10 @@ export default function PipelineView({id, tab, pipelines, sourceByPipeline, syst
               pipeline) live apart from the routine configuration above. */}
           <div className="danger-zone">
             <h2 className="danger-zone-heading">Danger</h2>
+            <PipelineRenameCard
+              pipeline={pipeline}
+              onChanged={onChange}
+            />
             <PipelineEnabledToggle
               pipeline={pipeline}
               onChange={onChange}

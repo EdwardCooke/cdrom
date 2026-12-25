@@ -235,7 +235,7 @@ type Pipeline struct {
 	// (the supplemental live-name index), so a soft-deleted pipeline never
 	// blocks a fresh create — and a rename onto another live pipeline's
 	// name (any casing) is rejected.
-	NameKey      string `gorm:"column:name_key;not null;index" json:"name_key"`
+	NameKey     string `gorm:"column:name_key;not null;default:'';index" json:"name_key"`
 	Description string `json:"description"`
 	// FailureMode is the pipeline's default failure mode (see FailureMode) for
 	// its jobs that fan out to an agent group. A job that sets its own
@@ -368,6 +368,14 @@ type Pipeline struct {
 	// A plain bool with a default tag: GORM's zero value (false = enabled)
 	// is the safe default for pre-existing rows.
 	Disabled bool `gorm:"default:false" json:"disabled"`
+}
+
+// BeforeSave derives NameKey from Name on every write, so the canonical
+// identity can never drift from the display name (including direct model
+// inserts in tests).
+func (p *Pipeline) BeforeSave(_ *gorm.DB) error {
+	p.NameKey = NormalizePipelineName(p.Name)
+	return nil
 }
 
 // AllowsPeriodicRefreshOverrides reports whether the pipeline's file-directed

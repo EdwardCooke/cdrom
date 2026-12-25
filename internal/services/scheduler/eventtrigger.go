@@ -20,6 +20,7 @@ package scheduler
 import (
 	"context"
 	"strconv"
+	"strings"
 	"time"
 
 	"google.golang.org/grpc"
@@ -145,8 +146,10 @@ func (s *Server) processEventTriggers(ctx context.Context, db eventTriggerDB, pr
 		}
 		for _, rule := range rules {
 			// The rule fires when a run of the watched pipeline (by name)
-			// reaches the watched status.
-			if rule.watchedName != sourcePipeline || rule.status != run.GetStatus() {
+			// reaches the watched status. Pipeline names are case-insensitive
+			// (F-11-era name_key identity), so the match folds case: a trigger
+			// watching "Build" fires for a pipeline displayed as "build".
+			if !strings.EqualFold(rule.watchedName, sourcePipeline) || rule.status != run.GetStatus() {
 				continue
 			}
 			if _, done := processed[run.GetId()]; done {

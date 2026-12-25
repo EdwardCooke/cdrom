@@ -95,11 +95,12 @@ func (s *Server) log() *slog.Logger {
 // ---------------------------------------------------------------------------
 
 func (s *Server) CreatePipeline(ctx context.Context, req *dbpb.CreatePipelineRequest) (*dbpb.Pipeline, error) {
-	if req.GetName() == "" {
+	name := strings.TrimSpace(req.GetName())
+	if name == "" {
 		return nil, status.Error(codes.InvalidArgument, "pipeline name is required")
 	}
 	pipeline := &models.Pipeline{
-		Name:        req.GetName(),
+		Name:        name,
 		Description: req.GetDescription(),
 		FailureMode: failureModeFromProto(req.GetFailureMode()),
 		// A new pipeline starts at version 1 (F-11); each subsequent edit is
@@ -191,6 +192,9 @@ func (s *Server) CreatePipeline(ctx context.Context, req *dbpb.CreatePipelineReq
 	}
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(pipeline).Error; err != nil {
+			if isUniqueViolation(err) {
+				return status.Errorf(codes.AlreadyExists, "a pipeline named %q already exists", name)
+			}
 			return err
 		}
 		// The pipeline's labels (F-29) are written to the normalized Label table
@@ -349,7 +353,11 @@ func (s *Server) UpdatePipeline(ctx context.Context, req *dbpb.UpdatePipelineReq
 	// previous version still reproduces the old definition.
 	pipeline.Version++
 	if req.GetName() != "" {
-		pipeline.Name = req.GetName()
+		name := strings.TrimSpace(req.GetName())
+		if name == "" {
+			return nil, status.Error(codes.InvalidArgument, "pipeline name is required")
+		}
+		pipeline.Name = name
 	}
 	// The description is replaced ONLY when the request carries it
 	// (has_description): a partial update that does not mention it — e.g. the
@@ -487,6 +495,9 @@ func (s *Server) UpdatePipeline(ctx context.Context, req *dbpb.UpdatePipelineReq
 		}
 		if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			if err := tx.Save(&pipeline).Error; err != nil {
+				if isUniqueViolation(err) {
+					return status.Errorf(codes.AlreadyExists, "a pipeline named %q already exists", pipeline.Name)
+				}
 				return err
 			}
 			// When the request carries the labels (has_labels, F-29) they
@@ -580,6 +591,9 @@ func (s *Server) UpdatePipeline(ctx context.Context, req *dbpb.UpdatePipelineReq
 		}
 		if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			if err := tx.Save(&pipeline).Error; err != nil {
+				if isUniqueViolation(err) {
+					return status.Errorf(codes.AlreadyExists, "a pipeline named %q already exists", pipeline.Name)
+				}
 				return err
 			}
 			// When the request carries the labels (has_labels, F-29) they
