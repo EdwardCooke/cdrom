@@ -21,6 +21,15 @@ func NormalizeEnvironmentName(name string) string {
 	return strings.ToLower(strings.TrimSpace(name))
 }
 
+// NormalizePipelineName canonicalizes a pipeline name for IDENTITY: pipeline
+// names are CASE-INSENSITIVE ("Build" and "build" are the same pipeline),
+// while the display Name keeps the casing the user specified. NameKey is the
+// lowercase, trimmed form used for uniqueness and name-based references
+// (event triggers). Empty stays empty.
+func NormalizePipelineName(name string) string {
+	return strings.ToLower(strings.TrimSpace(name))
+}
+
 // Parameter is a named, typed input a pipeline declares (F-10): a name, an
 // optional default value, and an optional description. A run supplies
 // concrete values for the pipeline's parameters (e.g. at trigger time or via
@@ -219,7 +228,14 @@ type PackageArtifact struct {
 // Pipeline is a named, ordered definition of work to be executed.
 type Pipeline struct {
 	gorm.Model
-	Name        string `gorm:"uniqueIndex;not null" json:"name"`
+	// Name is the DISPLAY name, kept in the casing the user specified.
+	Name string `gorm:"not null" json:"name"`
+	// NameKey is the canonical identity: the display name lowercased and
+	// trimmed (NormalizePipelineName). Unique among LIVE pipelines only
+	// (the supplemental live-name index), so a soft-deleted pipeline never
+	// blocks a fresh create — and a rename onto another live pipeline's
+	// name (any casing) is rejected.
+	NameKey      string `gorm:"column:name_key;not null;index" json:"name_key"`
 	Description string `json:"description"`
 	// FailureMode is the pipeline's default failure mode (see FailureMode) for
 	// its jobs that fan out to an agent group. A job that sets its own

@@ -27,6 +27,12 @@ const (
 	// liveness (expression-column form on SQLite, WHERE clause on
 	// PostgreSQL) — the same house precedent as the active-coordinate index.
 	jobDefinitionIdentityIndexName = "uk_job_definition_live_identity"
+	// uk_pipeline_live_name_key enforces the LIVE (non-deleted) uniqueness of
+	// pipelines.name_key (the canonical lowercase identity). Soft DELETEs
+	// would otherwise ghost the key: a fresh create of the same name (any
+	// casing) colliding with the tombstone. Same liveness-filter precedent
+	// as the job-definition index.
+	pipelineLiveNameKeyIndexName = "uk_pipeline_live_name_key"
 )
 
 // EnsureIndexes creates the schema objects AutoMigrate cannot express.
