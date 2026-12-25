@@ -26,8 +26,8 @@ function CreatePipeline({onCreated, onCancel}) {
         body: JSON.stringify({name: trimmedName, description: description.trim() || undefined}),
       });
       if (!response.ok) {
-        const detail = await response.text();
-        throw new Error(detail || `Request failed (${response.status})`);
+        const detail = await response.json().catch(() => null);
+        throw new Error(detail?.error || `Request failed (${response.status})`);
       }
       onCreated(await response.json());
     } catch (reason) {
