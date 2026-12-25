@@ -1448,6 +1448,8 @@ func (s *GRPCServer) CheckApproval(ctx context.Context, req *apipb.CheckApproval
 		Resolved:  job.GetApprovalDecision() != "",
 		Decision:  job.GetApprovalDecision(),
 		Cancelled: job.GetStatus() == dbpb.JobStatus_JOB_STATUS_CANCELLED,
+		Actor:     job.GetApprovalActor(),
+		Reason:    job.GetApprovalReason(),
 	}, nil
 }
 

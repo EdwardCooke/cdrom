@@ -809,6 +809,15 @@ message CheckApprovalResponse {
   // approved the gate so far (F-27); informational for the target (the gate
   // resolves only when votes_collected reaches quorum, or on any rejection).
   int32 votes_collected = 5;
+  // actor is the identity (the OIDC subject) of the user who resolved the
+  // gate (set only when resolved is true); empty when the decision was
+  // recorded without an authenticated user. The waiting target logs it so
+  // the gate's step output records WHO decided.
+  string actor = 6;
+  // reason is the optional free-text reason the user gave when resolving the
+  // gate (set only when resolved is true); empty when none was given. The
+  // waiting target logs it alongside the decision.
+  string reason = 7;
 }
 
 // JobLogStream names which output stream a chunk of log data belongs to.

@@ -2644,8 +2644,17 @@ type CheckApprovalResponse struct {
 	// approved the gate so far (F-27); informational for the target (the gate
 	// resolves only when votes_collected reaches quorum, or on any rejection).
 	VotesCollected int32 `protobuf:"varint,5,opt,name=votes_collected,json=votesCollected,proto3" json:"votes_collected,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// actor is the identity (the OIDC subject) of the user who resolved the
+	// gate (set only when resolved is true); empty when the decision was
+	// recorded without an authenticated user. The waiting target logs it so
+	// the gate's step output records WHO decided.
+	Actor string `protobuf:"bytes,6,opt,name=actor,proto3" json:"actor,omitempty"`
+	// reason is the optional free-text reason the user gave when resolving the
+	// gate (set only when resolved is true); empty when none was given. The
+	// waiting target logs it alongside the decision.
+	Reason        string `protobuf:"bytes,7,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CheckApprovalResponse) Reset() {
@@ -2711,6 +2720,20 @@ func (x *CheckApprovalResponse) GetVotesCollected() int32 {
 		return x.VotesCollected
 	}
 	return 0
+}
+
+func (x *CheckApprovalResponse) GetActor() string {
+	if x != nil {
+		return x.Actor
+	}
+	return ""
+}
+
+func (x *CheckApprovalResponse) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
 }
 
 // JobLogMetadata identifies the log a chunk of data belongs to. It is set on
@@ -4060,13 +4083,15 @@ const file_cdrom_api_v1_api_proto_rawDesc = "" +
 	"\tsatisfied\x18\x01 \x01(\bR\tsatisfied\x12\x1c\n" +
 	"\tcancelled\x18\x02 \x01(\bR\tcancelled\"-\n" +
 	"\x14CheckApprovalRequest\x12\x15\n" +
-	"\x06job_id\x18\x01 \x01(\x03R\x05jobId\"\xae\x01\n" +
+	"\x06job_id\x18\x01 \x01(\x03R\x05jobId\"\xdc\x01\n" +
 	"\x15CheckApprovalResponse\x12\x1a\n" +
 	"\bresolved\x18\x01 \x01(\bR\bresolved\x12\x1a\n" +
 	"\bdecision\x18\x02 \x01(\tR\bdecision\x12\x1c\n" +
 	"\tcancelled\x18\x03 \x01(\bR\tcancelled\x12\x16\n" +
 	"\x06quorum\x18\x04 \x01(\x05R\x06quorum\x12'\n" +
-	"\x0fvotes_collected\x18\x05 \x01(\x05R\x0evotesCollected\"\x97\x01\n" +
+	"\x0fvotes_collected\x18\x05 \x01(\x05R\x0evotesCollected\x12\x14\n" +
+	"\x05actor\x18\x06 \x01(\tR\x05actor\x12\x16\n" +
+	"\x06reason\x18\a \x01(\tR\x06reason\"\x97\x01\n" +
 	"\x0eJobLogMetadata\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\x03R\x05jobId\x12\x1b\n" +
 	"\tstep_name\x18\x02 \x01(\tR\bstepName\x122\n" +

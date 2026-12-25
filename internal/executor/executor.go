@@ -573,6 +573,13 @@ type CheckApprovalResult struct {
 	// Decision is the gate's outcome: "approved" or "rejected" (set only when
 	// Resolved is true).
 	Decision string
+	// Actor is the identity (the OIDC subject) of the user who resolved the
+	// gate (set only when Resolved is true); empty when the decision was
+	// recorded without an authenticated user.
+	Actor string
+	// Reason is the optional free-text reason the user gave when resolving
+	// the gate (set only when Resolved is true); empty when none was given.
+	Reason string
 	// Cancelled is true when the job has been cancelled (a handler waiting at
 	// the gate should stop and report the job cancelled).
 	Cancelled bool

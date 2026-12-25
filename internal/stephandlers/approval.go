@@ -200,14 +200,27 @@ func runApprovalStep(ctx context.Context, step *dbpb.JobStep, logger *slog.Logge
 			return fmt.Errorf("%w: job cancelled while awaiting approval", executor.ErrCancelled)
 		}
 		if result.Resolved {
-			if result.Decision == "approved" {
-				if sink != nil {
-					sink.WriteStepOutput(executor.StepNameFromContext(ctx), "stdout", []byte("approval granted\n"), time.Now().UTC())
-				}
-				return nil
-			}
 			if sink != nil {
-				sink.WriteStepOutput(executor.StepNameFromContext(ctx), "stdout", []byte("approval rejected\n"), time.Now().UTC())
+				now := time.Now().UTC()
+				if result.Decision == "approved" {
+					sink.WriteStepOutput(executor.StepNameFromContext(ctx), "stdout", []byte("approval granted\n"), now)
+				} else {
+					sink.WriteStepOutput(executor.StepNameFromContext(ctx), "stdout", []byte("approval rejected\n"), now)
+				}
+				// Who decided, and why: the decider's identity and the
+				// free-text reason they entered (either may be absent —
+				// unauthenticated decisions carry no actor, and reasons are
+				// optional). Logged only when present, so a bare decision
+				// still reads as the plain granted/rejected line.
+				if result.Actor != "" {
+					sink.WriteStepOutput(executor.StepNameFromContext(ctx), "stdout", []byte("decided by: "+result.Actor+"\n"), now)
+				}
+				if result.Reason != "" {
+					sink.WriteStepOutput(executor.StepNameFromContext(ctx), "stdout", []byte("reason: "+result.Reason+"\n"), now)
+				}
+			}
+			if result.Decision == "approved" {
+				return nil
 			}
 			return fmt.Errorf("approval rejected")
 		}

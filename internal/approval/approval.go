@@ -64,6 +64,8 @@ func (g *Gate) CheckApproval(ctx context.Context) (executor.CheckApprovalResult,
 	return executor.CheckApprovalResult{
 		Resolved:  resp.GetResolved(),
 		Decision:  resp.GetDecision(),
+		Actor:     resp.GetActor(),
+		Reason:    resp.GetReason(),
 		Cancelled: resp.GetCancelled(),
 	}, nil
 }

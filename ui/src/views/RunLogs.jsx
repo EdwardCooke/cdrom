@@ -98,9 +98,31 @@ const RUN_STATUS_TITLES = {
 // "reached/ran") — an honest signal, NOT a fabricated pass/fail (the job
 // row carries no per-step results on this path). Returns [] when the job
 // has no spec steps.
+// Whether the API injected an environment-approval gate ahead of the spec
+// at dispatch (F-17): the gate is NOT in the stored spec, so the executor
+// numbers the spec's steps from 1 (their log files are "step1.…", not
+// "step0.…") and the gate's output lives in "environment-approval.…". Evidence
+// is the gate's step_result (present once it ran) or approval_step while the
+// job is gated (cleared on resolution).
+function hasInjectedGate(job) {
+  if (field(job, 'approval_step', 'ApprovalStep') === 'environment-approval') return true;
+  const results = field(job, 'step_results', 'StepResults') || [];
+  return results.some(result => field(result, 'name', 'Name') === 'environment-approval');
+}
+
 function deriveSteps(job, logs) {
   const specSteps = field(field(job, 'spec', 'Spec'), 'steps', 'Steps') || [];
   if (specSteps.length === 0) return [];
+  // DISPLAY STEPS: when the API injected an environment-approval gate, the
+  // gate is a REAL first step of the execution (its own log file, its own
+  // step_result) even though it is absent from the stored spec — prepend it
+  // so the rail shows it and the positional stems line up with the files the
+  // executor wrote (spec steps shift by one: "step1", not "step0"). Without
+  // this the gate's jump fell through to the combined log, blending the
+  // approval lines with the first real step's output.
+  const displaySteps = hasInjectedGate(job)
+    ? [{name: 'environment-approval', type: 'approval', params: {}, __injectedGate: true}, ...specSteps]
+    : specSteps;
   // WHICH STEP OWNS THE PAUSE: the job row records the gate step's name
   // (approval_step) while it awaits approval (8) or sits parked at a gate
   // (10) — F-13/F-13.1. Matching it against a step's addressing stem marks
@@ -161,8 +183,8 @@ function deriveSteps(job, logs) {
   // out (6) it is the step that ended it. Gates (waiting) outrank both.
   const hasCurrent = (i, name) => name ? currentStemsByName.has(stemOf(i, name)) : currentStems.has(i);
   let frontierIndex = -1;
-  for (let i = specSteps.length - 1; i >= 0; i--) {
-    if (hasCurrent(i, field(specSteps[i], 'name', 'Name') || '')) { frontierIndex = i; break; }
+  for (let i = displaySteps.length - 1; i >= 0; i--) {
+    if (hasCurrent(i, field(displaySteps[i], 'name', 'Name') || '')) { frontierIndex = i; break; }
   }
   const isRunningStep = i => jobStatusCode === 2 && i === frontierIndex;
   const isFailedStep = i => (jobStatusCode === 4 || jobStatusCode === 6) && i === frontierIndex;
@@ -173,7 +195,7 @@ function deriveSteps(job, logs) {
   const ranWithinFrontier = (i, name) =>
     i <= frontierIndex
     && (name ? ranStemsByName.has(stemOf(i, name)) : ranStems.has(i));
-  return specSteps.map((step, i) => {
+  return displaySteps.map((step, i) => {
     const command = field(field(step, 'params', 'Params'), 'command', 'Command');
     const commandString = field(command, 'string', 'String') || '';
     const name = field(step, 'name', 'Name') || '';
@@ -186,8 +208,9 @@ function deriveSteps(job, logs) {
     return {
       index: i,
       // Friendly first: the authored name when present, the positional
-      // label otherwise.
-      label: name || `Step ${i + 1}`,
+      // label otherwise. The injected environment gate wears its readable
+      // label, not the internal stem.
+      label: step.__injectedGate ? 'Environment approval' : (name || `Step ${i + 1}`),
       command: commandString,
       ran: ranWithinFrontier(i, name),
       // The log file this step's output lives under, for the click-to-jump.
@@ -1006,8 +1029,12 @@ export default function RunLogs({pipelineId, runId, job, step, onBack}) {
     appliedStep.current = step;
     urlSeedPending.current = false;
     const jobId = field(seededJob, 'id', 'Id');
+    // Links written before the injected-gate fix aimed at "step0" (the
+    // misaligned first step); with the gate prepended, that stem is the
+    // gate's own file now.
+    const seededStem = step === 'step0' && hasInjectedGate(seededJob) ? 'environment-approval' : step;
     setSelectedJobId(jobId);
-    setFocusStep({jobId: String(jobId), index: -1, stem: step, at: Date.now()});
+    setFocusStep({jobId: String(jobId), index: -1, stem: seededStem, at: Date.now()});
   }, [step, job, jobs]);
 
   // Fetch the run + its jobs. The run comes from the pipeline's run list

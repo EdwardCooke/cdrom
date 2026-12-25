@@ -99,6 +99,56 @@ func TestApprovalStepCancelled(t *testing.T) {
 	}
 }
 
+// decisionSink records the step output an approval handler writes, ignoring
+// the step name (the executor attributes it; the test cares about the lines).
+type decisionSink struct{ lines []string }
+
+func (s *decisionSink) WriteStepOutput(_ string, _ string, data []byte, _ time.Time) {
+	s.lines = append(s.lines, string(data))
+}
+
+// TestApprovalStepLogsDecision verifies that a resolved gate logs the
+// decider's identity and the reason they entered, alongside the plain
+// granted/rejected line — and omits them when absent.
+func TestApprovalStepLogsDecision(t *testing.T) {
+	gate := &fakeApproval{result: executor.CheckApprovalResult{
+		Resolved: true, Decision: "approved", Actor: "alice@example.com", Reason: "looks good",
+	}}
+	sink := &decisionSink{}
+	ctx := executor.ContextWithApproval(context.Background(), gate)
+	ctx = executor.ContextWithLogSink(ctx, sink)
+	if err := executor.Execute(ctx, &dbpb.JobSpec{Steps: []*dbpb.JobStep{approvalStep("please approve")}}, testLogger()); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	want := []string{"awaiting approval\n", "message: please approve\n", "approval granted\n", "decided by: alice@example.com\n", "reason: looks good\n"}
+	if len(sink.lines) != len(want) {
+		t.Fatalf("sink lines = %q, want %q", sink.lines, want)
+	}
+	for i := range want {
+		if sink.lines[i] != want[i] {
+			t.Errorf("line %d = %q, want %q", i, sink.lines[i], want[i])
+		}
+	}
+
+	// Bare decision (no actor, no reason): only the granted line follows.
+	bare := &fakeApproval{result: executor.CheckApprovalResult{Resolved: true, Decision: "approved"}}
+	bareSink := &decisionSink{}
+	bareCtx := executor.ContextWithApproval(context.Background(), bare)
+	bareCtx = executor.ContextWithLogSink(bareCtx, bareSink)
+	if err := executor.Execute(bareCtx, &dbpb.JobSpec{Steps: []*dbpb.JobStep{approvalStep("")}}, testLogger()); err != nil {
+		t.Fatalf("Execute (bare): %v", err)
+	}
+	wantBare := []string{"awaiting approval\n", "approval granted\n"}
+	if len(bareSink.lines) != len(wantBare) {
+		t.Fatalf("bare sink lines = %q, want %q", bareSink.lines, wantBare)
+	}
+	for i := range wantBare {
+		if bareSink.lines[i] != wantBare[i] {
+			t.Errorf("bare line %d = %q, want %q", i, bareSink.lines[i], wantBare[i])
+		}
+	}
+}
+
 // TestApprovalStepRequiresGate verifies that an approval step fails when the
 // execution target provides no Approval (the handler cannot pause the job on
 // the target's behalf).
