@@ -490,7 +490,7 @@ export default function Environments() {
           const showDropSlot = dragName !== null && !isDragging && dropIndex === globalIndex;
           return (
             <div
-              className={`pipeline-row env-row${isDragging ? ' env-row-dragging' : ''}${showDropSlot ? ' env-row-drop-before' : ''}`}
+              className={`pipeline-row env-row row-linked${isDragging ? ' env-row-dragging' : ''}${showDropSlot ? ' env-row-drop-before' : ''}`}
               key={name}
               draggable={false}
               onDragOver={event => {
@@ -526,7 +526,24 @@ export default function Environments() {
                 ⋮
               </span>
               <span className="pipeline-icon"><RocketIcon size={16} /></span>
-              <div className="env-cell env-cell-name"><strong>{name}</strong></div>
+              <div className="env-cell env-cell-name">
+                {/* STRETCHED LINK (the pipelines-list pattern): the NAME is a
+                    real anchor (modifier-clicks / middle-click work),
+                    stretched over the WHOLE ROW by ::after — the pointer
+                    target is the entire row. Plain left-clicks are
+                    intercepted for SPA-speed navigation. */}
+                <a
+                  className="stretch-link"
+                  href={`/environments/${encodeURIComponent(name)}`}
+                  onClick={event => {
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    navigate({page: 'environments', view: 'edit', name});
+                  }}
+                >
+                  <strong>{name}</strong>
+                </a>
+              </div>
               <div className="env-cell env-cell-description">{envDescription(env) || <span className="env-cell-empty">—</span>}</div>
               <div className="env-cell env-cell-target-group">{envTargetGroup(env) || <span className="env-cell-empty">—</span>}</div>
               <div className="env-cell env-cell-automation">
@@ -534,9 +551,6 @@ export default function Environments() {
               </div>
               <div className="env-cell env-cell-approval">
                 {envRequiresApproval(env) ? <span className="kind-chip">requires approval</span> : <span className="env-cell-empty">—</span>}
-              </div>
-              <div className="source-actions">
-                <Button size="small" onClick={() => navigate({page: 'environments', view: 'edit', name})}>Edit</Button>
               </div>
               {labels.length > 0 && (
                 <div className="pipeline-labels env-labels" aria-label="Labels">

@@ -119,13 +119,7 @@ function UserForm({existing, roles, onSaved, onCancel}) {
               id="user-username"
               name="cdrom-username"
               autoComplete="off"
-              data-1p-ignore="true"
-              data-lpignore="true"
-              data-form-type="other"
-              data-brave-password-manager-ignore="true"
-              data-proton-pass-ignore="true"
-              data-bitwarden-ignore="true"
-              value={username}
+             value={username}
               onChange={event => setUsername(event.target.value)}
               placeholder="e.g. jdoe"
               required
@@ -154,12 +148,6 @@ function UserForm({existing, roles, onSaved, onCancel}) {
               type="password"
               name="cdrom-password"
               autoComplete="off"
-              data-1p-ignore="true"
-              data-lpignore="true"
-              data-form-type="other"
-              data-brave-password-manager-ignore="true"
-              data-proton-pass-ignore="true"
-              data-bitwarden-ignore="true"
               value={password}
               onChange={event => setPassword(event.target.value)}
               placeholder={existing ? '••••••••  (leave blank to keep)' : 'e.g. a strong password'}
