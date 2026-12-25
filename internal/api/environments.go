@@ -197,7 +197,7 @@ func (s *Server) updateEnvironment(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, env)
 }
 
-// deleteEnvironment removes an environment (F-17). It requires
+// deleteEnvironment soft-deletes an environment (F-17). It requires
 // environments.can-manage. On success it records an audit event and publishes
 // an environment event.
 func (s *Server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
@@ -221,7 +221,56 @@ func (s *Server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
 		Outcome:    audit.OutcomeSuccess,
 	})
 	s.publishEnvironmentChange()
-	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted", "name": name})
+}
+
+// restoreEnvironment undeletes a soft-deleted environment (F-17). It requires
+// environments.can-manage. On success it records an audit event and publishes
+// an environment event.
+func (s *Server) restoreEnvironment(w http.ResponseWriter, r *http.Request) {
+	if !s.requirePermission(w, r, authz.PermEnvironmentsManage, authz.Resource{}) {
+		return
+	}
+	name := r.PathValue("name")
+	if name == "" {
+		httpError(w, http.StatusBadRequest, "environment name is required")
+		return
+	}
+	env, err := s.clients.Database.RestoreEnvironment(r.Context(), &dbpb.RestoreEnvironmentRequest{Name: name})
+	if err != nil {
+		grpcError(w, err)
+		return
+	}
+	s.recordAudit(r, audit.Event{
+		Action:     audit.ActionEnvironmentRestore,
+		TargetKind: audit.TargetEnvironment,
+		TargetID:   name,
+		TargetName: name,
+		Outcome:    audit.OutcomeSuccess,
+		NewValue:   auditEnvironmentValue(env),
+	})
+	s.publishEnvironmentChange()
+	writeJSON(w, http.StatusOK, env)
+}
+
+// getDeletedEnvironment returns a soft-deleted environment by name (F-17),
+// so the UI can show its name on the post-delete page. It requires
+// environments.can-view.
+func (s *Server) getDeletedEnvironment(w http.ResponseWriter, r *http.Request) {
+	if !s.requirePermission(w, r, authz.PermEnvironmentsView, authz.Resource{}) {
+		return
+	}
+	name := r.PathValue("name")
+	if name == "" {
+		httpError(w, http.StatusBadRequest, "environment name is required")
+		return
+	}
+	env, err := s.clients.Database.GetDeletedEnvironment(r.Context(), &dbpb.GetDeletedEnvironmentRequest{Name: name})
+	if err != nil {
+		grpcError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, env)
 }
 
 // proceedRun releases the jobs of a run that are held by a `manual`

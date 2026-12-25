@@ -391,6 +391,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/environments/{name}", s.getEnvironment)
 	mux.HandleFunc("PUT /api/environments/{name}", s.updateEnvironment)
 	mux.HandleFunc("DELETE /api/environments/{name}", s.deleteEnvironment)
+	mux.HandleFunc("POST /api/environments/{name}/restore", s.restoreEnvironment)
+	mux.HandleFunc("GET /api/environments/{name}/deleted", s.getDeletedEnvironment)
 	// Agent groups (F-29): named groups of long-lived agents that carry
 	// labels. They are stored in the database and managed here, so the UI can
 	// label a group at runtime without a redeployment. Viewing requires

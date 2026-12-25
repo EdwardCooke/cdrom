@@ -1,9 +1,10 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Banner, Button, Checkbox, TextInput} from '@primer/react';
-import {PlusIcon, RocketIcon, SyncIcon, TrashIcon} from '@primer/octicons-react';
+import {PlusIcon, RocketIcon, SyncIcon} from '@primer/octicons-react';
 import {navigate, onRouteChange, parsePath} from '../lib/router';
 import {ListPager, ListSearch, SortableHeader, filterItems, paginate, readStoredPageSize, sortItems, storePageSize} from '../components/ListControls';
 import {SelectPicker} from '../components/SelectPicker';
+import EnvironmentDeleteCard from '../components/EnvironmentDeleteCard';
 
 // Environments (F-17): named deployment targets carrying the policy that
 // governs how work reaches them — an approval gate (requires_approval) and an
@@ -48,7 +49,7 @@ const AUTOMATION_OPTIONS = [
   {value: 'manual', label: 'Manual'},
 ];
 
-function EnvironmentForm({existing, onSaved, onCancel}) {
+function EnvironmentForm({existing, onSaved, onCancel, onDeleted}) {
   const initialEnv = existing && typeof existing === 'object' ? existing : null;
   const [name, setName] = useState(initialEnv ? envName(initialEnv) : '');
   const [description, setDescription] = useState(initialEnv ? envDescription(initialEnv) || '' : '');
@@ -58,6 +59,59 @@ function EnvironmentForm({existing, onSaved, onCancel}) {
   const [labelRows, setLabelRows] = useState(() => sortedLabelEntries(initialEnv ? envLabels(initialEnv) : {}).map(([key, value]) => ({key, value})));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  // The just-deleted state: after a delete, the page stays mounted (the
+  // environment is gone from the list, so a re-fetch would unmount it) and
+  // shows an Undelete button instead. Navigating away drops the state — the
+  // environment stays deleted until restored through the API.
+  const [deleted, setDeleted] = useState(null);
+  const [restoring, setRestoring] = useState(false);
+  const [restoreError, setRestoreError] = useState('');
+
+  async function restoreEnvironment() {
+    setRestoring(true);
+    setRestoreError('');
+    try {
+      const response = await fetch(`/api/environments/${encodeURIComponent(envName(initialEnv))}/restore`, {method: 'POST'});
+      if (!response.ok) {
+        const detail = await response.json().catch(() => null);
+        throw new Error(detail?.error || `Request failed (${response.status})`);
+      }
+      setDeleted(null);
+      onSaved(await response.json());
+    } catch (reason) {
+      setRestoreError(reason.message);
+    } finally {
+      setRestoring(false);
+    }
+  }
+
+  if (deleted) {
+    return (
+      <div className="deleted-pipeline">
+        <div className="page-heading">
+          <div>
+            <div className="eyebrow">ADMIN / ENVIRONMENTS / EDIT</div>
+            <h1 className="run-title-unnamed">“{deleted.name}” has been deleted</h1>
+            <p className="subtitle">The environment is hidden and pipelines can no longer name it. Its policy, labels, and display position are intact.</p>
+          </div>
+          <div className="heading-actions">
+            <Button onClick={onCancel}>Back</Button>
+          </div>
+        </div>
+        <Banner
+          variant="warning"
+          title="This environment has been deleted"
+          description="Undelete to bring it back exactly as it was. Leaving this page drops the undelete offer — the environment stays deleted until restored through the API."
+        />
+        <div className="deleted-pipeline-actions">
+          <Button variant="primary" disabled={restoring} onClick={restoreEnvironment}>
+            {restoring ? 'Restoring…' : 'Undelete'}
+          </Button>
+          {restoreError && <span className="run-rename-error">{restoreError}</span>}
+        </div>
+      </div>
+    );
+  }
 
   function updateLabelRow(index, patch) {
     setLabelRows(current => current.map((row, i) => (i === index ? {...row, ...patch} : row)));
@@ -113,6 +167,7 @@ function EnvironmentForm({existing, onSaved, onCancel}) {
   }
 
   return (
+    <>
     <form className="create-form" onSubmit={submit}>
       <div className="page-heading">
         <div>
@@ -222,6 +277,19 @@ function EnvironmentForm({existing, onSaved, onCancel}) {
         </Button>
       </div>
     </form>
+    {/* The DANGER ZONE, at the bottom like the pipeline settings page: the
+        destructive delete lives apart from the routine configuration above.
+        Rendered OUTSIDE the form (the delete card carries its own dialog). */}
+    {initialEnv && (
+      <div className="danger-zone">
+        <h2 className="danger-zone-heading">Danger</h2>
+        <EnvironmentDeleteCard
+          name={envName(initialEnv)}
+          onDeleted={info => setDeleted(info)}
+        />
+      </div>
+    )}
+    </>
   );
 }
 
@@ -230,7 +298,6 @@ export default function Environments() {
   const [status, setStatus] = useState('loading');
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
-  const [deleting, setDeleting] = useState('');
   const [actionError, setActionError] = useState('');
   // DRAG ORDER: dragging a row's grip reorders the FULL list optimistically
   // and persists it with one PUT /api/environments/order. While a drag is
@@ -282,24 +349,6 @@ export default function Environments() {
       });
     return () => controller.abort();
   }, [revision]);
-
-  async function remove(env) {
-    const name = envName(env);
-    setDeleting(name);
-    setActionError('');
-    try {
-      const response = await fetch(`/api/environments/${encodeURIComponent(name)}`, {method: 'DELETE'});
-      if (!response.ok) {
-        const detail = await response.json().catch(() => null);
-        throw new Error(detail?.error || `Request failed (${response.status})`);
-      }
-      setRevision(value => value + 1);
-    } catch (reason) {
-      setActionError(reason.message);
-    } finally {
-      setDeleting('');
-    }
-  }
 
   // Commit a drag: move the dragged environment to the drop slot in the FULL
   // list (search/sort/page are display-only — the order is global), then
@@ -488,9 +537,6 @@ export default function Environments() {
               </div>
               <div className="source-actions">
                 <Button size="small" onClick={() => navigate({page: 'environments', view: 'edit', name})}>Edit</Button>
-                <Button size="small" variant="danger" leadingVisual={TrashIcon} disabled={deleting === name} onClick={() => remove(env)}>
-                  {deleting === name ? 'Removing…' : 'Remove'}
-                </Button>
               </div>
               {labels.length > 0 && (
                 <div className="pipeline-labels env-labels" aria-label="Labels">

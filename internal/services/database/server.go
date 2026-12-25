@@ -4167,36 +4167,68 @@ func (s *Server) DeleteAgent(ctx context.Context, req *dbpb.DeleteAgentRequest) 
 // Environments (F-17)
 // ---------------------------------------------------------------------------
 
-// CreateEnvironment adds an environment (F-17). It rejects an empty name and
-// a name that collides with an existing environment.
+// CreateEnvironment adds an environment (F-17), or REVIVES one: the name
+// is the identity, so creating a name that already exists — live or
+// soft-deleted — updates that row in place (clearing the tombstone) instead
+// of colliding on the unique index. A brand-new name joins the END of the
+// display order (max + 1), so existing ranks never shift on create.
 func (s *Server) CreateEnvironment(ctx context.Context, req *dbpb.CreateEnvironmentRequest) (*dbpb.Environment, error) {
 	if req.GetName() == "" {
 		return nil, status.Error(codes.InvalidArgument, "environment name is required")
 	}
-	// A new environment joins the END of the display order (max + 1), so
-	// existing ranks never shift on create.
-	var maxPosition int
-	if err := s.db.WithContext(ctx).Model(&models.Environment{}).Select("COALESCE(MAX(position), -1)").Scan(&maxPosition).Error; err != nil {
+	db := s.db.WithContext(ctx)
+	var env models.Environment
+	err := db.Unscoped().Where("name = ?", req.GetName()).First(&env).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, grpcErr(err)
 	}
-	env := &models.Environment{
-		Name:             req.GetName(),
-		Description:      req.GetDescription(),
-		TargetGroup:      req.GetTargetGroup(),
-		RequiresApproval: req.GetRequiresApproval(),
-		Automation:       automationFromProto(req.GetAutomation()),
-		Position:         maxPosition + 1,
-	}
-	if err := s.db.WithContext(ctx).Create(env).Error; err != nil {
-		return nil, grpcErr(err)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		var maxPosition int
+		if err := db.Model(&models.Environment{}).Select("COALESCE(MAX(position), -1)").Scan(&maxPosition).Error; err != nil {
+			return nil, grpcErr(err)
+		}
+		env = models.Environment{
+			Name:             req.GetName(),
+			Description:      req.GetDescription(),
+			TargetGroup:      req.GetTargetGroup(),
+			RequiresApproval: req.GetRequiresApproval(),
+			Automation:       automationFromProto(req.GetAutomation()),
+			Position:         maxPosition + 1,
+		}
+		if err := db.Create(&env).Error; err != nil {
+			return nil, grpcErr(err)
+		}
+	} else {
+		// Revive / update in place: clear the tombstone and apply the new
+		// fields, keeping the original display position (the row never
+		// left the order — it was only hidden).
+		updates := map[string]any{
+			"description":       req.GetDescription(),
+			"target_group":      req.GetTargetGroup(),
+			"requires_approval": req.GetRequiresApproval(),
+			"deleted_at":        nil,
+		}
+		if req.GetAutomation() != dbpb.Automation_AUTOMATION_UNSPECIFIED {
+			updates["automation"] = automationFromProto(req.GetAutomation())
+		}
+		if err := db.Unscoped().Model(&env).Updates(updates).Error; err != nil {
+			return nil, grpcErr(err)
+		}
+		env.Description = req.GetDescription()
+		env.TargetGroup = req.GetTargetGroup()
+		env.RequiresApproval = req.GetRequiresApproval()
+		if req.GetAutomation() != dbpb.Automation_AUTOMATION_UNSPECIFIED {
+			env.Automation = automationFromProto(req.GetAutomation())
+		}
+		env.DeletedAt = gorm.DeletedAt{}
 	}
 	// The environment's labels (F-29) are written to the Label table (owner_type
 	// "environment"); the in-memory field is not a column.
-	if err := replaceLabels(s.db.WithContext(ctx), models.LabelOwnerEnvironment, env.ID, req.GetLabels()); err != nil {
+	if err := replaceLabels(db, models.LabelOwnerEnvironment, env.ID, req.GetLabels()); err != nil {
 		return nil, grpcErr(err)
 	}
 	env.Labels = req.GetLabels()
-	return toProtoEnvironment(env), nil
+	return toProtoEnvironment(&env), nil
 }
 
 // GetEnvironment returns the named environment. A missing environment returns
@@ -4356,25 +4388,61 @@ func (s *Server) UpdateEnvironment(ctx context.Context, req *dbpb.UpdateEnvironm
 	return toProtoEnvironment(&env), nil
 }
 
-// DeleteEnvironment removes an environment. A missing environment returns
-// NotFound.
+// DeleteEnvironment soft-deletes an environment: it tombstones the row
+// (gorm.Model's DeletedAt) and leaves its labels and display position
+// intact. GORM's automatic `deleted_at IS NULL` filter then hides it from
+// ListEnvironments / GetEnvironment / pipeline saves, so a deleted
+// environment starts no new jobs — but CreateEnvironment with the same
+// name revives it exactly as it was. Deleting an already-deleted (or
+// missing) environment returns NotFound.
 func (s *Server) DeleteEnvironment(ctx context.Context, req *dbpb.DeleteEnvironmentRequest) (*emptypb.Empty, error) {
-	db := s.db.WithContext(ctx)
-	var env models.Environment
-	if err := db.Where("name = ?", req.GetName()).First(&env).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, status.Error(codes.NotFound, "environment not found")
-		}
-		return nil, grpcErr(err)
+	result := s.db.WithContext(ctx).Where("name = ?", req.GetName()).Delete(&models.Environment{})
+	if result.Error != nil {
+		return nil, grpcErr(result.Error)
 	}
-	// Remove the environment's labels (F-29) along with the environment row.
-	if err := db.Where("owner_type = ? AND owner_id = ?", models.LabelOwnerEnvironment, env.ID).Delete(&models.Label{}).Error; err != nil {
-		return nil, grpcErr(err)
-	}
-	if err := db.Delete(&env).Error; err != nil {
-		return nil, grpcErr(err)
+	if result.RowsAffected == 0 {
+		return nil, status.Error(codes.NotFound, "environment not found")
 	}
 	return &emptypb.Empty{}, nil
+}
+
+// RestoreEnvironment clears a soft-deleted environment's tombstone, making
+// it visible again. Restoring a live (or missing) environment returns
+// NotFound.
+func (s *Server) RestoreEnvironment(ctx context.Context, req *dbpb.RestoreEnvironmentRequest) (*dbpb.Environment, error) {
+	db := s.db.WithContext(ctx)
+	var env models.Environment
+	// Unscoped: the tombstoned row is invisible to a scoped query.
+	if err := db.Unscoped().Where("name = ?", req.GetName()).First(&env).Error; err != nil {
+		return nil, grpcErr(err)
+	}
+	if env.DeletedAt.Time.IsZero() {
+		return nil, status.Error(codes.NotFound, "environment not found")
+	}
+	if err := db.Unscoped().Model(&models.Environment{}).
+		Where("id = ?", env.ID).
+		Update("deleted_at", nil).Error; err != nil {
+		return nil, grpcErr(err)
+	}
+	env.DeletedAt = gorm.DeletedAt{}
+	env.Labels = loadLabels(db, models.LabelOwnerEnvironment, env.ID)
+	return toProtoEnvironment(&env), nil
+}
+
+// GetDeletedEnvironment fetches a soft-deleted environment by name
+// (Unscoped), so the UI can show its name on the post-delete page. NotFound
+// when the environment is live or does not exist.
+func (s *Server) GetDeletedEnvironment(ctx context.Context, req *dbpb.GetDeletedEnvironmentRequest) (*dbpb.Environment, error) {
+	db := s.db.WithContext(ctx)
+	var env models.Environment
+	if err := db.Unscoped().Where("name = ?", req.GetName()).First(&env).Error; err != nil {
+		return nil, grpcErr(err)
+	}
+	if env.DeletedAt.Time.IsZero() {
+		return nil, status.Error(codes.NotFound, "environment not found")
+	}
+	env.Labels = loadLabels(db, models.LabelOwnerEnvironment, env.ID)
+	return toProtoEnvironment(&env), nil
 }
 
 // ListAgentsByEnvironment returns the agents that belong to the named

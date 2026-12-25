@@ -185,6 +185,8 @@ const (
 	Database_CreateEnvironment_FullMethodName               = "/cdrom.db.v1.Database/CreateEnvironment"
 	Database_GetEnvironment_FullMethodName                  = "/cdrom.db.v1.Database/GetEnvironment"
 	Database_ListEnvironments_FullMethodName                = "/cdrom.db.v1.Database/ListEnvironments"
+	Database_RestoreEnvironment_FullMethodName              = "/cdrom.db.v1.Database/RestoreEnvironment"
+	Database_GetDeletedEnvironment_FullMethodName           = "/cdrom.db.v1.Database/GetDeletedEnvironment"
 	Database_ReorderEnvironments_FullMethodName             = "/cdrom.db.v1.Database/ReorderEnvironments"
 	Database_Overview_FullMethodName                        = "/cdrom.db.v1.Database/Overview"
 	Database_UpdateEnvironment_FullMethodName               = "/cdrom.db.v1.Database/UpdateEnvironment"
@@ -1012,6 +1014,14 @@ type DatabaseClient interface {
 	// ListEnvironments returns every environment, optionally filtered by name
 	// prefix. Results are ordered by display position (ties by name).
 	ListEnvironments(ctx context.Context, in *ListEnvironmentsRequest, opts ...grpc.CallOption) (*ListEnvironmentsResponse, error)
+	// RestoreEnvironment clears a soft-deleted environment's tombstone, making
+	// it visible again. Restoring a live (or missing) environment returns
+	// NotFound.
+	RestoreEnvironment(ctx context.Context, in *RestoreEnvironmentRequest, opts ...grpc.CallOption) (*Environment, error)
+	// GetDeletedEnvironment fetches a soft-deleted environment by name
+	// (Unscoped), so the UI can show its name on the post-delete page. NotFound
+	// when the environment is live or does not exist.
+	GetDeletedEnvironment(ctx context.Context, in *GetDeletedEnvironmentRequest, opts ...grpc.CallOption) (*Environment, error)
 	// ReorderEnvironments assigns dense display positions (0, 1, 2, ...) to the
 	// named environments in the given order. Names not present are ignored;
 	// environments not named keep their relative order after the named ones.
@@ -2775,6 +2785,26 @@ func (c *databaseClient) ListEnvironments(ctx context.Context, in *ListEnvironme
 	return out, nil
 }
 
+func (c *databaseClient) RestoreEnvironment(ctx context.Context, in *RestoreEnvironmentRequest, opts ...grpc.CallOption) (*Environment, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Environment)
+	err := c.cc.Invoke(ctx, Database_RestoreEnvironment_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *databaseClient) GetDeletedEnvironment(ctx context.Context, in *GetDeletedEnvironmentRequest, opts ...grpc.CallOption) (*Environment, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Environment)
+	err := c.cc.Invoke(ctx, Database_GetDeletedEnvironment_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *databaseClient) ReorderEnvironments(ctx context.Context, in *ReorderEnvironmentsRequest, opts ...grpc.CallOption) (*ListEnvironmentsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListEnvironmentsResponse)
@@ -3771,6 +3801,14 @@ type DatabaseServer interface {
 	// ListEnvironments returns every environment, optionally filtered by name
 	// prefix. Results are ordered by display position (ties by name).
 	ListEnvironments(context.Context, *ListEnvironmentsRequest) (*ListEnvironmentsResponse, error)
+	// RestoreEnvironment clears a soft-deleted environment's tombstone, making
+	// it visible again. Restoring a live (or missing) environment returns
+	// NotFound.
+	RestoreEnvironment(context.Context, *RestoreEnvironmentRequest) (*Environment, error)
+	// GetDeletedEnvironment fetches a soft-deleted environment by name
+	// (Unscoped), so the UI can show its name on the post-delete page. NotFound
+	// when the environment is live or does not exist.
+	GetDeletedEnvironment(context.Context, *GetDeletedEnvironmentRequest) (*Environment, error)
 	// ReorderEnvironments assigns dense display positions (0, 1, 2, ...) to the
 	// named environments in the given order. Names not present are ignored;
 	// environments not named keep their relative order after the named ones.
@@ -4378,6 +4416,12 @@ func (UnimplementedDatabaseServer) GetEnvironment(context.Context, *GetEnvironme
 }
 func (UnimplementedDatabaseServer) ListEnvironments(context.Context, *ListEnvironmentsRequest) (*ListEnvironmentsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListEnvironments not implemented")
+}
+func (UnimplementedDatabaseServer) RestoreEnvironment(context.Context, *RestoreEnvironmentRequest) (*Environment, error) {
+	return nil, status.Error(codes.Unimplemented, "method RestoreEnvironment not implemented")
+}
+func (UnimplementedDatabaseServer) GetDeletedEnvironment(context.Context, *GetDeletedEnvironmentRequest) (*Environment, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetDeletedEnvironment not implemented")
 }
 func (UnimplementedDatabaseServer) ReorderEnvironments(context.Context, *ReorderEnvironmentsRequest) (*ListEnvironmentsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReorderEnvironments not implemented")
@@ -7427,6 +7471,42 @@ func _Database_ListEnvironments_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Database_RestoreEnvironment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RestoreEnvironmentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DatabaseServer).RestoreEnvironment(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Database_RestoreEnvironment_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DatabaseServer).RestoreEnvironment(ctx, req.(*RestoreEnvironmentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Database_GetDeletedEnvironment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetDeletedEnvironmentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DatabaseServer).GetDeletedEnvironment(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Database_GetDeletedEnvironment_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DatabaseServer).GetDeletedEnvironment(ctx, req.(*GetDeletedEnvironmentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Database_ReorderEnvironments_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ReorderEnvironmentsRequest)
 	if err := dec(in); err != nil {
@@ -8435,6 +8515,14 @@ var Database_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListEnvironments",
 			Handler:    _Database_ListEnvironments_Handler,
+		},
+		{
+			MethodName: "RestoreEnvironment",
+			Handler:    _Database_RestoreEnvironment_Handler,
+		},
+		{
+			MethodName: "GetDeletedEnvironment",
+			Handler:    _Database_GetDeletedEnvironment_Handler,
 		},
 		{
 			MethodName: "ReorderEnvironments",

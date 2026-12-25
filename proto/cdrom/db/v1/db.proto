@@ -835,6 +835,14 @@ service Database {
   // ListEnvironments returns every environment, optionally filtered by name
   // prefix. Results are ordered by display position (ties by name).
   rpc ListEnvironments(ListEnvironmentsRequest) returns (ListEnvironmentsResponse);
+  // RestoreEnvironment clears a soft-deleted environment's tombstone, making
+  // it visible again. Restoring a live (or missing) environment returns
+  // NotFound.
+  rpc RestoreEnvironment(RestoreEnvironmentRequest) returns (Environment);
+  // GetDeletedEnvironment fetches a soft-deleted environment by name
+  // (Unscoped), so the UI can show its name on the post-delete page. NotFound
+  // when the environment is live or does not exist.
+  rpc GetDeletedEnvironment(GetDeletedEnvironmentRequest) returns (Environment);
   // ReorderEnvironments assigns dense display positions (0, 1, 2, ...) to the
   // named environments in the given order. Names not present are ignored;
   // environments not named keep their relative order after the named ones.
@@ -3410,6 +3418,14 @@ message OverviewResponse {
 }
 
 message DeleteEnvironmentRequest {
+  string name = 1;
+}
+
+message RestoreEnvironmentRequest {
+  string name = 1;
+}
+
+message GetDeletedEnvironmentRequest {
   string name = 1;
 }
 
