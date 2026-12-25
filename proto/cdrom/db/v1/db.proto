@@ -833,8 +833,12 @@ service Database {
   // returns NotFound.
   rpc GetEnvironment(GetEnvironmentRequest) returns (Environment);
   // ListEnvironments returns every environment, optionally filtered by name
-  // prefix.
+  // prefix. Results are ordered by display position (ties by name).
   rpc ListEnvironments(ListEnvironmentsRequest) returns (ListEnvironmentsResponse);
+  // ReorderEnvironments assigns dense display positions (0, 1, 2, ...) to the
+  // named environments in the given order. Names not present are ignored;
+  // environments not named keep their relative order after the named ones.
+  rpc ReorderEnvironments(ReorderEnvironmentsRequest) returns (ListEnvironmentsResponse);
   // Overview returns the deployment board in ONE round trip: every
   // environment column plus, per pipeline, one cell per column classifying
   // the newest run that touched that environment (deploying / gated /
@@ -3311,6 +3315,12 @@ message Environment {
   // are metadata (they never gate, route, or serialize work). Empty means the
   // environment has no labels.
   map<string, string> labels = 9;
+  // position is the environment's display rank (lower = earlier): the
+  // Environments page lets an admin drag rows to reorder, and the
+  // overview's columns follow this order (ties fall back to name). Assigned
+  // densely (0, 1, 2, ...) by ReorderEnvironments; a freshly created
+  // environment takes the next free rank (max + 1).
+  int32 position = 10;
 }
 
 message CreateEnvironmentRequest {
@@ -3335,6 +3345,13 @@ message ListEnvironmentsRequest {
 
 message ListEnvironmentsResponse {
   repeated Environment environments = 1;
+}
+
+// ReorderEnvironmentsRequest names the environments in their new display
+// order (first = earliest). Unknown names are ignored; environments not
+// named keep their relative order after the named ones.
+message ReorderEnvironmentsRequest {
+  repeated string names = 1;
 }
 
 message UpdateEnvironmentRequest {
@@ -3380,12 +3397,13 @@ message OverviewRow {
 }
 
 // OverviewResponse is the whole deployment board: the environment columns
-// (real environments, alphabetically, plus the synthetic "general" column
-// first when any job targets no environment) and one row per pipeline,
+// (real environments in display-position order, plus the synthetic "general"
+// column first when any job targets no environment) and one row per pipeline,
 // sorted by pipeline name.
 message OverviewResponse {
   // environments are the board's column names, in display order: "general"
-  // first when present, then the real environments alphabetically.
+  // first when present, then the real environments by display position
+  // (ties by name).
   repeated string environments = 1;
   // rows has one entry per pipeline, sorted by pipeline name.
   repeated OverviewRow rows = 2;

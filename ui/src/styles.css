@@ -247,14 +247,21 @@ h2 { font-size: 16px; margin: 0; }
 /* The environments list: Name / Description / Target group / Automation /
    Approval columns plus the actions column. The header row shares the
    template so the header labels sit exactly over their columns. */
-.env-row, .env-header-row { --list-cols: 160px minmax(0, 1.4fr) minmax(0, 1fr) 130px 150px; --list-actions: 130px; display: grid; grid-template-columns: 16px var(--list-cols) var(--list-actions); align-items: center; gap: 14px; }
+.env-row, .env-header-row { --list-cols: 160px minmax(0, 1.4fr) minmax(0, 1fr) 130px 150px; --list-actions: 130px; display: grid; grid-template-columns: 16px 18px var(--list-cols) var(--list-actions); align-items: center; gap: 14px; }
+.env-drag-spacer { width: 18px; }
+.env-drag-handle { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 24px; cursor: grab; color: var(--app-text-faint); font-size: 16px; line-height: 1; user-select: none; touch-action: none; }
+.env-drag-handle:hover { color: var(--app-text); }
+.env-drag-handle:active { cursor: grabbing; }
+.env-row-dragging { opacity: 0.45; }
+.env-row-drop-before { box-shadow: inset 0 2px 0 var(--app-accent); }
+.env-order-hint { margin-inline-start: auto; font-size: 12px; color: var(--app-text-muted); }
 .env-cell { min-width: 0; overflow-wrap: anywhere; }
 .env-cell-name { display: flex; align-items: center; gap: 8px; }
 .env-cell-empty { color: var(--app-text-faint); }
 .env-cell-automation, .env-cell-approval { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 /* An environment's label chips sit on their own line under the data row,
    spanning the data columns (not the icon or actions columns). */
-.env-labels { grid-column: 2 / -1; margin-top: 0; }
+.env-labels { grid-column: 3 / -1; margin-top: 0; }
 /* Linked rows (the runs tab + the pipelines list): the row's TITLE anchor is
    stretched over the whole row (::after overlay — see .stretch-link), so the
    POINTER target is the entire row while the ACCESSIBLE target stays the one

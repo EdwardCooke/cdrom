@@ -387,6 +387,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/overview", s.overview)
 	mux.HandleFunc("GET /api/environments", s.listEnvironments)
 	mux.HandleFunc("POST /api/environments", s.createEnvironment)
+	mux.HandleFunc("PUT /api/environments/order", s.reorderEnvironments)
 	mux.HandleFunc("GET /api/environments/{name}", s.getEnvironment)
 	mux.HandleFunc("PUT /api/environments/{name}", s.updateEnvironment)
 	mux.HandleFunc("DELETE /api/environments/{name}", s.deleteEnvironment)

@@ -106,6 +106,37 @@ func (s *Server) createEnvironment(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, env)
 }
 
+// reorderEnvironments sets the environments' display order (F-17): the body
+// is {"names": [...]}, first = earliest. It requires environments.can-manage.
+// On success it records an audit event and publishes an environment event.
+func (s *Server) reorderEnvironments(w http.ResponseWriter, r *http.Request) {
+	if !s.requirePermission(w, r, authz.PermEnvironmentsManage, authz.Resource{}) {
+		return
+	}
+	var req struct {
+		Names []string `json:"names"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httpError(w, http.StatusBadRequest, "invalid body: %v", err)
+		return
+	}
+	resp, err := s.clients.Database.ReorderEnvironments(r.Context(), &dbpb.ReorderEnvironmentsRequest{Names: req.Names})
+	if err != nil {
+		grpcError(w, err)
+		return
+	}
+	s.recordAudit(r, audit.Event{
+		Action:     audit.ActionEnvironmentReorder,
+		TargetKind: audit.TargetEnvironment,
+		TargetID:   "environments",
+		TargetName: "environments",
+		Outcome:    audit.OutcomeSuccess,
+		Details:    auditJSON(map[string]any{"order": req.Names}),
+	})
+	s.publishEnvironmentChange()
+	writeJSON(w, http.StatusOK, nonNil(resp.GetEnvironments()))
+}
+
 // getEnvironment returns the named environment (F-17). It requires
 // environments.can-view.
 func (s *Server) getEnvironment(w http.ResponseWriter, r *http.Request) {

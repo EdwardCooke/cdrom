@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {Banner, Button, Checkbox, TextInput} from '@primer/react';
 import {PlusIcon, RocketIcon, SyncIcon, TrashIcon} from '@primer/octicons-react';
 import {navigate, onRouteChange, parsePath} from '../lib/router';
@@ -25,6 +25,13 @@ const envName = env => field(env, 'name', 'Name');
 const envDescription = env => field(env, 'description', 'Description');
 const envTargetGroup = env => field(env, 'target_group', 'TargetGroup', 'targetGroup');
 const envRequiresApproval = env => field(env, 'requires_approval', 'RequiresApproval', 'requiresApproval') === true;
+// Display rank (lower = earlier): the Environments page's drag order, which
+// the overview's columns follow. proto3 JSON drops a zero value, so an
+// absent position means rank 0 (every row carries a rank now).
+const envPosition = env => {
+  const position = field(env, 'position', 'Position');
+  return typeof position === 'number' && Number.isFinite(position) ? position : 0;
+};
 // The automation enum arrives as a NUMBER (AUTOMATION_UNSPECIFIED = 0,
 // AUTOMATIC = 1, MANUAL = 2); map it back to the API's JSON name.
 const AUTOMATION_NAMES = {0: '', 1: 'automatic', 2: 'manual'};
@@ -225,6 +232,12 @@ export default function Environments() {
   const [revision, setRevision] = useState(0);
   const [deleting, setDeleting] = useState('');
   const [actionError, setActionError] = useState('');
+  // DRAG ORDER: dragging a row's grip reorders the FULL list optimistically
+  // and persists it with one PUT /api/environments/order. While a drag is
+  // active, the dragged row floats over its would-be slot (ghost styling);
+  // dropping commits the order, escaping cancels it.
+  const [dragName, setDragName] = useState(null);
+  const [dropIndex, setDropIndex] = useState(-1);
   const [route, setRoute] = useState(() => parsePath(window.location.pathname));
   useEffect(() => onRouteChange(setRoute), []);
   const view = route.view === 'new' ? 'new' : route.view === 'edit' ? route.name : null;
@@ -234,9 +247,10 @@ export default function Environments() {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(() => readStoredPageSize('environments', 20));
-  // The active sort column + direction. Defaults to the first column
-  // (Name, ascending) so the list always has a visible sort order.
-  const [sort, setSort] = useState({column: 'name', direction: 'asc'});
+  // The active sort column + direction. Defaults to display POSITION
+  // (ascending) — the drag order the overview's columns follow — so the
+  // list always shows the order that matters.
+  const [sort, setSort] = useState({column: 'position', direction: 'asc'});
 
   function changeSort(column, direction) {
     setSort({column, direction});
@@ -287,6 +301,38 @@ export default function Environments() {
     }
   }
 
+  // Commit a drag: move the dragged environment to the drop slot in the FULL
+  // list (search/sort/page are display-only — the order is global), then
+  // persist the whole ranking in one request. Optimistic: the list updates
+  // immediately and a failure snaps it back via the revision refetch.
+  async function commitDrag(fromName, toIndex) {
+    const current = [...environments];
+    const fromIndex = current.findIndex(env => envName(env) === fromName);
+    if (fromIndex === -1 || toIndex === fromIndex) return;
+    const [moved] = current.splice(fromIndex, 1);
+    // toIndex names a row in the ORIGINAL list (drop-before); removing the
+    // dragged row shifts every later row left by one.
+    const insertAt = fromIndex < toIndex ? toIndex - 1 : toIndex;
+    current.splice(Math.max(0, Math.min(insertAt, current.length)), 0, moved);
+    setEnvironments(current);
+    setActionError('');
+    try {
+      const response = await fetch('/api/environments/order', {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({names: current.map(envName)}),
+      });
+      if (!response.ok) {
+        const detail = await response.json().catch(() => null);
+        throw new Error(detail?.error || `Request failed (${response.status})`);
+      }
+      setEnvironments(await response.json());
+    } catch (reason) {
+      setActionError(reason.message);
+      setRevision(value => value + 1);
+    }
+  }
+
   if (view) {
     const existing = view === 'new' ? null : environments.find(env => envName(env) === view) || null;
     return (
@@ -303,6 +349,8 @@ export default function Environments() {
 
   // Search across all fields, then sort, then page the result.
   const ENV_SORT_ACCESSORS = {
+    // Display position (ties broken by name in the stable sort).
+    position: envPosition,
     name: envName,
     description: envDescription,
     target_group: envTargetGroup,
@@ -341,6 +389,7 @@ export default function Environments() {
       {status === 'ready' && environments.length > 0 && (
         <div className="list-toolbar">
           <ListSearch query={query} onQueryChange={value => {setQuery(value); setPage(1);}} />
+          <span className="env-order-hint">Drag the ⋮ handle to set the display order — the overview’s columns follow it.</span>
           <ListPager
             page={page}
             pageSize={pageSize}
@@ -357,6 +406,7 @@ export default function Environments() {
         {status === 'ready' && environments.length > 0 && (
           <div className="list-header-row env-header-row">
             <span className="list-header-spacer" aria-hidden="true" />
+            <span className="list-header-spacer env-drag-spacer" aria-hidden="true" />
             <SortableHeader label="Name" column="name" sort={sort} onSort={changeSort} />
             <SortableHeader label="Description" column="description" sort={sort} onSort={changeSort} />
             <SortableHeader label="Target group" column="target_group" sort={sort} onSort={changeSort} />
@@ -381,11 +431,51 @@ export default function Environments() {
             <span>No environments match your search.</span>
           </div>
         )}
-        {status === 'ready' && pagedEnvironments.map(env => {
+        {status === 'ready' && pagedEnvironments.map((env, pageIndex) => {
           const name = envName(env);
           const labels = sortedLabelEntries(envLabels(env));
+          // Drop slot in the FULL list: the page's first row maps to the
+          // filtered list's start, so a drop lands at the right global rank.
+          const globalIndex = (page - 1) * (pageSize === 'all' ? 0 : pageSize) + pageIndex;
+          const isDragging = dragName === name;
+          const showDropSlot = dragName !== null && !isDragging && dropIndex === globalIndex;
           return (
-            <div className="pipeline-row env-row" key={name}>
+            <div
+              className={`pipeline-row env-row${isDragging ? ' env-row-dragging' : ''}${showDropSlot ? ' env-row-drop-before' : ''}`}
+              key={name}
+              draggable={false}
+              onDragOver={event => {
+                if (!dragName || dragName === name) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+                setDropIndex(globalIndex);
+              }}
+              onDrop={event => {
+                event.preventDefault();
+                const dragged = dragName;
+                setDragName(null);
+                setDropIndex(-1);
+                if (dragged) void commitDrag(dragged, globalIndex);
+              }}
+            >
+              <span
+                className="env-drag-handle"
+                draggable
+                title="Drag to reorder"
+                aria-label={`Drag ${name} to reorder`}
+                onDragStart={event => {
+                  event.dataTransfer.setData('text/plain', name);
+                  event.dataTransfer.effectAllowed = 'move';
+                  setDragName(name);
+                  setDropIndex(-1);
+                }}
+                onDragEnd={() => {
+                  setDragName(null);
+                  setDropIndex(-1);
+                }}
+              >
+                ⋮
+              </span>
               <span className="pipeline-icon"><RocketIcon size={16} /></span>
               <div className="env-cell env-cell-name"><strong>{name}</strong></div>
               <div className="env-cell env-cell-description">{envDescription(env) || <span className="env-cell-empty">—</span>}</div>

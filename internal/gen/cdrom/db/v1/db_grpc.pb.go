@@ -185,6 +185,7 @@ const (
 	Database_CreateEnvironment_FullMethodName               = "/cdrom.db.v1.Database/CreateEnvironment"
 	Database_GetEnvironment_FullMethodName                  = "/cdrom.db.v1.Database/GetEnvironment"
 	Database_ListEnvironments_FullMethodName                = "/cdrom.db.v1.Database/ListEnvironments"
+	Database_ReorderEnvironments_FullMethodName             = "/cdrom.db.v1.Database/ReorderEnvironments"
 	Database_Overview_FullMethodName                        = "/cdrom.db.v1.Database/Overview"
 	Database_UpdateEnvironment_FullMethodName               = "/cdrom.db.v1.Database/UpdateEnvironment"
 	Database_DeleteEnvironment_FullMethodName               = "/cdrom.db.v1.Database/DeleteEnvironment"
@@ -1009,8 +1010,12 @@ type DatabaseClient interface {
 	// returns NotFound.
 	GetEnvironment(ctx context.Context, in *GetEnvironmentRequest, opts ...grpc.CallOption) (*Environment, error)
 	// ListEnvironments returns every environment, optionally filtered by name
-	// prefix.
+	// prefix. Results are ordered by display position (ties by name).
 	ListEnvironments(ctx context.Context, in *ListEnvironmentsRequest, opts ...grpc.CallOption) (*ListEnvironmentsResponse, error)
+	// ReorderEnvironments assigns dense display positions (0, 1, 2, ...) to the
+	// named environments in the given order. Names not present are ignored;
+	// environments not named keep their relative order after the named ones.
+	ReorderEnvironments(ctx context.Context, in *ReorderEnvironmentsRequest, opts ...grpc.CallOption) (*ListEnvironmentsResponse, error)
 	// Overview returns the deployment board in ONE round trip: every
 	// environment column plus, per pipeline, one cell per column classifying
 	// the newest run that touched that environment (deploying / gated /
@@ -2770,6 +2775,16 @@ func (c *databaseClient) ListEnvironments(ctx context.Context, in *ListEnvironme
 	return out, nil
 }
 
+func (c *databaseClient) ReorderEnvironments(ctx context.Context, in *ReorderEnvironmentsRequest, opts ...grpc.CallOption) (*ListEnvironmentsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListEnvironmentsResponse)
+	err := c.cc.Invoke(ctx, Database_ReorderEnvironments_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *databaseClient) Overview(ctx context.Context, in *OverviewRequest, opts ...grpc.CallOption) (*OverviewResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(OverviewResponse)
@@ -3754,8 +3769,12 @@ type DatabaseServer interface {
 	// returns NotFound.
 	GetEnvironment(context.Context, *GetEnvironmentRequest) (*Environment, error)
 	// ListEnvironments returns every environment, optionally filtered by name
-	// prefix.
+	// prefix. Results are ordered by display position (ties by name).
 	ListEnvironments(context.Context, *ListEnvironmentsRequest) (*ListEnvironmentsResponse, error)
+	// ReorderEnvironments assigns dense display positions (0, 1, 2, ...) to the
+	// named environments in the given order. Names not present are ignored;
+	// environments not named keep their relative order after the named ones.
+	ReorderEnvironments(context.Context, *ReorderEnvironmentsRequest) (*ListEnvironmentsResponse, error)
 	// Overview returns the deployment board in ONE round trip: every
 	// environment column plus, per pipeline, one cell per column classifying
 	// the newest run that touched that environment (deploying / gated /
@@ -4359,6 +4378,9 @@ func (UnimplementedDatabaseServer) GetEnvironment(context.Context, *GetEnvironme
 }
 func (UnimplementedDatabaseServer) ListEnvironments(context.Context, *ListEnvironmentsRequest) (*ListEnvironmentsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListEnvironments not implemented")
+}
+func (UnimplementedDatabaseServer) ReorderEnvironments(context.Context, *ReorderEnvironmentsRequest) (*ListEnvironmentsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReorderEnvironments not implemented")
 }
 func (UnimplementedDatabaseServer) Overview(context.Context, *OverviewRequest) (*OverviewResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Overview not implemented")
@@ -7405,6 +7427,24 @@ func _Database_ListEnvironments_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Database_ReorderEnvironments_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReorderEnvironmentsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DatabaseServer).ReorderEnvironments(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Database_ReorderEnvironments_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DatabaseServer).ReorderEnvironments(ctx, req.(*ReorderEnvironmentsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Database_Overview_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(OverviewRequest)
 	if err := dec(in); err != nil {
@@ -8395,6 +8435,10 @@ var Database_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListEnvironments",
 			Handler:    _Database_ListEnvironments_Handler,
+		},
+		{
+			MethodName: "ReorderEnvironments",
+			Handler:    _Database_ReorderEnvironments_Handler,
 		},
 		{
 			MethodName: "Overview",

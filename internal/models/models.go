@@ -1785,6 +1785,12 @@ type Environment struct {
 	// overrides any trigger (cron/webhook/event) and the previous environment,
 	// holding the run until someone proceeds it.
 	Automation Automation `gorm:"not null" json:"automation"`
+	// Position is the environment's display rank (lower = earlier): the
+	// Environments page lets an admin drag rows to reorder, and the
+	// overview's columns follow this order (ties and unordered rows fall
+	// back to name). Assigned densely (0, 1, 2, ...) by the reorder RPC;
+	// freshly created environments take the next free rank (max + 1).
+	Position int `gorm:"not null;default:0;index" json:"position"`
 	// Labels are the environment's labels (F-29): a set of key/value pairs that
 	// label the environment. They are managed through the API (the
 	// POST/PUT /api/environments[/{name}] body) and stored in the database, so

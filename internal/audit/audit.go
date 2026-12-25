@@ -206,6 +206,7 @@ const (
 	ActionEnvironmentCreate = "environment.create"
 	ActionEnvironmentUpdate = "environment.update"
 	ActionEnvironmentDelete = "environment.delete"
+	ActionEnvironmentReorder = "environment.reorder"
 	// ActionRunProceed is a user's excuplicit proceed call that releases a run
 	// (or job) held by a `manual` environment (F-17).
 	ActionRunProceed = "run.proceed"

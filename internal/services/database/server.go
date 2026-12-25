@@ -227,6 +227,12 @@ func (s *Server) CreatePipeline(ctx context.Context, req *dbpb.CreatePipelineReq
 				return err
 			}
 		}
+		// Materialize any environment the definitions name (F-17): a bare
+		// row at the end of the display order, so the environment is
+		// editable and sortable on the Environments page.
+		if err := ensureEnvironmentsExist(tx, definitionEnvironments(defs)); err != nil {
+			return err
+		}
 		// Snapshot the pipeline's definition as version 1 (F-11): the create
 		// is the pipeline's first version, so a run of the pipeline is bound
 		// to a version snapshot that can be re-executed or inspected. The
@@ -547,6 +553,12 @@ func (s *Server) UpdatePipeline(ctx context.Context, req *dbpb.UpdatePipelineReq
 			// labels (F-29) are written to the Label table (owner_type
 			// "pipeline_version"); its job labels are captured in the snapshot's
 			// JSON document.
+			// Materialize any environment the new definitions name (F-17):
+			// a bare row at the end of the display order, so the environment
+			// is editable and sortable on the Environments page.
+			if err := ensureEnvironmentsExist(tx, definitionEnvironments(defs)); err != nil {
+				return err
+			}
 			snapshot := snapshotPipelineVersion(&pipeline, defs)
 			if err := tx.Create(snapshot).Error; err != nil {
 				return err
@@ -4162,12 +4174,19 @@ func (s *Server) CreateEnvironment(ctx context.Context, req *dbpb.CreateEnvironm
 	if req.GetName() == "" {
 		return nil, status.Error(codes.InvalidArgument, "environment name is required")
 	}
+	// A new environment joins the END of the display order (max + 1), so
+	// existing ranks never shift on create.
+	var maxPosition int
+	if err := s.db.WithContext(ctx).Model(&models.Environment{}).Select("COALESCE(MAX(position), -1)").Scan(&maxPosition).Error; err != nil {
+		return nil, grpcErr(err)
+	}
 	env := &models.Environment{
 		Name:             req.GetName(),
 		Description:      req.GetDescription(),
 		TargetGroup:      req.GetTargetGroup(),
 		RequiresApproval: req.GetRequiresApproval(),
 		Automation:       automationFromProto(req.GetAutomation()),
+		Position:         maxPosition + 1,
 	}
 	if err := s.db.WithContext(ctx).Create(env).Error; err != nil {
 		return nil, grpcErr(err)
@@ -4194,15 +4213,88 @@ func (s *Server) GetEnvironment(ctx context.Context, req *dbpb.GetEnvironmentReq
 	return toProtoEnvironment(&env), nil
 }
 
+// ensureEnvironmentsExist materializes a bare Environment row (display
+// position = next free rank) for each distinct non-empty name not yet
+// present. Called from pipeline saves (inside their transaction) and from
+// ListEnvironments (so pipelines saved before materialization existed
+// surface too). Existing rows are untouched — policy edits and drag order
+// survive; a name that vanishes from every pipeline keeps its row (deletion
+// stays explicit).
+func ensureEnvironmentsExist(tx *gorm.DB, names []string) error {
+	seen := make(map[string]bool, len(names))
+	wanted := make([]string, 0, len(names))
+	for _, name := range names {
+		if name != "" && !seen[name] {
+			seen[name] = true
+			wanted = append(wanted, name)
+		}
+	}
+	if len(wanted) == 0 {
+		return nil
+	}
+	var existing []string
+	if err := tx.Model(&models.Environment{}).Where("name IN ?", wanted).Pluck("name", &existing).Error; err != nil {
+		return err
+	}
+	have := make(map[string]bool, len(existing))
+	for _, name := range existing {
+		have[name] = true
+	}
+	var missing []string
+	for _, name := range wanted {
+		if !have[name] {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	var maxPosition int
+	if err := tx.Model(&models.Environment{}).Select("COALESCE(MAX(position), -1)").Scan(&maxPosition).Error; err != nil {
+		return err
+	}
+	for _, name := range missing {
+		// OnConflict DoNothing: a concurrent save may have raced us to the
+		// same name; the winner's row stands.
+		if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "name"}}, DoNothing: true}).
+			Create(&models.Environment{Name: name, Position: maxPosition + 1}).Error; err != nil {
+			return err
+		}
+		maxPosition++
+	}
+	return nil
+}
+
+// definitionEnvironments extracts the distinct environment names a set of
+// job definitions targets (empty names excluded).
+func definitionEnvironments(defs []models.JobDefinition) []string {
+	names := make([]string, 0, len(defs))
+	for _, def := range defs {
+		if def.Environment != "" {
+			names = append(names, def.Environment)
+		}
+	}
+	return names
+}
+
 // ListEnvironments returns every environment, optionally filtered by name
-// prefix.
+// prefix, ordered by display position (ties broken by name). Environments
+// named by job definitions but not yet materialized are created first, so a
+// pipeline's environment always shows up here (editable and sortable).
 func (s *Server) ListEnvironments(ctx context.Context, req *dbpb.ListEnvironmentsRequest) (*dbpb.ListEnvironmentsResponse, error) {
+	var named []string
+	if err := s.db.WithContext(ctx).Model(&models.JobDefinition{}).Distinct("environment").Pluck("environment", &named).Error; err != nil {
+		return nil, grpcErr(err)
+	}
+	if err := ensureEnvironmentsExist(s.db.WithContext(ctx), named); err != nil {
+		return nil, grpcErr(err)
+	}
 	query := s.db.WithContext(ctx).Model(&models.Environment{})
 	if req.GetNamePrefix() != "" {
 		query = query.Where("name LIKE ?", req.GetNamePrefix()+"%")
 	}
 	var envs []models.Environment
-	if err := query.Order("name").Find(&envs).Error; err != nil {
+	if err := query.Order("position ASC, name ASC").Find(&envs).Error; err != nil {
 		return nil, grpcErr(err)
 	}
 	// Hydrate the environments' labels (F-29) from the Label table.
@@ -4212,6 +4304,54 @@ func (s *Server) ListEnvironments(ctx context.Context, req *dbpb.ListEnvironment
 		response.Environments = append(response.Environments, toProtoEnvironment(&envs[i]))
 	}
 	return response, nil
+}
+
+// ReorderEnvironments assigns dense display positions (0, 1, 2, ...) to the
+// named environments in the given order, in one transaction. Names that do
+// not exist are ignored; environments not named keep their relative order
+// after the named ones. Returns the full ordered list.
+func (s *Server) ReorderEnvironments(ctx context.Context, req *dbpb.ReorderEnvironmentsRequest) (*dbpb.ListEnvironmentsResponse, error) {
+	db := s.db.WithContext(ctx)
+	var envs []models.Environment
+	if err := db.Order("position ASC, name ASC").Find(&envs).Error; err != nil {
+		return nil, grpcErr(err)
+	}
+	// Rank the named environments first (in the caller's order, skipping
+	// unknowns and repeats), then the rest in their current order.
+	ranked := make([]models.Environment, 0, len(envs))
+	seen := make(map[string]bool, len(req.GetNames()))
+	for _, name := range req.GetNames() {
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		for i := range envs {
+			if envs[i].Name == name {
+				ranked = append(ranked, envs[i])
+				break
+			}
+		}
+	}
+	for _, env := range envs {
+		if !seen[env.Name] {
+			ranked = append(ranked, env)
+		}
+	}
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		for position, env := range ranked {
+			if env.Position == position {
+				continue
+			}
+			if err := tx.Model(&models.Environment{}).Where("id = ?", env.ID).Update("position", position).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return nil, grpcErr(err)
+	}
+	// Return the refreshed, ordered list (positions now reflect the reorder).
+	return s.ListEnvironments(ctx, &dbpb.ListEnvironmentsRequest{})
 }
 
 // UpdateEnvironment edits an environment's description, target group,
@@ -4340,6 +4480,7 @@ func toProtoEnvironment(env *models.Environment) *dbpb.Environment {
 		CreatedAt:        timestamppb.New(env.CreatedAt),
 		UpdatedAt:        timestamppb.New(env.UpdatedAt),
 		Labels:           env.Labels,
+		Position:         int32(env.Position),
 	}
 	return proto
 }

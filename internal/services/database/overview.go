@@ -21,8 +21,9 @@ import (
 // parked) → gated, failed / timed_out → failed, succeeded → deployed.
 // Pending, cancelled, and skipped runs are walked past (an older deployed
 // release still stands); no decisive run → idle. Columns are the real
-// environments (alphabetical) plus a synthetic "general" column, first,
-// when any job targets no environment.
+// environments in display-position order (the Environments page's drag
+// order) plus a synthetic "general" column, first, when any job targets no
+// environment.
 func (s *Server) Overview(ctx context.Context, _ *dbpb.OverviewRequest) (*dbpb.OverviewResponse, error) {
 	db := s.db.WithContext(ctx)
 
@@ -31,7 +32,7 @@ func (s *Server) Overview(ctx context.Context, _ *dbpb.OverviewRequest) (*dbpb.O
 		return nil, grpcErr(err)
 	}
 	var environments []models.Environment
-	if err := db.Order("name").Find(&environments).Error; err != nil {
+	if err := db.Order("position ASC, name ASC").Find(&environments).Error; err != nil {
 		return nil, grpcErr(err)
 	}
 	var jobs []models.Job
@@ -73,27 +74,34 @@ func (s *Server) Overview(ctx context.Context, _ *dbpb.OverviewRequest) (*dbpb.O
 }
 
 // overviewColumns derives the board's columns: "general" first when any job
-// targets no environment, then the real environments alphabetically (plus
-// any environment named only by jobs, which sorts in naturally).
+// targets no environment, then the real environments in display-position
+// order (ties by name). Environments named only by jobs (no row) trail,
+// alphabetically.
 func overviewColumns(environments []models.Environment, jobs []models.Job) []string {
-	names := make(map[string]bool)
+	known := make(map[string]bool, len(environments))
+	for _, env := range environments {
+		known[env.Name] = true
+	}
 	hasGeneral := false
+	unlisted := make(map[string]bool)
 	for _, job := range jobs {
 		if job.Environment == "" {
 			hasGeneral = true
-		} else {
-			names[job.Environment] = true
+		} else if !known[job.Environment] {
+			unlisted[job.Environment] = true
 		}
 	}
-	for _, env := range environments {
-		names[env.Name] = true
-	}
-	ordered := make([]string, 0, len(names)+1)
+	ordered := make([]string, 0, len(environments)+len(unlisted)+1)
 	if hasGeneral {
 		ordered = append(ordered, "general")
 	}
-	rest := make([]string, 0, len(names))
-	for name := range names {
+	// `environments` arrives ordered by position (ties by name) from the
+	// query, so appending in slice order IS the display order.
+	for _, env := range environments {
+		ordered = append(ordered, env.Name)
+	}
+	rest := make([]string, 0, len(unlisted))
+	for name := range unlisted {
 		rest = append(rest, name)
 	}
 	sort.Strings(rest)
