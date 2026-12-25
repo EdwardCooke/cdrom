@@ -3268,6 +3268,11 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 			httpError(w, http.StatusConflict, "cannot set a password on a provisioned user; it is managed by the identity provider")
 			return
 		}
+		if userPassStatus(err) == http.StatusConflict && req.Username != "" && currentUser != nil && !strings.EqualFold(req.Username, currentUser.GetUsername()) {
+			// A rename onto another live user's username (any casing).
+			httpError(w, http.StatusConflict, "a user with that username already exists")
+			return
+		}
 		httpError(w, userPassStatus(err), "update user: %v", err)
 		return
 	}

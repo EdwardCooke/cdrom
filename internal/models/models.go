@@ -1943,9 +1943,15 @@ type IDPUser struct {
 	// Username is the user's UNIQUE login identifier (F-28.4): the OIDC
 	// subject claim (claim name configurable, default "sub") and the SCIM
 	// userName both land here. Case-insensitively compared everywhere.
-	Username  string `gorm:"column:username;uniqueIndex;not null" json:"username"`
-	FirstName string `gorm:"column:first_name" json:"first_name"`
-	LastName  string `gorm:"column:last_name" json:"last_name"`
+	Username string `gorm:"column:username;not null" json:"username"`
+	// UsernameKey is the canonical identity: the username lowercased and
+	// trimmed. Unique among LIVE (non-tombstoned) users only (the
+	// supplemental live-name index), so a deprovisioned user never blocks a
+	// fresh create of the same username — the new user is a brand-new row,
+	// not a revival of the tombstone.
+	UsernameKey string `gorm:"column:username_key;not null;default:'';index" json:"-"`
+	FirstName   string `gorm:"column:first_name" json:"first_name"`
+	LastName    string `gorm:"column:last_name" json:"last_name"`
 	// Email is the user's OPTIONAL electronic-mail address (F-28.4): purely
 	// informational, non-unique, never a lookup key. Empty when the user has
 	// no known email (e.g. a machine principal with a UUID subject).

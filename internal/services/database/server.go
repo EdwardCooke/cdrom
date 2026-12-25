@@ -4669,14 +4669,22 @@ func (s *Server) PruneIDPAuthCodes(ctx context.Context, req *dbpb.PruneIDPAuthCo
 // tombstone and deactivation belong solely to the lifecycle RPCs
 // (DeleteIDPUser / DeactivateIDPUser / ReactivateIDPUser), so registering
 // can never resurrect a deprovisioned identity.
-func (s *Server) createUser(ctx context.Context, u *dbpb.IDPUser) (*dbpb.IDPUser, error) {
+func (s *Server) createUser(ctx context.Context, u *dbpb.IDPUser, fresh bool) (*dbpb.IDPUser, error) {
 	var existing models.IDPUser
-	err := s.db.WithContext(ctx).Where("lower(username) = ?", strings.ToLower(u.GetUsername())).First(&existing).Error
+	// Look up the LIVE row first: a tombstoned row of the same username is
+	// a different person. Fresh (the admin create door) always inserts a
+	// brand-new row; non-fresh callers (Register/JIT/SCIM) fall back to
+	// the tombstone and upsert it, preserving the reservation semantics.
+	err := s.db.WithContext(ctx).Where("lower(username) = ? AND deleted_at IS NULL", strings.ToLower(u.GetUsername())).First(&existing).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) && !fresh {
+		err = s.db.WithContext(ctx).Where("lower(username) = ?", strings.ToLower(u.GetUsername())).First(&existing).Error
+	}
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		// New user: the database assigns the ID (auto-increment primary key).
 		user := &models.IDPUser{
 			Username:                    u.GetUsername(),
+			UsernameKey:                 strings.ToLower(strings.TrimSpace(u.GetUsername())),
 			FirstName:                   u.GetFirstName(),
 			LastName:                    u.GetLastName(),
 			Email:                       u.GetEmail(),
@@ -4700,6 +4708,7 @@ func (s *Server) createUser(ctx context.Context, u *dbpb.IDPUser) (*dbpb.IDPUser
 		// Existing user: update the profile and roles; replace the password
 		// hash only when a new one is supplied. CreatedAt is PRESERVED (the
 		// row's original birth moment; F-28.4's SCIM meta echoes it).
+		existing.UsernameKey = strings.ToLower(strings.TrimSpace(existing.Username))
 		existing.FirstName = u.GetFirstName()
 		existing.LastName = u.GetLastName()
 		existing.Email = u.GetEmail()
@@ -4721,7 +4730,7 @@ func (s *Server) CreateUser(ctx context.Context, req *dbpb.CreateIDPUserRequest)
 	if u == nil || u.GetUsername() == "" {
 		return nil, status.Error(codes.InvalidArgument, "username is required")
 	}
-	return s.createUser(ctx, u)
+	return s.createUser(ctx, u, req.GetFresh())
 }
 
 // getUser loads a user by AT MOST ONE of the mutually-exclusive locators id,
@@ -4919,7 +4928,7 @@ func (s *Server) UpdateIDPUser(ctx context.Context, req *dbpb.UpdateIDPUserReque
 	if nu := u.GetUsername(); nu != "" && !strings.EqualFold(nu, user.Username) {
 		var clash models.IDPUser
 		err := s.db.WithContext(ctx).
-			Where("lower(username) = ? AND id <> ?", strings.ToLower(nu), id).
+			Where("lower(username) = ? AND id <> ? AND deleted_at IS NULL", strings.ToLower(nu), id).
 			First(&clash).Error
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
@@ -4930,6 +4939,7 @@ func (s *Server) UpdateIDPUser(ctx context.Context, req *dbpb.UpdateIDPUserReque
 			return nil, status.Error(codes.AlreadyExists, "a user with that username already exists")
 		}
 	}
+	user.UsernameKey = strings.ToLower(strings.TrimSpace(user.Username))
 	if len(u.GetRoles()) > 0 {
 		user.Roles = nonNilRoles(u.GetRoles())
 	}
@@ -5008,7 +5018,7 @@ func (s *Server) ReplaceIDPUserProfile(ctx context.Context, req *dbpb.ReplaceIDP
 	if nu := req.GetUsername(); !strings.EqualFold(nu, user.Username) {
 		var clash models.IDPUser
 		cerr := s.db.WithContext(ctx).
-			Where("lower(username) = ? AND id <> ?", strings.ToLower(nu), id).
+			Where("lower(username) = ? AND id <> ? AND deleted_at IS NULL", strings.ToLower(nu), id).
 			First(&clash).Error
 		switch {
 		case errors.Is(cerr, gorm.ErrRecordNotFound):
@@ -5019,6 +5029,7 @@ func (s *Server) ReplaceIDPUserProfile(ctx context.Context, req *dbpb.ReplaceIDP
 			return nil, status.Error(codes.AlreadyExists, "a user with that username already exists")
 		}
 	}
+	user.UsernameKey = strings.ToLower(strings.TrimSpace(user.Username))
 	user.UpdatedAt = time.Now().UTC()
 	if err := s.db.WithContext(ctx).Save(&user).Error; err != nil {
 		return nil, grpcErr(err)
@@ -5055,6 +5066,7 @@ func (s *Server) DeleteIDPUser(ctx context.Context, req *dbpb.DeleteIDPUserReque
 	user.DeletedAt = &now
 	user.Active = false
 	user.PasswordHash = ""
+	user.UsernameKey = strings.ToLower(strings.TrimSpace(user.Username))
 	user.UpdatedAt = now
 	if err := s.db.WithContext(ctx).Save(&user).Error; err != nil {
 		return nil, grpcErr(err)

@@ -3670,8 +3670,12 @@ message IDPUser {
 // CreateIDPUserRequest registers (or updates) a user. Username is the unique
 // key; when a user with the username already exists the profile and roles
 // are updated (and the password hash replaced when a new one is supplied).
+// With fresh set, a tombstoned user of that username is IGNORED: a brand-new
+// row is inserted (new ID, active, no tombstone) instead of updating the
+// deprovisioned one — the admin "create new with the same name" door.
 message CreateIDPUserRequest {
   IDPUser user = 1;
+  bool fresh = 2;
 }
 
 // GetIDPUserRequest locates a user by AT MOST ONE of the mutually-exclusive

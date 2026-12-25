@@ -277,6 +277,111 @@ func TestIDPUserLifecycleGraph(t *testing.T) {
 	}
 }
 
+// TestIDPUserFreshCreateAfterDelete covers the admin create door: deleting
+// a user then creating the same username yields a BRAND-NEW row (new ID,
+// active, no tombstone) — not a revival of the deprovisioned one. Without
+// fresh, the tombstone is still upserted (reservation semantics).
+func TestIDPUserFreshCreateAfterDelete(t *testing.T) {
+	client := startServer(t)
+	ctx := context.Background()
+
+	orig, err := client.CreateUser(ctx, &dbpb.CreateIDPUserRequest{
+		User: &dbpb.IDPUser{Username: "recycle-me", PasswordHash: "h1", Roles: []string{"user"}},
+	})
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	if _, err := client.DeleteIDPUser(ctx, &dbpb.DeleteIDPUserRequest{Id: orig.GetId()}); err != nil {
+		t.Fatalf("DeleteIDPUser: %v", err)
+	}
+
+	// Non-fresh: the tombstone is upserted in place (same ID).
+	upserted, err := client.CreateUser(ctx, &dbpb.CreateIDPUserRequest{
+		User: &dbpb.IDPUser{Username: "RECYCLE-ME", PasswordHash: "h2", Roles: []string{"user"}},
+	})
+	if err != nil {
+		t.Fatalf("CreateUser (upsert): %v", err)
+	}
+	if upserted.GetId() != orig.GetId() {
+		t.Errorf("upsert id = %s, want original %s", upserted.GetId(), orig.GetId())
+	}
+
+	// Fresh: a brand-new row (new ID, active, no tombstone), and the old
+	// tombstone stays put.
+	fresh, err := client.CreateUser(ctx, &dbpb.CreateIDPUserRequest{
+		Fresh: true,
+		User:  &dbpb.IDPUser{Username: "recycle-me", PasswordHash: "h3", Roles: []string{"user"}},
+	})
+	if err != nil {
+		t.Fatalf("CreateUser fresh: %v", err)
+	}
+	if fresh.GetId() == orig.GetId() {
+		t.Errorf("fresh id = %s, want a new id (not %s)", fresh.GetId(), orig.GetId())
+	}
+	if !fresh.GetActive() || fresh.GetDeletedAt() != nil {
+		t.Errorf("fresh user = active:%v deleted_at:%v, want active, no tombstone", fresh.GetActive(), fresh.GetDeletedAt())
+	}
+	old, err := client.GetIDPUser(ctx, &dbpb.GetIDPUserRequest{Id: orig.GetId(), IncludeDeleted: true})
+	if err != nil {
+		t.Fatalf("GetIDPUser old: %v", err)
+	}
+	if old.GetDeletedAt() == nil {
+		t.Errorf("original lost its tombstone after fresh create")
+	}
+}
+
+// TestIDPUserRename covers the username edit: a rename adopts the new
+// name (case-insensitive lookups follow), a clash with another live user
+// (any casing) is AlreadyExists, and a tombstoned name is free to take.
+func TestIDPUserRename(t *testing.T) {
+	client := startServer(t)
+	ctx := context.Background()
+
+	mk := func(username string) *dbpb.IDPUser {
+		t.Helper()
+		u, err := client.CreateUser(ctx, &dbpb.CreateIDPUserRequest{
+			User: &dbpb.IDPUser{Username: username, PasswordHash: "h", Roles: []string{"user"}},
+		})
+		if err != nil {
+			t.Fatalf("CreateUser %q: %v", username, err)
+		}
+		return u
+	}
+	rename := func(id, username string) (*dbpb.IDPUser, error) {
+		return client.UpdateIDPUser(ctx, &dbpb.UpdateIDPUserRequest{
+			User: &dbpb.IDPUser{Id: id, Username: username},
+		})
+	}
+
+	alice := mk("alice")
+	bob := mk("bob")
+	// Rename alice → Alicia: the new name resolves, the old one does not.
+	renamed, err := rename(alice.GetId(), "Alicia")
+	if err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	if renamed.GetUsername() != "Alicia" {
+		t.Errorf("renamed username = %q, want Alicia", renamed.GetUsername())
+	}
+	if _, err := client.GetIDPUser(ctx, &dbpb.GetIDPUserRequest{Username: "alicia"}); err != nil {
+		t.Errorf("lookup by new name (any casing): %v", err)
+	}
+	if _, err := client.GetIDPUser(ctx, &dbpb.GetIDPUserRequest{Username: "alice"}); status.Code(err) != codes.NotFound {
+		t.Errorf("old name lookup = %v, want NotFound", err)
+	}
+	// Clash with bob (any casing) is AlreadyExists.
+	if _, err := rename(alice.GetId(), "BOB"); status.Code(err) != codes.AlreadyExists {
+		t.Errorf("clash rename = %v, want AlreadyExists", err)
+	}
+	// A tombstoned name is free: delete bob, rename alice onto his name.
+	if _, err := client.DeleteIDPUser(ctx, &dbpb.DeleteIDPUserRequest{Id: bob.GetId()}); err != nil {
+		t.Fatalf("delete bob: %v", err)
+	}
+	if _, err := rename(alice.GetId(), "bob"); err != nil {
+		t.Errorf("rename onto tombstoned name: %v", err)
+	}
+}
+
 // TestIDPUserListingVisibility checks the include_deleted flag on LIST:
 // regular listings hide tombstoned rows; the opt-in view returns them
 // flagged.

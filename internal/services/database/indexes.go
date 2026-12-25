@@ -39,6 +39,11 @@ const (
 	// of the same name (any casing) colliding with the tombstone. Same
 	// liveness-filter precedent as the pipeline index.
 	sourceCredentialLiveNameKeyIndexName = "uk_source_credential_live_name_key"
+	// uk_idp_user_live_username_key enforces the LIVE (non-tombstoned)
+	// uniqueness of id_p_users.username_key. The tombstone is an explicit
+	// DeletedAt column (not gorm.Model's soft delete), so the filter is
+	// `deleted_at IS NULL` on both backends.
+	idpUserLiveUsernameKeyIndexName = "uk_idp_user_live_username_key"
 )
 
 // EnsureIndexes creates the schema objects AutoMigrate cannot express.
@@ -75,7 +80,7 @@ func EnsureIndexes(db *gorm.DB, logger *slog.Logger) error {
 			return fmt.Errorf("database: ensure indexes: %w", err)
 		}
 	}
-	logger.Info("database: supplemental indexes ensured", "indexes", []string{jobExecutionActiveIndexName, jobDefinitionIdentityIndexName, pipelineLiveNameKeyIndexName, sourceCredentialLiveNameKeyIndexName})
+	logger.Info("database: supplemental indexes ensured", "indexes", []string{jobExecutionActiveIndexName, jobDefinitionIdentityIndexName, pipelineLiveNameKeyIndexName, sourceCredentialLiveNameKeyIndexName, idpUserLiveUsernameKeyIndexName})
 	return nil
 }
 
@@ -96,6 +101,9 @@ func supplementalStatements(db *gorm.DB) (stmts []string, ok bool) {
 			fmt.Sprintf(
 				"CREATE UNIQUE INDEX IF NOT EXISTS %s ON source_credentials (name_key) WHERE deleted_at IS NULL",
 				sourceCredentialLiveNameKeyIndexName),
+			fmt.Sprintf(
+				"CREATE UNIQUE INDEX IF NOT EXISTS %s ON id_p_users (username_key) WHERE deleted_at IS NULL",
+				idpUserLiveUsernameKeyIndexName),
 		}, true
 	case "sqlite":
 		return []string{
@@ -111,6 +119,9 @@ func supplementalStatements(db *gorm.DB) (stmts []string, ok bool) {
 			fmt.Sprintf(
 				"CREATE UNIQUE INDEX IF NOT EXISTS %s ON source_credentials (CASE WHEN deleted_at IS NULL THEN 0 ELSE id END, name_key)",
 				sourceCredentialLiveNameKeyIndexName),
+			fmt.Sprintf(
+				"CREATE UNIQUE INDEX IF NOT EXISTS %s ON id_p_users (CASE WHEN deleted_at IS NULL THEN 0 ELSE id END, username_key)",
+				idpUserLiveUsernameKeyIndexName),
 		}, true
 	default:
 		return nil, false

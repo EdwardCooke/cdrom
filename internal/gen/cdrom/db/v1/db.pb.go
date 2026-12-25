@@ -11693,9 +11693,13 @@ func (x *IDPUser) GetUpdatedAt() *timestamppb.Timestamp {
 // CreateIDPUserRequest registers (or updates) a user. Username is the unique
 // key; when a user with the username already exists the profile and roles
 // are updated (and the password hash replaced when a new one is supplied).
+// With fresh set, a tombstoned user of that username is IGNORED: a brand-new
+// row is inserted (new ID, active, no tombstone) instead of updating the
+// deprovisioned one — the admin "create new with the same name" door.
 type CreateIDPUserRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	User          *IDPUser               `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
+	Fresh         bool                   `protobuf:"varint,2,opt,name=fresh,proto3" json:"fresh,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11735,6 +11739,13 @@ func (x *CreateIDPUserRequest) GetUser() *IDPUser {
 		return x.User
 	}
 	return nil
+}
+
+func (x *CreateIDPUserRequest) GetFresh() bool {
+	if x != nil {
+		return x.Fresh
+	}
+	return false
 }
 
 // GetIDPUserRequest locates a user by AT MOST ONE of the mutually-exclusive
@@ -23028,9 +23039,10 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\x1etemporary_password_valid_until\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\x1btemporaryPasswordValidUntil\x12\x1a\n" +
 	"\busername\x18\x10 \x01(\tR\busername\x129\n" +
 	"\n" +
-	"updated_at\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"@\n" +
+	"updated_at\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"V\n" +
 	"\x14CreateIDPUserRequest\x12(\n" +
-	"\x04user\x18\x01 \x01(\v2\x14.cdrom.db.v1.IDPUserR\x04user\"\x89\x01\n" +
+	"\x04user\x18\x01 \x01(\v2\x14.cdrom.db.v1.IDPUserR\x04user\x12\x14\n" +
+	"\x05fresh\x18\x02 \x01(\bR\x05fresh\"\x89\x01\n" +
 	"\x11GetIDPUserRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\busername\x18\x02 \x01(\tR\busername\x12'\n" +

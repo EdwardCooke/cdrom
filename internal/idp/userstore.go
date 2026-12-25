@@ -122,6 +122,11 @@ type UserStore interface {
 	// token's subject) and is born ACTIVE and non-tombstoned; an existing
 	// user's profile and roles are updated. It returns the stored user.
 	Create(ctx context.Context, user *User) (*User, error)
+	// CreateFresh inserts a BRAND-NEW user even when a tombstoned user of
+	// the same username exists (the admin create door: delete then create
+	// new). A live user of that username is still an upsert (callers check
+	// liveness first). It returns the stored user.
+	CreateFresh(ctx context.Context, user *User) (*User, error)
 	// GetByUsername returns the user with the given username (case-
 	// insensitive). A missing user — or a tombstoned one when includeDeleted
 	// is false — returns an error with status.Code == codes.NotFound.
@@ -205,7 +210,17 @@ func NewDBUserStore(db dbpb.DatabaseClient) UserStore {
 }
 
 func (s *dbUserStore) Create(ctx context.Context, user *User) (*User, error) {
-	resp, err := s.db.CreateUser(ctx, &dbpb.CreateIDPUserRequest{User: user.toProto()})
+	return s.create(ctx, user, false)
+}
+
+// CreateFresh inserts a BRAND-NEW row even when a tombstoned user of the
+// same username exists (the admin create door: delete then create new).
+func (s *dbUserStore) CreateFresh(ctx context.Context, user *User) (*User, error) {
+	return s.create(ctx, user, true)
+}
+
+func (s *dbUserStore) create(ctx context.Context, user *User, fresh bool) (*User, error) {
+	resp, err := s.db.CreateUser(ctx, &dbpb.CreateIDPUserRequest{User: user.toProto(), Fresh: fresh})
 	if err != nil {
 		return nil, fmt.Errorf("idp: create user: %w", err)
 	}

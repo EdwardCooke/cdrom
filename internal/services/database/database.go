@@ -155,6 +155,12 @@ func Migrate(db *gorm.DB, logger *slog.Logger) error {
 	if err := dropLegacySourceCredentialNameIndex(db); err != nil {
 		return fmt.Errorf("database: migrate: %w", err)
 	}
+	if err := backfillIDPUserUsernameKeys(db); err != nil {
+		return fmt.Errorf("database: migrate: %w", err)
+	}
+	if err := dropLegacyIDPUserUsernameIndex(db); err != nil {
+		return fmt.Errorf("database: migrate: %w", err)
+	}
 	if err := EnsureIndexes(db, logger); err != nil {
 		return fmt.Errorf("database: migrate: %w", err)
 	}
@@ -216,6 +222,34 @@ func backfillSourceCredentialNameKeys(db *gorm.DB) error {
 // the authority now. Idempotent: DROP INDEX IF EXISTS on both backends.
 func dropLegacySourceCredentialNameIndex(db *gorm.DB) error {
 	return db.Exec("DROP INDEX IF EXISTS idx_source_credentials_name").Error
+}
+
+// backfillIDPUserUsernameKeys derives username_key from username for rows
+// that predate the column (added with a ” default so SQLite could ALTER it
+// in). Idempotent: only rows whose key is empty or stale are touched.
+func backfillIDPUserUsernameKeys(db *gorm.DB) error {
+	var users []models.IDPUser
+	if err := db.Select("id", "username", "username_key").Find(&users).Error; err != nil {
+		return err
+	}
+	for _, user := range users {
+		if want := strings.ToLower(strings.TrimSpace(user.Username)); user.UsernameKey != want {
+			if err := db.Model(&models.IDPUser{}).Where("id = ?", user.ID).Update("username_key", want).Error; err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// dropLegacyIDPUserUsernameIndex removes the pre-username_key UNIQUE index
+// on id_p_users.username (idx_id_p_users_username, from the old `uniqueIndex`
+// tag on Username). AutoMigrate never drops indexes that disappear from the
+// struct, so without this the tombstoned rows keep blocking a fresh create
+// of the same username — the live-name index on username_key is the
+// authority now. Idempotent: DROP INDEX IF EXISTS on both backends.
+func dropLegacyIDPUserUsernameIndex(db *gorm.DB) error {
+	return db.Exec("DROP INDEX IF EXISTS idx_id_p_users_username").Error
 }
 
 // Close closes the underlying database connection pool.

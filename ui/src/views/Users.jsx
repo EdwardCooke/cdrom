@@ -1,8 +1,9 @@
 import React, {useEffect, useState} from 'react';
 import {Banner, Button, Checkbox, TextInput} from '@primer/react';
-import {PersonIcon, PlusIcon, SyncIcon, TrashIcon} from '@primer/octicons-react';
+import {PersonIcon, PlusIcon, SyncIcon} from '@primer/octicons-react';
 import {navigate, onRouteChange, parsePath} from '../lib/router';
 import {ListPager, ListSearch, SortableHeader, filterItems, paginate, readStoredPageSize, sortItems, storePageSize} from '../components/ListControls';
+import UserDeleteCard from '../components/UserDeleteCard';
 
 // User management (F-28): the admin surface for the local user directory. The
 // API surface: GET /api/users (list; ?include_deleted=true for tombstoned),
@@ -93,7 +94,8 @@ function UserForm({existing, roles, onSaved, onCancel}) {
   }
 
   return (
-    <form className="create-form" onSubmit={submit}>
+    <>
+    <form className="create-form" onSubmit={submit} autoComplete="off">
       <div className="page-heading">
         <div>
           <div className="eyebrow">ADMIN / USERS / {existing ? 'EDIT' : 'NEW'}</div>
@@ -115,13 +117,20 @@ function UserForm({existing, roles, onSaved, onCancel}) {
             <label htmlFor="user-username">Username</label>
             <TextInput
               id="user-username"
+              name="cdrom-username"
+              autoComplete="off"
+              data-1p-ignore="true"
+              data-lpignore="true"
+              data-form-type="other"
+              data-brave-password-manager-ignore="true"
+              data-proton-pass-ignore="true"
+              data-bitwarden-ignore="true"
               value={username}
               onChange={event => setUsername(event.target.value)}
               placeholder="e.g. jdoe"
-              disabled={Boolean(existing)}
-              required={!existing}
+              required
             />
-            {existing && <span className="field-hint">The username is the user's unique login identifier.</span>}
+            {existing && <span className="field-hint">The username is the user's unique login identifier (case-insensitive).</span>}
           </div>
           <div className="field-row">
             <div className="field">
@@ -143,6 +152,14 @@ function UserForm({existing, roles, onSaved, onCancel}) {
             <TextInput
               id="user-password"
               type="password"
+              name="cdrom-password"
+              autoComplete="off"
+              data-1p-ignore="true"
+              data-lpignore="true"
+              data-form-type="other"
+              data-brave-password-manager-ignore="true"
+              data-proton-pass-ignore="true"
+              data-bitwarden-ignore="true"
               value={password}
               onChange={event => setPassword(event.target.value)}
               placeholder={existing ? '••••••••  (leave blank to keep)' : 'e.g. a strong password'}
@@ -175,6 +192,22 @@ function UserForm({existing, roles, onSaved, onCancel}) {
         </Button>
       </div>
     </form>
+    {/* The DANGER ZONE, at the bottom like the pipeline settings page: the
+        destructive remove lives apart from the routine configuration above.
+        Rendered OUTSIDE the form (the delete card carries its own dialog).
+        Hidden for SCIM-managed users (the directory owns their lifecycle)
+        and for already-deprovisioned users. */}
+    {existing && !scimManaged && !userDeletedAt(existing) && (
+      <div className="danger-zone">
+        <h2 className="danger-zone-heading">Danger</h2>
+        <UserDeleteCard
+          id={userId(existing)}
+          username={userUsername(existing)}
+          onDeleted={() => onSaved()}
+        />
+      </div>
+    )}
+    </>
   );
 }
 
@@ -184,8 +217,6 @@ function Users({systemInfo}) {
   const [status, setStatus] = useState('loading');
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
-  const [deleting, setDeleting] = useState('');
-  const [actionError, setActionError] = useState('');
   const [route, setRoute] = useState(() => parsePath(window.location.pathname));
   useEffect(() => onRouteChange(setRoute), []);
   const view = route.view === 'new' ? 'new' : route.view === 'edit' ? route.id : null;
@@ -246,24 +277,6 @@ function Users({systemInfo}) {
     return () => controller.abort();
   }, [revision]);
 
-  async function remove(user) {
-    const id = userId(user);
-    setDeleting(id);
-    setActionError('');
-    try {
-      const response = await fetch(`/api/users/${encodeURIComponent(id)}`, {method: 'DELETE'});
-      if (!response.ok) {
-        const detail = await response.json().catch(() => null);
-        throw new Error(detail?.error || `Request failed (${response.status})`);
-      }
-      setRevision(value => value + 1);
-    } catch (reason) {
-      setActionError(reason.message);
-    } finally {
-      setDeleting('');
-    }
-  }
-
   if (view) {
     const existing = view === 'new' ? null : users.find(user => String(userId(user)) === view) || null;
     return (
@@ -321,8 +334,6 @@ function Users({systemInfo}) {
         </Banner>
       )}
 
-      {actionError && <Banner variant="critical" title={actionError} onDismiss={() => setActionError('')}/>}
-
       <div className="section-heading"><h2>All users</h2>{status === 'ready' && <span className="count">{users.length}</span>}</div>
 
       {status === 'ready' && users.length > 0 && (
@@ -373,9 +384,26 @@ function Users({systemInfo}) {
           const username = userUsername(user);
           const deleted = Boolean(userDeletedAt(user));
           return (
-            <div className="pipeline-row user-row" key={id}>
+            <div className="pipeline-row user-row row-linked" key={id}>
               <span className="pipeline-icon"><PersonIcon size={16} /></span>
-              <div className="user-cell user-cell-username"><strong>{username}</strong></div>
+              <div className="user-cell user-cell-username">
+                {/* STRETCHED LINK (the pipelines-list pattern): the USERNAME
+                    is a real anchor (modifier-clicks / middle-click work),
+                    stretched over the WHOLE ROW by ::after — the pointer
+                    target is the entire row. Plain left-clicks are
+                    intercepted for SPA-speed navigation. */}
+                <a
+                  className="stretch-link"
+                  href={`/users/${encodeURIComponent(id)}`}
+                  onClick={event => {
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    navigate({page: 'users', view: 'edit', id: String(id)});
+                  }}
+                >
+                  <strong>{username}</strong>
+                </a>
+              </div>
               <div className="user-cell user-cell-name">{name || <span className="user-cell-empty">—</span>}</div>
               <div className="user-cell user-cell-email">{userEmail(user) || <span className="user-cell-empty">—</span>}</div>
               <div className="user-cell user-cell-roles">
@@ -387,14 +415,6 @@ function Users({systemInfo}) {
                 {userProvisioned(user) && <span className="kind-chip">scim</span>}
                 {deleted && <span className="kind-chip">deprovisioned</span>}
                 {!deleted && userActive(user) === false && <span className="kind-chip">inactive</span>}
-              </div>
-              <div className="source-actions">
-                <Button size="small" onClick={() => navigate({page: 'users', view: 'edit', id: String(id)})}>Edit</Button>
-                {!scimEnabled && !deleted && (
-                  <Button size="small" variant="danger" leadingVisual={TrashIcon} disabled={deleting === String(id)} onClick={() => remove(user)}>
-                    {deleting === String(id) ? 'Removing…' : 'Remove'}
-                  </Button>
-                )}
               </div>
             </div>
           );

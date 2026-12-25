@@ -508,7 +508,9 @@ func (s *GRPCServer) CreateUser(ctx context.Context, req *idppb.CreateUserReques
 	if username == "" || req.GetPassword() == "" {
 		return nil, status.Error(codes.InvalidArgument, "username and password are required")
 	}
-	if _, err := s.users.GetByUsername(ctx, username, true); err == nil {
+	// A LIVE user of that username blocks the create; a tombstoned one does
+	// not — the new user is a brand-new row (fresh), not a revival.
+	if _, err := s.users.GetByUsername(ctx, username, false); err == nil {
 		return nil, status.Error(codes.AlreadyExists, "a user with that username already exists")
 	} else if status.Code(err) != codes.NotFound {
 		return nil, status.Errorf(codes.Internal, "idp: look up user: %v", err)
@@ -517,7 +519,7 @@ func (s *GRPCServer) CreateUser(ctx context.Context, req *idppb.CreateUserReques
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "idp: hash password: %v", err)
 	}
-	user, err := s.users.Create(ctx, &User{
+	user, err := s.users.CreateFresh(ctx, &User{
 		Username:     username,
 		FirstName:    req.GetFirstName(),
 		LastName:     req.GetLastName(),

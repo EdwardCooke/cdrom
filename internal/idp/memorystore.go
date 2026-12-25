@@ -113,14 +113,24 @@ func NewMemoryUserStore() *MemoryUserStore {
 // Create registers (or updates) a user, keyed by USERNAME (the unique login
 // identifier, F-28.4). A new user is given a stable random ID; an existing
 // user's profile and roles are updated.
-func (s *MemoryUserStore) Create(_ context.Context, user *User) (*User, error) {
+func (s *MemoryUserStore) Create(ctx context.Context, user *User) (*User, error) {
+	return s.create(ctx, user, false)
+}
+
+// CreateFresh inserts a brand-new user even when a tombstoned user of the
+// same username exists; a LIVE user of that username still upserts.
+func (s *MemoryUserStore) CreateFresh(ctx context.Context, user *User) (*User, error) {
+	return s.create(ctx, user, true)
+}
+
+func (s *MemoryUserStore) create(ctx context.Context, user *User, fresh bool) (*User, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if user.Username == "" {
 		return nil, status.Error(codes.InvalidArgument, "username is required")
 	}
 	key := strings.ToLower(user.Username)
-	if existing, ok := s.byUser[key]; ok {
+	if existing, ok := s.byUser[key]; ok && !(fresh && existing.DeletedAt != nil) {
 		existing.FirstName = user.FirstName
 		existing.LastName = user.LastName
 		existing.Email = user.Email
@@ -355,11 +365,14 @@ func (s *MemoryUserStore) Update(_ context.Context, user *User) (*User, error) {
 		existing.Email = user.Email
 	}
 	// Username is mutable-but-UNIQUE (F-28.4): a rename onto another user's
-	// username is AlreadyExists.
+	// username is AlreadyExists. Drop the stale index entry for the OLD
+	// username before adopting the new one (index() adds; it never removes —
+	// leaving the old key would let the retired name keep resolving).
 	if nu := user.Username; nu != "" && !strings.EqualFold(nu, existing.Username) {
 		if other, taken := s.byUser[strings.ToLower(nu)]; taken && other.ID != existing.ID {
 			return nil, status.Error(codes.AlreadyExists, "a user with that username already exists")
 		}
+		delete(s.byUser, strings.ToLower(existing.Username))
 		existing.Username = nu
 		s.index(existing)
 	}
