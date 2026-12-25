@@ -203,9 +203,9 @@ const (
 	// ActionEnvironment* are the environment management actions (F-17): creating,
 	// updating, or deleting an environment (a named deployment target that
 	// carries approval + automation policy).
-	ActionEnvironmentCreate = "environment.create"
-	ActionEnvironmentUpdate = "environment.update"
-	ActionEnvironmentDelete = "environment.delete"
+	ActionEnvironmentCreate  = "environment.create"
+	ActionEnvironmentUpdate  = "environment.update"
+	ActionEnvironmentDelete  = "environment.delete"
 	ActionEnvironmentRestore = "environment.restore"
 	ActionEnvironmentReorder = "environment.reorder"
 	// ActionRunProceed is a user's excuplicit proceed call that releases a run

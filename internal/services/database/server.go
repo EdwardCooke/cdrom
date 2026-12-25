@@ -4173,12 +4173,13 @@ func (s *Server) DeleteAgent(ctx context.Context, req *dbpb.DeleteAgentRequest) 
 // of colliding on the unique index. A brand-new name joins the END of the
 // display order (max + 1), so existing ranks never shift on create.
 func (s *Server) CreateEnvironment(ctx context.Context, req *dbpb.CreateEnvironmentRequest) (*dbpb.Environment, error) {
-	if req.GetName() == "" {
+	name := models.NormalizeEnvironmentName(req.GetName())
+	if name == "" {
 		return nil, status.Error(codes.InvalidArgument, "environment name is required")
 	}
 	db := s.db.WithContext(ctx)
 	var env models.Environment
-	err := db.Unscoped().Where("name = ?", req.GetName()).First(&env).Error
+	err := db.Unscoped().Where("name = ?", name).First(&env).Error
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, grpcErr(err)
 	}
@@ -4188,7 +4189,7 @@ func (s *Server) CreateEnvironment(ctx context.Context, req *dbpb.CreateEnvironm
 			return nil, grpcErr(err)
 		}
 		env = models.Environment{
-			Name:             req.GetName(),
+			Name:             name,
 			Description:      req.GetDescription(),
 			TargetGroup:      req.GetTargetGroup(),
 			RequiresApproval: req.GetRequiresApproval(),
@@ -4236,7 +4237,7 @@ func (s *Server) CreateEnvironment(ctx context.Context, req *dbpb.CreateEnvironm
 func (s *Server) GetEnvironment(ctx context.Context, req *dbpb.GetEnvironmentRequest) (*dbpb.Environment, error) {
 	db := s.db.WithContext(ctx)
 	var env models.Environment
-	if err := db.Where("name = ?", req.GetName()).First(&env).Error; err != nil {
+	if err := db.Where("name = ?", models.NormalizeEnvironmentName(req.GetName())).First(&env).Error; err != nil {
 		return nil, grpcErr(err)
 	}
 	// Hydrate the environment's labels (F-29) from the Label table.
@@ -4255,7 +4256,7 @@ func validateDefinitionEnvironments(tx *gorm.DB, defs []models.JobDefinition) er
 	for _, def := range defs {
 		if def.Environment != "" && !seen[def.Environment] {
 			seen[def.Environment] = true
-			wanted = append(wanted, def.Environment)
+			wanted = append(wanted, models.NormalizeEnvironmentName(def.Environment))
 		}
 	}
 	if len(wanted) == 0 {
@@ -4288,7 +4289,7 @@ func validateDefinitionEnvironments(tx *gorm.DB, defs []models.JobDefinition) er
 func (s *Server) ListEnvironments(ctx context.Context, req *dbpb.ListEnvironmentsRequest) (*dbpb.ListEnvironmentsResponse, error) {
 	query := s.db.WithContext(ctx).Model(&models.Environment{})
 	if req.GetNamePrefix() != "" {
-		query = query.Where("name LIKE ?", req.GetNamePrefix()+"%")
+		query = query.Where("name LIKE ?", models.NormalizeEnvironmentName(req.GetNamePrefix())+"%")
 	}
 	var envs []models.Environment
 	if err := query.Order("position ASC, name ASC").Find(&envs).Error; err != nil {
@@ -4317,7 +4318,8 @@ func (s *Server) ReorderEnvironments(ctx context.Context, req *dbpb.ReorderEnvir
 	// unknowns and repeats), then the rest in their current order.
 	ranked := make([]models.Environment, 0, len(envs))
 	seen := make(map[string]bool, len(req.GetNames()))
-	for _, name := range req.GetNames() {
+	for _, rawName := range req.GetNames() {
+		name := models.NormalizeEnvironmentName(rawName)
 		if seen[name] {
 			continue
 		}
@@ -4355,12 +4357,12 @@ func (s *Server) ReorderEnvironments(ctx context.Context, req *dbpb.ReorderEnvir
 // approval policy, and automation policy. A missing environment returns
 // NotFound.
 func (s *Server) UpdateEnvironment(ctx context.Context, req *dbpb.UpdateEnvironmentRequest) (*dbpb.Environment, error) {
-	if req.GetName() == "" {
+	if models.NormalizeEnvironmentName(req.GetName()) == "" {
 		return nil, status.Error(codes.InvalidArgument, "environment name is required")
 	}
 	db := s.db.WithContext(ctx)
 	var env models.Environment
-	if err := db.Where("name = ?", req.GetName()).First(&env).Error; err != nil {
+	if err := db.Where("name = ?", models.NormalizeEnvironmentName(req.GetName())).First(&env).Error; err != nil {
 		return nil, grpcErr(err)
 	}
 	updates := map[string]any{
@@ -4396,7 +4398,7 @@ func (s *Server) UpdateEnvironment(ctx context.Context, req *dbpb.UpdateEnvironm
 // name revives it exactly as it was. Deleting an already-deleted (or
 // missing) environment returns NotFound.
 func (s *Server) DeleteEnvironment(ctx context.Context, req *dbpb.DeleteEnvironmentRequest) (*emptypb.Empty, error) {
-	result := s.db.WithContext(ctx).Where("name = ?", req.GetName()).Delete(&models.Environment{})
+	result := s.db.WithContext(ctx).Where("name = ?", models.NormalizeEnvironmentName(req.GetName())).Delete(&models.Environment{})
 	if result.Error != nil {
 		return nil, grpcErr(result.Error)
 	}
@@ -4413,7 +4415,7 @@ func (s *Server) RestoreEnvironment(ctx context.Context, req *dbpb.RestoreEnviro
 	db := s.db.WithContext(ctx)
 	var env models.Environment
 	// Unscoped: the tombstoned row is invisible to a scoped query.
-	if err := db.Unscoped().Where("name = ?", req.GetName()).First(&env).Error; err != nil {
+	if err := db.Unscoped().Where("name = ?", models.NormalizeEnvironmentName(req.GetName())).First(&env).Error; err != nil {
 		return nil, grpcErr(err)
 	}
 	if env.DeletedAt.Time.IsZero() {
@@ -4435,7 +4437,7 @@ func (s *Server) RestoreEnvironment(ctx context.Context, req *dbpb.RestoreEnviro
 func (s *Server) GetDeletedEnvironment(ctx context.Context, req *dbpb.GetDeletedEnvironmentRequest) (*dbpb.Environment, error) {
 	db := s.db.WithContext(ctx)
 	var env models.Environment
-	if err := db.Unscoped().Where("name = ?", req.GetName()).First(&env).Error; err != nil {
+	if err := db.Unscoped().Where("name = ?", models.NormalizeEnvironmentName(req.GetName())).First(&env).Error; err != nil {
 		return nil, grpcErr(err)
 	}
 	if env.DeletedAt.Time.IsZero() {
@@ -4450,6 +4452,7 @@ func (s *Server) GetDeletedEnvironment(ctx context.Context, req *dbpb.GetDeleted
 // This is how the API resolves an environment to its target agents when it
 // dispatches a job targeting the environment.
 func (s *Server) ListAgentsByEnvironment(ctx context.Context, req *dbpb.ListAgentsByEnvironmentRequest) (*dbpb.ListAgentsResponse, error) {
+	req = &dbpb.ListAgentsByEnvironmentRequest{Environment: models.NormalizeEnvironmentName(req.GetEnvironment())}
 	if req.GetEnvironment() == "" {
 		return nil, status.Error(codes.InvalidArgument, "environment is required")
 	}

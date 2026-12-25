@@ -6,10 +6,20 @@
 package models
 
 import (
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
 )
+
+// NormalizeEnvironmentName canonicalizes an environment name (F-17):
+// environment names are CASE-INSENSITIVE, stored lowercase everywhere
+// (Environment rows, job definitions, job instances, agent memberships,
+// version snapshots). "Production" and "production" are the same
+// environment. Empty stays empty.
+func NormalizeEnvironmentName(name string) string {
+	return strings.ToLower(strings.TrimSpace(name))
+}
 
 // Parameter is a named, typed input a pipeline declares (F-10): a name, an
 // optional default value, and an optional description. A run supplies
@@ -1761,7 +1771,8 @@ type Agent struct {
 type Environment struct {
 	gorm.Model
 	// Name is the environment's unique name (e.g. "dev", "staging", "prod",
-	// "prod-auto").
+	// "prod-auto"). Case-insensitive: stored lowercase (NormalizeEnvironmentName),
+	// so "Production" and "production" are the same environment.
 	Name string `gorm:"uniqueIndex;not null" json:"name"`
 	// Description is a human-readable description of the environment.
 	Description string `json:"description"`
