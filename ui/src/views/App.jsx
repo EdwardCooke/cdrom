@@ -1,10 +1,11 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {BaseStyles, Button, ThemeProvider} from '@primer/react';
 import {SelectPicker} from '../components/SelectPicker';
-import {GitBranchIcon, KeyIcon, LockIcon, OrganizationIcon, PackageIcon, PersonIcon, PlusIcon, RocketIcon, ShieldIcon, ShieldLockIcon, SyncIcon} from '@primer/octicons-react';
+import {DashboardIcon, GitBranchIcon, KeyIcon, LockIcon, OrganizationIcon, PackageIcon, PersonIcon, PlusIcon, RocketIcon, ShieldIcon, ShieldLockIcon, SyncIcon} from '@primer/octicons-react';
 import Auth from './Auth';
 import CreatePipeline from './CreatePipeline';
 import Environments from './Environments';
+import Overview from './Overview';
 import {ListSearch, filterItems} from '../components/ListControls';
 import {PipelineSource} from '../components/PipelineSource';
 import Roles, {RoleBindings} from './Roles';
@@ -148,6 +149,14 @@ export default function App() {
                 </button>
                 <button
                   type="button"
+                  className={route.page === 'overview' ? 'nav-item nav-current' : 'nav-item'}
+                  aria-current={route.page === 'overview' ? 'page' : undefined}
+                  onClick={() => navigate({page: 'overview'})}
+                >
+                  <DashboardIcon size={16} /> Overview
+                </button>
+                <button
+                  type="button"
                   className={route.page === 'credentials' ? 'nav-item nav-current' : 'nav-item'}
                   aria-current={route.page === 'credentials' ? 'page' : undefined}
                   onClick={() => navigate({page: 'credentials'})}
@@ -208,7 +217,9 @@ export default function App() {
               </nav>
             </aside>
             <main className="main">
-              {route.page === 'credentials' ? (
+              {route.page === 'overview' ? (
+                <Overview />
+              ) : route.page === 'credentials' ? (
                 <SourceCredentials />
               ) : route.page === 'users' ? (
                 <Users systemInfo={systemInfo} />

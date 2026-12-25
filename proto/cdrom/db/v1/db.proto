@@ -835,6 +835,12 @@ service Database {
   // ListEnvironments returns every environment, optionally filtered by name
   // prefix.
   rpc ListEnvironments(ListEnvironmentsRequest) returns (ListEnvironmentsResponse);
+  // Overview returns the deployment board in ONE round trip: every
+  // environment column plus, per pipeline, one cell per column classifying
+  // the newest run that touched that environment (deploying / gated /
+  // failed / deployed / idle). The API exposes it as GET /api/overview so
+  // the UI does not fan out one runs request per pipeline.
+  rpc Overview(OverviewRequest) returns (OverviewResponse);
   // UpdateEnvironment edits an environment's description, target group,
   // approval policy, and automation policy. A missing environment returns
   // NotFound.
@@ -3340,6 +3346,49 @@ message UpdateEnvironmentRequest {
   // labels, when present, replaces the environment's labels (F-29). When absent
   // the environment's labels are left unchanged.
   map<string, string> labels = 6;
+}
+
+// OverviewRequest is the (empty) request for Overview; it is present so the
+// RPC has a request message and can grow filters later.
+message OverviewRequest {}
+
+// OverviewCell is one pipeline × environment square on the deployment board:
+// the state of the newest run that touched the environment, and the run
+// itself when one qualifies (idle cells carry no run).
+message OverviewCell {
+  // environment is the column's name; "general" is the synthetic column for
+  // jobs that target no environment.
+  string environment = 1;
+  // state is the cell's classification: "deploying", "gated", "failed",
+  // "deployed", or "idle".
+  string state = 2;
+  // run is the deciding run (the newest run touching the environment whose
+  // jobs reached a decisive state); absent for idle cells.
+  PipelineRun run = 3;
+}
+
+// OverviewRow is one pipeline's board row: the pipeline itself plus one cell
+// per environment column, in the same order as OverviewResponse.environments.
+message OverviewRow {
+  // pipeline is the pipeline the row describes (slimmed: id, name,
+  // description, labels, disabled — no job definitions, triggers, or
+  // secrets).
+  Pipeline pipeline = 1;
+  // cells has one entry per environment column, in the same order as
+  // OverviewResponse.environments.
+  repeated OverviewCell cells = 2;
+}
+
+// OverviewResponse is the whole deployment board: the environment columns
+// (real environments, alphabetically, plus the synthetic "general" column
+// first when any job targets no environment) and one row per pipeline,
+// sorted by pipeline name.
+message OverviewResponse {
+  // environments are the board's column names, in display order: "general"
+  // first when present, then the real environments alphabetically.
+  repeated string environments = 1;
+  // rows has one entry per pipeline, sorted by pipeline name.
+  repeated OverviewRow rows = 2;
 }
 
 message DeleteEnvironmentRequest {

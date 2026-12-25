@@ -1,0 +1,190 @@
+package database
+
+import (
+	"context"
+	"sort"
+	"time"
+
+	dbpb "cdrom/internal/gen/cdrom/db/v1"
+	"cdrom/internal/models"
+)
+
+// Overview builds the deployment board in one shot: every environment
+// column plus, per pipeline, one cell per column classifying the newest run
+// that touched that environment. Four bulk reads (pipelines, environments,
+// jobs, runs) feed a pure in-memory classification, replacing the UI's former
+// fan-out of one runs request per pipeline.
+//
+// Classification mirrors the board's long-standing rule: walk a column's
+// runs newest-first (by started_at) and take the first DECISIVE one —
+// running → deploying, gated (awaiting_approval / awaiting_proceed /
+// parked) → gated, failed / timed_out → failed, succeeded → deployed.
+// Pending, cancelled, and skipped runs are walked past (an older deployed
+// release still stands); no decisive run → idle. Columns are the real
+// environments (alphabetical) plus a synthetic "general" column, first,
+// when any job targets no environment.
+func (s *Server) Overview(ctx context.Context, _ *dbpb.OverviewRequest) (*dbpb.OverviewResponse, error) {
+	db := s.db.WithContext(ctx)
+
+	var pipelines []models.Pipeline
+	if err := db.Order("id").Find(&pipelines).Error; err != nil {
+		return nil, grpcErr(err)
+	}
+	var environments []models.Environment
+	if err := db.Order("name").Find(&environments).Error; err != nil {
+		return nil, grpcErr(err)
+	}
+	var jobs []models.Job
+	if err := db.Order("id").Find(&jobs).Error; err != nil {
+		return nil, grpcErr(err)
+	}
+	var runs []models.PipelineRun
+	if err := db.Order("id DESC").Find(&runs).Error; err != nil {
+		return nil, grpcErr(err)
+	}
+
+	columns := overviewColumns(environments, jobs)
+	runsByID := make(map[uint]*models.PipelineRun, len(runs))
+	for i := range runs {
+		runsByID[runs[i].ID] = &runs[i]
+	}
+	jobsByPipeline := make(map[uint][]models.Job)
+	for _, job := range jobs {
+		if job.PipelineID != nil {
+			jobsByPipeline[*job.PipelineID] = append(jobsByPipeline[*job.PipelineID], job)
+		}
+	}
+
+	response := &dbpb.OverviewResponse{Environments: columns}
+	for i := range pipelines {
+		pipeline := &pipelines[i]
+		cells := make([]*dbpb.OverviewCell, 0, len(columns))
+		for _, column := range columns {
+			cell := overviewClassify(column, jobsByPipeline[pipeline.ID], runsByID)
+			cells = append(cells, cell)
+		}
+		row := &dbpb.OverviewRow{Pipeline: s.slimOverviewPipeline(ctx, pipeline), Cells: cells}
+		response.Rows = append(response.Rows, row)
+	}
+	sort.SliceStable(response.Rows, func(i, j int) bool {
+		return response.Rows[i].Pipeline.GetName() < response.Rows[j].Pipeline.GetName()
+	})
+	return response, nil
+}
+
+// overviewColumns derives the board's columns: "general" first when any job
+// targets no environment, then the real environments alphabetically (plus
+// any environment named only by jobs, which sorts in naturally).
+func overviewColumns(environments []models.Environment, jobs []models.Job) []string {
+	names := make(map[string]bool)
+	hasGeneral := false
+	for _, job := range jobs {
+		if job.Environment == "" {
+			hasGeneral = true
+		} else {
+			names[job.Environment] = true
+		}
+	}
+	for _, env := range environments {
+		names[env.Name] = true
+	}
+	ordered := make([]string, 0, len(names)+1)
+	if hasGeneral {
+		ordered = append(ordered, "general")
+	}
+	rest := make([]string, 0, len(names))
+	for name := range names {
+		rest = append(rest, name)
+	}
+	sort.Strings(rest)
+	return append(ordered, rest...)
+}
+
+// overviewClassify classifies one pipeline's jobs in one column into a cell
+// state, walking the column's runs newest-first until a decisive one.
+func overviewClassify(column string, pipelineJobs []models.Job, runsByID map[uint]*models.PipelineRun) *dbpb.OverviewCell {
+	type runBucket struct {
+		run      *models.PipelineRun
+		statuses []models.JobStatus
+	}
+	buckets := make(map[uint]*runBucket)
+	for _, job := range pipelineJobs {
+		columnMatch := (column == "general" && job.Environment == "") ||
+			(column != "general" && job.Environment == column)
+		if !columnMatch || job.RunID == nil {
+			continue
+		}
+		run, ok := runsByID[*job.RunID]
+		if !ok {
+			continue
+		}
+		bucket := buckets[*job.RunID]
+		if bucket == nil {
+			bucket = &runBucket{run: run}
+			buckets[*job.RunID] = bucket
+		}
+		bucket.statuses = append(bucket.statuses, job.Status)
+	}
+	ordered := make([]*runBucket, 0, len(buckets))
+	for _, bucket := range buckets {
+		ordered = append(ordered, bucket)
+	}
+	sort.SliceStable(ordered, func(i, j int) bool {
+		return overviewRunStartedAt(ordered[i].run).After(overviewRunStartedAt(ordered[j].run))
+	})
+	for _, bucket := range ordered {
+		state := ""
+		switch {
+		case overviewAnyStatus(bucket.statuses, models.JobStatusRunning):
+			state = "deploying"
+		case overviewAnyStatus(bucket.statuses, models.JobStatusAwaitingApproval, models.JobStatusAwaitingProceed, models.JobStatusParked):
+			state = "gated"
+		case overviewAnyStatus(bucket.statuses, models.JobStatusFailed, models.JobStatusTimedOut):
+			state = "failed"
+		case overviewAnyStatus(bucket.statuses, models.JobStatusSucceeded):
+			state = "deployed"
+		}
+		if state != "" {
+			return &dbpb.OverviewCell{Environment: column, State: state, Run: toProtoRun(bucket.run)}
+		}
+		// pending / cancelled / skipped: keep looking at older runs.
+	}
+	return &dbpb.OverviewCell{Environment: column, State: "idle"}
+}
+
+// overviewRunStartedAt returns a run's start time for ordering (zero when
+// unset, so a never-started run sorts oldest).
+func overviewRunStartedAt(run *models.PipelineRun) time.Time {
+	if run.StartedAt != nil {
+		return *run.StartedAt
+	}
+	return time.Time{}
+}
+
+// overviewAnyStatus reports whether any status in the list equals one of the
+// wanted statuses.
+func overviewAnyStatus(statuses []models.JobStatus, wanted ...models.JobStatus) bool {
+	for _, status := range statuses {
+		for _, want := range wanted {
+			if status == want {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// slimOverviewPipeline projects a pipeline onto the board's slim shape: id,
+// name, description, labels, and disabled only — no job definitions,
+// triggers, params, secrets, or sources. Labels are hydrated from the Label
+// table (the same source ListPipelines uses).
+func (s *Server) slimOverviewPipeline(ctx context.Context, pipeline *models.Pipeline) *dbpb.Pipeline {
+	s.hydratePipelineLabels(ctx, pipeline)
+	return &dbpb.Pipeline{
+		Id:          int64(pipeline.ID),
+		Name:        pipeline.Name,
+		Description: pipeline.Description,
+		Labels:      pipeline.Labels,
+		Disabled:    pipeline.Disabled,
+	}
+}

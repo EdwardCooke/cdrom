@@ -185,6 +185,7 @@ const (
 	Database_CreateEnvironment_FullMethodName               = "/cdrom.db.v1.Database/CreateEnvironment"
 	Database_GetEnvironment_FullMethodName                  = "/cdrom.db.v1.Database/GetEnvironment"
 	Database_ListEnvironments_FullMethodName                = "/cdrom.db.v1.Database/ListEnvironments"
+	Database_Overview_FullMethodName                        = "/cdrom.db.v1.Database/Overview"
 	Database_UpdateEnvironment_FullMethodName               = "/cdrom.db.v1.Database/UpdateEnvironment"
 	Database_DeleteEnvironment_FullMethodName               = "/cdrom.db.v1.Database/DeleteEnvironment"
 	Database_ListAgentsByEnvironment_FullMethodName         = "/cdrom.db.v1.Database/ListAgentsByEnvironment"
@@ -1010,6 +1011,12 @@ type DatabaseClient interface {
 	// ListEnvironments returns every environment, optionally filtered by name
 	// prefix.
 	ListEnvironments(ctx context.Context, in *ListEnvironmentsRequest, opts ...grpc.CallOption) (*ListEnvironmentsResponse, error)
+	// Overview returns the deployment board in ONE round trip: every
+	// environment column plus, per pipeline, one cell per column classifying
+	// the newest run that touched that environment (deploying / gated /
+	// failed / deployed / idle). The API exposes it as GET /api/overview so
+	// the UI does not fan out one runs request per pipeline.
+	Overview(ctx context.Context, in *OverviewRequest, opts ...grpc.CallOption) (*OverviewResponse, error)
 	// UpdateEnvironment edits an environment's description, target group,
 	// approval policy, and automation policy. A missing environment returns
 	// NotFound.
@@ -2763,6 +2770,16 @@ func (c *databaseClient) ListEnvironments(ctx context.Context, in *ListEnvironme
 	return out, nil
 }
 
+func (c *databaseClient) Overview(ctx context.Context, in *OverviewRequest, opts ...grpc.CallOption) (*OverviewResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OverviewResponse)
+	err := c.cc.Invoke(ctx, Database_Overview_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *databaseClient) UpdateEnvironment(ctx context.Context, in *UpdateEnvironmentRequest, opts ...grpc.CallOption) (*Environment, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Environment)
@@ -3739,6 +3756,12 @@ type DatabaseServer interface {
 	// ListEnvironments returns every environment, optionally filtered by name
 	// prefix.
 	ListEnvironments(context.Context, *ListEnvironmentsRequest) (*ListEnvironmentsResponse, error)
+	// Overview returns the deployment board in ONE round trip: every
+	// environment column plus, per pipeline, one cell per column classifying
+	// the newest run that touched that environment (deploying / gated /
+	// failed / deployed / idle). The API exposes it as GET /api/overview so
+	// the UI does not fan out one runs request per pipeline.
+	Overview(context.Context, *OverviewRequest) (*OverviewResponse, error)
 	// UpdateEnvironment edits an environment's description, target group,
 	// approval policy, and automation policy. A missing environment returns
 	// NotFound.
@@ -4336,6 +4359,9 @@ func (UnimplementedDatabaseServer) GetEnvironment(context.Context, *GetEnvironme
 }
 func (UnimplementedDatabaseServer) ListEnvironments(context.Context, *ListEnvironmentsRequest) (*ListEnvironmentsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListEnvironments not implemented")
+}
+func (UnimplementedDatabaseServer) Overview(context.Context, *OverviewRequest) (*OverviewResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Overview not implemented")
 }
 func (UnimplementedDatabaseServer) UpdateEnvironment(context.Context, *UpdateEnvironmentRequest) (*Environment, error) {
 	return nil, status.Error(codes.Unimplemented, "method UpdateEnvironment not implemented")
@@ -7379,6 +7405,24 @@ func _Database_ListEnvironments_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Database_Overview_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(OverviewRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DatabaseServer).Overview(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Database_Overview_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DatabaseServer).Overview(ctx, req.(*OverviewRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Database_UpdateEnvironment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(UpdateEnvironmentRequest)
 	if err := dec(in); err != nil {
@@ -8351,6 +8395,10 @@ var Database_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListEnvironments",
 			Handler:    _Database_ListEnvironments_Handler,
+		},
+		{
+			MethodName: "Overview",
+			Handler:    _Database_Overview_Handler,
 		},
 		{
 			MethodName: "UpdateEnvironment",

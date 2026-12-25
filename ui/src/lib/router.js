@@ -1,6 +1,8 @@
 // A minimal path-based router (clean URLs, no fragment). The pathname encodes
 // the app state:
 //   /                      pipelines list
+//   /overview              the pipeline overview (pipeline × environment
+//                          deployment board)
 //   /pipelines/new         the new-pipeline form
 //   /pipelines/<id>        the pipeline VIEW page (tabs: Runs / Settings)
 //   /pipelines/<id>/runs   legacy alias: the view page's Runs tab
@@ -34,6 +36,7 @@
 // historyApiFallback does this in development).
 
 export const ROUTES = {
+  overview: 'overview',
   pipelines: 'pipelines',
   newPipeline: 'pipelines/new',
   viewPipeline: 'pipelines/:id',
@@ -100,6 +103,7 @@ export function parsePath(pathname) {
     return {page: 'service-accounts', view: null};
   }
   if (segments[0] === 'auth') return {page: 'auth', view: null};
+  if (segments[0] === 'overview') return {page: 'overview', view: null};
   // Default to the pipelines page.
   if (segments[0] === 'pipelines' && segments[1] === 'new') return {page: 'pipelines', view: 'new'};
   if (segments[0] === 'pipelines' && segments[1] && segments[2] === 'runs') {
@@ -149,6 +153,7 @@ export function buildPath(route) {
     return '/service-accounts';
   }
   if (route.page === 'auth') return '/auth';
+  if (route.page === 'overview') return '/overview';
   if (route.view === 'new') return '/pipelines/new';
   if (route.view === 'view' && route.id) {
     // The canonical path is /pipelines/<id>; the tab is UI state carried in

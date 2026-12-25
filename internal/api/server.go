@@ -382,6 +382,9 @@ func (s *Server) Handler() http.Handler {
 	// (not configuration) so they can be edited at runtime without a
 	// redeployment. Listing and fetching require environments.can-view; create,
 	// update, and delete require environments.can-manage.
+	// Deployment overview: one aggregated response for the pipeline ×
+	// environment board (computed by the Database service's Overview RPC).
+	mux.HandleFunc("GET /api/overview", s.overview)
 	mux.HandleFunc("GET /api/environments", s.listEnvironments)
 	mux.HandleFunc("POST /api/environments", s.createEnvironment)
 	mux.HandleFunc("GET /api/environments/{name}", s.getEnvironment)
