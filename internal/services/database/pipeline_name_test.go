@@ -2,6 +2,8 @@ package database
 
 import (
 	"context"
+	"log/slog"
+	"os"
 	"testing"
 
 	dbpb "cdrom/internal/gen/cdrom/db/v1"
@@ -62,5 +64,45 @@ func TestPipelineNameCaseInsensitiveIdentity(t *testing.T) {
 	}
 	if fresh.GetId() == created.GetId() {
 		t.Errorf("fresh create reused id %d, want a new pipeline", fresh.GetId())
+	}
+}
+
+// TestMigrateDropsLegacyPipelineNameIndex simulates a database created
+// before name_key existed: the old `uniqueIndex` on pipelines.name left an
+// idx_pipelines_name behind, and AutoMigrate never drops it. Migrate must
+// drop it, so a soft-deleted row no longer blocks a fresh create of the
+// same display name.
+func TestMigrateDropsLegacyPipelineNameIndex(t *testing.T) {
+	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	db, err := Open(Config{Backend: BackendSQLite, SQLitePath: t.TempDir() + "/legacy-name.db"}, logger)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer Close(db)
+	if err := Migrate(db, logger); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	// Recreate the legacy index and plant a soft-deleted row under it.
+	if err := db.Exec("CREATE UNIQUE INDEX idx_pipelines_name ON pipelines (name)").Error; err != nil {
+		t.Fatalf("create legacy index: %v", err)
+	}
+	if err := db.Exec("INSERT INTO pipelines (name, name_key, deleted_at, created_at, updated_at) VALUES ('t', 't', datetime('now'), datetime('now'), datetime('now'))").Error; err != nil {
+		t.Fatalf("plant deleted row: %v", err)
+	}
+	// Re-migrate: the legacy index must go, and a fresh create of "t" must
+	// succeed (the live-name index only sees live rows).
+	if err := Migrate(db, logger); err != nil {
+		t.Fatalf("Migrate again: %v", err)
+	}
+	var count int64
+	if err := db.Raw("SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_pipelines_name'").Scan(&count).Error; err != nil {
+		t.Fatalf("count legacy index: %v", err)
+	}
+	if count != 0 {
+		t.Errorf("legacy idx_pipelines_name still present after Migrate")
+	}
+	srv := NewServer(db)
+	if _, err := srv.CreatePipeline(context.Background(), &dbpb.CreatePipelineRequest{Name: "t"}); err != nil {
+		t.Fatalf("CreatePipeline(t) after legacy-index drop: %v", err)
 	}
 }

@@ -146,6 +146,9 @@ func Migrate(db *gorm.DB, logger *slog.Logger) error {
 	if err := backfillPipelineNameKeys(db); err != nil {
 		return fmt.Errorf("database: migrate: %w", err)
 	}
+	if err := dropLegacyPipelineNameIndex(db); err != nil {
+		return fmt.Errorf("database: migrate: %w", err)
+	}
 	if err := EnsureIndexes(db, logger); err != nil {
 		return fmt.Errorf("database: migrate: %w", err)
 	}
@@ -169,6 +172,16 @@ func backfillPipelineNameKeys(db *gorm.DB) error {
 		}
 	}
 	return nil
+}
+
+// dropLegacyPipelineNameIndex removes the pre-name_key UNIQUE index on
+// pipelines.name (idx_pipelines_name, from the old `uniqueIndex` tag on
+// Name). AutoMigrate never drops indexes that disappear from the struct, so
+// without this the soft-deleted rows keep blocking a fresh create of the
+// same display name — the live-name index on name_key is the authority now.
+// Idempotent: DROP INDEX IF EXISTS on both backends.
+func dropLegacyPipelineNameIndex(db *gorm.DB) error {
+	return db.Exec("DROP INDEX IF EXISTS idx_pipelines_name").Error
 }
 
 // Close closes the underlying database connection pool.
