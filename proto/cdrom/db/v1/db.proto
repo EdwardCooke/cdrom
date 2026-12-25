@@ -849,7 +849,7 @@ service Database {
   rpc ReorderEnvironments(ReorderEnvironmentsRequest) returns (ListEnvironmentsResponse);
   // Overview returns the deployment board in ONE round trip: every
   // environment column plus, per pipeline, one cell per column classifying
-  // the newest run that touched that environment (deploying / gated /
+  // the newest run that touched that environment (running / gated /
   // failed / deployed / idle). The API exposes it as GET /api/overview so
   // the UI does not fan out one runs request per pipeline.
   rpc Overview(OverviewRequest) returns (OverviewResponse);
@@ -3377,19 +3377,44 @@ message UpdateEnvironmentRequest {
 // RPC has a request message and can grow filters later.
 message OverviewRequest {}
 
+// OverviewCandidate is one decisive run in a cell's history, newest first:
+// the runs the board's display-priority picker can surface. The first entry
+// is always the cell's headline (state/run); later entries are the older
+// decisive runs underneath it (e.g. the last deployed release under a
+// gated or failed attempt).
+message OverviewCandidate {
+  // state is this run's classification: "running", "gated", "failed", or
+  // "deployed".
+  string state = 1;
+  // run is the run itself.
+  PipelineRun run = 2;
+  // job_started_at / job_finished_at are the start/finish times of the
+  // REPRESENTATIVE JOB in this environment for this run (the latest-activity
+  // job in the state's family) — not the run's own times, which stay unset
+  // while the run is still gated elsewhere. Absent when the job has no
+  // such timestamp yet.
+  google.protobuf.Timestamp job_started_at = 3;
+  google.protobuf.Timestamp job_finished_at = 4;
+}
+
 // OverviewCell is one pipeline × environment square on the deployment board:
 // the state of the newest run that touched the environment, and the run
-// itself when one qualifies (idle cells carry no run).
+// itself when one qualifies (idle cells carry no run). Candidates lists
+// every decisive run newest-first (headline first), so the UI can show a
+// lower-priority state (e.g. the last deployed release under a gate).
 message OverviewCell {
   // environment is the column's name; "general" is the synthetic column for
   // jobs that target no environment.
   string environment = 1;
-  // state is the cell's classification: "deploying", "gated", "failed",
+  // state is the cell's classification: "running", "gated", "failed",
   // "deployed", or "idle".
   string state = 2;
   // run is the deciding run (the newest run touching the environment whose
   // jobs reached a decisive state); absent for idle cells.
   PipelineRun run = 3;
+  // candidates are the cell's decisive runs, newest first (headline first);
+  // empty for idle cells.
+  repeated OverviewCandidate candidates = 4;
 }
 
 // OverviewRow is one pipeline's board row: the pipeline itself plus one cell

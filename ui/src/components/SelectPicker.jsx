@@ -53,18 +53,28 @@ export function SelectPicker({
   filterable = false,
   placeholder = '',
   required = false,
+  // MULTI-SELECT: value is an ARRAY of option values; the panel stays open
+  // while toggling (checkbox semantics) and onChange receives
+  // {target: {value: [...values]}}. The anchor quotes the selected labels
+  // joined with ", " (or the placeholder when none are selected).
+  multiple = false,
 }) {
   const [open, setOpen] = useState(false);
   const [filterValue, setFilterValue] = useState('');
-  const selectedOption = options.find(option => String(option.value) === String(value));
-  const selectedText = selectedOption ? selectedOption.label : placeholder;
+  const selectedValues = multiple
+    ? (Array.isArray(value) ? value.map(String) : [])
+    : (value === undefined || value === null ? [] : [String(value)]);
+  const selectedOptions = options.filter(option => selectedValues.includes(String(option.value)));
+  const selectedText = multiple
+    ? (selectedOptions.length > 0 ? selectedOptions.map(option => option.label).join(', ') : placeholder)
+    : (selectedOptions[0]?.label ?? placeholder);
   const needle = filterValue.trim().toLowerCase();
   const items = (needle
     ? options.filter(option => option.label.toLowerCase().includes(needle))
     : options).map(option => ({
     id: String(option.value),
     text: option.label,
-    selected: String(option.value) === String(value),
+    selected: selectedValues.includes(String(option.value)),
     ...(option.disabled ? {inactive: true} : {}),
     ...(option.title ? {description: option.title} : {}),
   }));
@@ -88,10 +98,17 @@ export function SelectPicker({
       onFilterChange={setFilterValue}
       placeholder={placeholder || 'Choose…'}
       placeholderText={filterable ? 'Filter…' : undefined}
-      selected={selectedOption ? {id: String(selectedOption.value)} : undefined}
-      onSelectedChange={item => {
-        if (!item) return;
-        onChange?.({target: {value: item.id}});
+      selectionVariant={multiple ? 'multiple' : undefined}
+      selected={multiple
+        ? selectedOptions.map(option => ({id: String(option.value)}))
+        : (selectedOptions[0] ? {id: String(selectedOptions[0].value)} : undefined)}
+      onSelectedChange={selection => {
+        if (multiple) {
+          onChange?.({target: {value: (selection || []).map(item => item.id)}});
+          return; // stay open while toggling checkboxes
+        }
+        if (!selection) return;
+        onChange?.({target: {value: selection.id}});
         setOpen(false);
       }}
       items={items}

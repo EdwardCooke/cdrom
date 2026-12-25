@@ -1028,7 +1028,7 @@ type DatabaseClient interface {
 	ReorderEnvironments(ctx context.Context, in *ReorderEnvironmentsRequest, opts ...grpc.CallOption) (*ListEnvironmentsResponse, error)
 	// Overview returns the deployment board in ONE round trip: every
 	// environment column plus, per pipeline, one cell per column classifying
-	// the newest run that touched that environment (deploying / gated /
+	// the newest run that touched that environment (running / gated /
 	// failed / deployed / idle). The API exposes it as GET /api/overview so
 	// the UI does not fan out one runs request per pipeline.
 	Overview(ctx context.Context, in *OverviewRequest, opts ...grpc.CallOption) (*OverviewResponse, error)
@@ -3815,7 +3815,7 @@ type DatabaseServer interface {
 	ReorderEnvironments(context.Context, *ReorderEnvironmentsRequest) (*ListEnvironmentsResponse, error)
 	// Overview returns the deployment board in ONE round trip: every
 	// environment column plus, per pipeline, one cell per column classifying
-	// the newest run that touched that environment (deploying / gated /
+	// the newest run that touched that environment (running / gated /
 	// failed / deployed / idle). The API exposes it as GET /api/overview so
 	// the UI does not fan out one runs request per pipeline.
 	Overview(context.Context, *OverviewRequest) (*OverviewResponse, error)

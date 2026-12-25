@@ -10063,27 +10063,113 @@ func (*OverviewRequest) Descriptor() ([]byte, []int) {
 	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{116}
 }
 
+// OverviewCandidate is one decisive run in a cell's history, newest first:
+// the runs the board's display-priority picker can surface. The first entry
+// is always the cell's headline (state/run); later entries are the older
+// decisive runs underneath it (e.g. the last deployed release under a
+// gated or failed attempt).
+type OverviewCandidate struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// state is this run's classification: "running", "gated", "failed", or
+	// "deployed".
+	State string `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
+	// run is the run itself.
+	Run *PipelineRun `protobuf:"bytes,2,opt,name=run,proto3" json:"run,omitempty"`
+	// job_started_at / job_finished_at are the start/finish times of the
+	// REPRESENTATIVE JOB in this environment for this run (the latest-activity
+	// job in the state's family) — not the run's own times, which stay unset
+	// while the run is still gated elsewhere. Absent when the job has no
+	// such timestamp yet.
+	JobStartedAt  *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=job_started_at,json=jobStartedAt,proto3" json:"job_started_at,omitempty"`
+	JobFinishedAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=job_finished_at,json=jobFinishedAt,proto3" json:"job_finished_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OverviewCandidate) Reset() {
+	*x = OverviewCandidate{}
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[117]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OverviewCandidate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OverviewCandidate) ProtoMessage() {}
+
+func (x *OverviewCandidate) ProtoReflect() protoreflect.Message {
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[117]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OverviewCandidate.ProtoReflect.Descriptor instead.
+func (*OverviewCandidate) Descriptor() ([]byte, []int) {
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{117}
+}
+
+func (x *OverviewCandidate) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *OverviewCandidate) GetRun() *PipelineRun {
+	if x != nil {
+		return x.Run
+	}
+	return nil
+}
+
+func (x *OverviewCandidate) GetJobStartedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.JobStartedAt
+	}
+	return nil
+}
+
+func (x *OverviewCandidate) GetJobFinishedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.JobFinishedAt
+	}
+	return nil
+}
+
 // OverviewCell is one pipeline × environment square on the deployment board:
 // the state of the newest run that touched the environment, and the run
-// itself when one qualifies (idle cells carry no run).
+// itself when one qualifies (idle cells carry no run). Candidates lists
+// every decisive run newest-first (headline first), so the UI can show a
+// lower-priority state (e.g. the last deployed release under a gate).
 type OverviewCell struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// environment is the column's name; "general" is the synthetic column for
 	// jobs that target no environment.
 	Environment string `protobuf:"bytes,1,opt,name=environment,proto3" json:"environment,omitempty"`
-	// state is the cell's classification: "deploying", "gated", "failed",
+	// state is the cell's classification: "running", "gated", "failed",
 	// "deployed", or "idle".
 	State string `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
 	// run is the deciding run (the newest run touching the environment whose
 	// jobs reached a decisive state); absent for idle cells.
-	Run           *PipelineRun `protobuf:"bytes,3,opt,name=run,proto3" json:"run,omitempty"`
+	Run *PipelineRun `protobuf:"bytes,3,opt,name=run,proto3" json:"run,omitempty"`
+	// candidates are the cell's decisive runs, newest first (headline first);
+	// empty for idle cells.
+	Candidates    []*OverviewCandidate `protobuf:"bytes,4,rep,name=candidates,proto3" json:"candidates,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *OverviewCell) Reset() {
 	*x = OverviewCell{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[117]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[118]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10095,7 +10181,7 @@ func (x *OverviewCell) String() string {
 func (*OverviewCell) ProtoMessage() {}
 
 func (x *OverviewCell) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[117]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[118]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10108,7 +10194,7 @@ func (x *OverviewCell) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OverviewCell.ProtoReflect.Descriptor instead.
 func (*OverviewCell) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{117}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{118}
 }
 
 func (x *OverviewCell) GetEnvironment() string {
@@ -10132,6 +10218,13 @@ func (x *OverviewCell) GetRun() *PipelineRun {
 	return nil
 }
 
+func (x *OverviewCell) GetCandidates() []*OverviewCandidate {
+	if x != nil {
+		return x.Candidates
+	}
+	return nil
+}
+
 // OverviewRow is one pipeline's board row: the pipeline itself plus one cell
 // per environment column, in the same order as OverviewResponse.environments.
 type OverviewRow struct {
@@ -10149,7 +10242,7 @@ type OverviewRow struct {
 
 func (x *OverviewRow) Reset() {
 	*x = OverviewRow{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[118]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[119]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10161,7 +10254,7 @@ func (x *OverviewRow) String() string {
 func (*OverviewRow) ProtoMessage() {}
 
 func (x *OverviewRow) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[118]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[119]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10174,7 +10267,7 @@ func (x *OverviewRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OverviewRow.ProtoReflect.Descriptor instead.
 func (*OverviewRow) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{118}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{119}
 }
 
 func (x *OverviewRow) GetPipeline() *Pipeline {
@@ -10209,7 +10302,7 @@ type OverviewResponse struct {
 
 func (x *OverviewResponse) Reset() {
 	*x = OverviewResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[119]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[120]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10221,7 +10314,7 @@ func (x *OverviewResponse) String() string {
 func (*OverviewResponse) ProtoMessage() {}
 
 func (x *OverviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[119]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[120]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10234,7 +10327,7 @@ func (x *OverviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OverviewResponse.ProtoReflect.Descriptor instead.
 func (*OverviewResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{119}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{120}
 }
 
 func (x *OverviewResponse) GetEnvironments() []string {
@@ -10260,7 +10353,7 @@ type DeleteEnvironmentRequest struct {
 
 func (x *DeleteEnvironmentRequest) Reset() {
 	*x = DeleteEnvironmentRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[120]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[121]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10272,7 +10365,7 @@ func (x *DeleteEnvironmentRequest) String() string {
 func (*DeleteEnvironmentRequest) ProtoMessage() {}
 
 func (x *DeleteEnvironmentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[120]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[121]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10285,7 +10378,7 @@ func (x *DeleteEnvironmentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteEnvironmentRequest.ProtoReflect.Descriptor instead.
 func (*DeleteEnvironmentRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{120}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{121}
 }
 
 func (x *DeleteEnvironmentRequest) GetName() string {
@@ -10304,7 +10397,7 @@ type RestoreEnvironmentRequest struct {
 
 func (x *RestoreEnvironmentRequest) Reset() {
 	*x = RestoreEnvironmentRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[121]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[122]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10316,7 +10409,7 @@ func (x *RestoreEnvironmentRequest) String() string {
 func (*RestoreEnvironmentRequest) ProtoMessage() {}
 
 func (x *RestoreEnvironmentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[121]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[122]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10329,7 +10422,7 @@ func (x *RestoreEnvironmentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreEnvironmentRequest.ProtoReflect.Descriptor instead.
 func (*RestoreEnvironmentRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{121}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{122}
 }
 
 func (x *RestoreEnvironmentRequest) GetName() string {
@@ -10348,7 +10441,7 @@ type GetDeletedEnvironmentRequest struct {
 
 func (x *GetDeletedEnvironmentRequest) Reset() {
 	*x = GetDeletedEnvironmentRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[122]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[123]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10360,7 +10453,7 @@ func (x *GetDeletedEnvironmentRequest) String() string {
 func (*GetDeletedEnvironmentRequest) ProtoMessage() {}
 
 func (x *GetDeletedEnvironmentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[122]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[123]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10373,7 +10466,7 @@ func (x *GetDeletedEnvironmentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDeletedEnvironmentRequest.ProtoReflect.Descriptor instead.
 func (*GetDeletedEnvironmentRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{122}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{123}
 }
 
 func (x *GetDeletedEnvironmentRequest) GetName() string {
@@ -10392,7 +10485,7 @@ type ListAgentsByEnvironmentRequest struct {
 
 func (x *ListAgentsByEnvironmentRequest) Reset() {
 	*x = ListAgentsByEnvironmentRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[123]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[124]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10404,7 +10497,7 @@ func (x *ListAgentsByEnvironmentRequest) String() string {
 func (*ListAgentsByEnvironmentRequest) ProtoMessage() {}
 
 func (x *ListAgentsByEnvironmentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[123]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[124]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10417,7 +10510,7 @@ func (x *ListAgentsByEnvironmentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentsByEnvironmentRequest.ProtoReflect.Descriptor instead.
 func (*ListAgentsByEnvironmentRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{123}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{124}
 }
 
 func (x *ListAgentsByEnvironmentRequest) GetEnvironment() string {
@@ -10439,7 +10532,7 @@ type ProceedJobRequest struct {
 
 func (x *ProceedJobRequest) Reset() {
 	*x = ProceedJobRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[124]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[125]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10451,7 +10544,7 @@ func (x *ProceedJobRequest) String() string {
 func (*ProceedJobRequest) ProtoMessage() {}
 
 func (x *ProceedJobRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[124]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[125]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10464,7 +10557,7 @@ func (x *ProceedJobRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProceedJobRequest.ProtoReflect.Descriptor instead.
 func (*ProceedJobRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{124}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{125}
 }
 
 func (x *ProceedJobRequest) GetJobId() int64 {
@@ -10493,7 +10586,7 @@ type ProceedJobResponse struct {
 
 func (x *ProceedJobResponse) Reset() {
 	*x = ProceedJobResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[125]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[126]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10505,7 +10598,7 @@ func (x *ProceedJobResponse) String() string {
 func (*ProceedJobResponse) ProtoMessage() {}
 
 func (x *ProceedJobResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[125]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[126]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10518,7 +10611,7 @@ func (x *ProceedJobResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProceedJobResponse.ProtoReflect.Descriptor instead.
 func (*ProceedJobResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{125}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{126}
 }
 
 func (x *ProceedJobResponse) GetProceeded() bool {
@@ -10558,7 +10651,7 @@ type AgentGroup struct {
 
 func (x *AgentGroup) Reset() {
 	*x = AgentGroup{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[126]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[127]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10570,7 +10663,7 @@ func (x *AgentGroup) String() string {
 func (*AgentGroup) ProtoMessage() {}
 
 func (x *AgentGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[126]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[127]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10583,7 +10676,7 @@ func (x *AgentGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentGroup.ProtoReflect.Descriptor instead.
 func (*AgentGroup) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{126}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{127}
 }
 
 func (x *AgentGroup) GetId() int64 {
@@ -10640,7 +10733,7 @@ type CreateAgentGroupRequest struct {
 
 func (x *CreateAgentGroupRequest) Reset() {
 	*x = CreateAgentGroupRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[127]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[128]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10652,7 +10745,7 @@ func (x *CreateAgentGroupRequest) String() string {
 func (*CreateAgentGroupRequest) ProtoMessage() {}
 
 func (x *CreateAgentGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[127]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[128]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10665,7 +10758,7 @@ func (x *CreateAgentGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAgentGroupRequest.ProtoReflect.Descriptor instead.
 func (*CreateAgentGroupRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{127}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{128}
 }
 
 func (x *CreateAgentGroupRequest) GetName() string {
@@ -10698,7 +10791,7 @@ type GetAgentGroupRequest struct {
 
 func (x *GetAgentGroupRequest) Reset() {
 	*x = GetAgentGroupRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[128]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[129]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10710,7 +10803,7 @@ func (x *GetAgentGroupRequest) String() string {
 func (*GetAgentGroupRequest) ProtoMessage() {}
 
 func (x *GetAgentGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[128]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[129]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10723,7 +10816,7 @@ func (x *GetAgentGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAgentGroupRequest.ProtoReflect.Descriptor instead.
 func (*GetAgentGroupRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{128}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{129}
 }
 
 func (x *GetAgentGroupRequest) GetName() string {
@@ -10743,7 +10836,7 @@ type ListAgentGroupsRequest struct {
 
 func (x *ListAgentGroupsRequest) Reset() {
 	*x = ListAgentGroupsRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[129]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[130]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10755,7 +10848,7 @@ func (x *ListAgentGroupsRequest) String() string {
 func (*ListAgentGroupsRequest) ProtoMessage() {}
 
 func (x *ListAgentGroupsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[129]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[130]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10768,7 +10861,7 @@ func (x *ListAgentGroupsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentGroupsRequest.ProtoReflect.Descriptor instead.
 func (*ListAgentGroupsRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{129}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{130}
 }
 
 func (x *ListAgentGroupsRequest) GetNamePrefix() string {
@@ -10787,7 +10880,7 @@ type ListAgentGroupsResponse struct {
 
 func (x *ListAgentGroupsResponse) Reset() {
 	*x = ListAgentGroupsResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[130]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[131]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10799,7 +10892,7 @@ func (x *ListAgentGroupsResponse) String() string {
 func (*ListAgentGroupsResponse) ProtoMessage() {}
 
 func (x *ListAgentGroupsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[130]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[131]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10812,7 +10905,7 @@ func (x *ListAgentGroupsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentGroupsResponse.ProtoReflect.Descriptor instead.
 func (*ListAgentGroupsResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{130}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{131}
 }
 
 func (x *ListAgentGroupsResponse) GetGroups() []*AgentGroup {
@@ -10835,7 +10928,7 @@ type UpdateAgentGroupRequest struct {
 
 func (x *UpdateAgentGroupRequest) Reset() {
 	*x = UpdateAgentGroupRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[131]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[132]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10847,7 +10940,7 @@ func (x *UpdateAgentGroupRequest) String() string {
 func (*UpdateAgentGroupRequest) ProtoMessage() {}
 
 func (x *UpdateAgentGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[131]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[132]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10860,7 +10953,7 @@ func (x *UpdateAgentGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateAgentGroupRequest.ProtoReflect.Descriptor instead.
 func (*UpdateAgentGroupRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{131}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{132}
 }
 
 func (x *UpdateAgentGroupRequest) GetName() string {
@@ -10893,7 +10986,7 @@ type DeleteAgentGroupRequest struct {
 
 func (x *DeleteAgentGroupRequest) Reset() {
 	*x = DeleteAgentGroupRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[132]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[133]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10905,7 +10998,7 @@ func (x *DeleteAgentGroupRequest) String() string {
 func (*DeleteAgentGroupRequest) ProtoMessage() {}
 
 func (x *DeleteAgentGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[132]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[133]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10918,7 +11011,7 @@ func (x *DeleteAgentGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteAgentGroupRequest.ProtoReflect.Descriptor instead.
 func (*DeleteAgentGroupRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{132}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{133}
 }
 
 func (x *DeleteAgentGroupRequest) GetName() string {
@@ -10944,7 +11037,7 @@ type IDPSigningKey struct {
 
 func (x *IDPSigningKey) Reset() {
 	*x = IDPSigningKey{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[133]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[134]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10956,7 +11049,7 @@ func (x *IDPSigningKey) String() string {
 func (*IDPSigningKey) ProtoMessage() {}
 
 func (x *IDPSigningKey) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[133]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[134]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10969,7 +11062,7 @@ func (x *IDPSigningKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IDPSigningKey.ProtoReflect.Descriptor instead.
 func (*IDPSigningKey) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{133}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{134}
 }
 
 func (x *IDPSigningKey) GetKid() string {
@@ -11015,7 +11108,7 @@ type ListIDPSigningKeysRequest struct {
 
 func (x *ListIDPSigningKeysRequest) Reset() {
 	*x = ListIDPSigningKeysRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[134]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[135]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11027,7 +11120,7 @@ func (x *ListIDPSigningKeysRequest) String() string {
 func (*ListIDPSigningKeysRequest) ProtoMessage() {}
 
 func (x *ListIDPSigningKeysRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[134]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[135]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11040,7 +11133,7 @@ func (x *ListIDPSigningKeysRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIDPSigningKeysRequest.ProtoReflect.Descriptor instead.
 func (*ListIDPSigningKeysRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{134}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{135}
 }
 
 type ListIDPSigningKeysResponse struct {
@@ -11052,7 +11145,7 @@ type ListIDPSigningKeysResponse struct {
 
 func (x *ListIDPSigningKeysResponse) Reset() {
 	*x = ListIDPSigningKeysResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[135]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[136]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11064,7 +11157,7 @@ func (x *ListIDPSigningKeysResponse) String() string {
 func (*ListIDPSigningKeysResponse) ProtoMessage() {}
 
 func (x *ListIDPSigningKeysResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[135]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[136]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11077,7 +11170,7 @@ func (x *ListIDPSigningKeysResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIDPSigningKeysResponse.ProtoReflect.Descriptor instead.
 func (*ListIDPSigningKeysResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{135}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{136}
 }
 
 func (x *ListIDPSigningKeysResponse) GetKeys() []*IDPSigningKey {
@@ -11096,7 +11189,7 @@ type SetIDPSigningKeysRequest struct {
 
 func (x *SetIDPSigningKeysRequest) Reset() {
 	*x = SetIDPSigningKeysRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[136]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[137]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11108,7 +11201,7 @@ func (x *SetIDPSigningKeysRequest) String() string {
 func (*SetIDPSigningKeysRequest) ProtoMessage() {}
 
 func (x *SetIDPSigningKeysRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[136]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[137]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11121,7 +11214,7 @@ func (x *SetIDPSigningKeysRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetIDPSigningKeysRequest.ProtoReflect.Descriptor instead.
 func (*SetIDPSigningKeysRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{136}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{137}
 }
 
 func (x *SetIDPSigningKeysRequest) GetKeys() []*IDPSigningKey {
@@ -11155,7 +11248,7 @@ type IDPAuthCode struct {
 
 func (x *IDPAuthCode) Reset() {
 	*x = IDPAuthCode{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[137]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[138]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11167,7 +11260,7 @@ func (x *IDPAuthCode) String() string {
 func (*IDPAuthCode) ProtoMessage() {}
 
 func (x *IDPAuthCode) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[137]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[138]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11180,7 +11273,7 @@ func (x *IDPAuthCode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IDPAuthCode.ProtoReflect.Descriptor instead.
 func (*IDPAuthCode) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{137}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{138}
 }
 
 func (x *IDPAuthCode) GetCode() string {
@@ -11255,7 +11348,7 @@ type StoreIDPAuthCodeRequest struct {
 
 func (x *StoreIDPAuthCodeRequest) Reset() {
 	*x = StoreIDPAuthCodeRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[138]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[139]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11267,7 +11360,7 @@ func (x *StoreIDPAuthCodeRequest) String() string {
 func (*StoreIDPAuthCodeRequest) ProtoMessage() {}
 
 func (x *StoreIDPAuthCodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[138]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[139]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11280,7 +11373,7 @@ func (x *StoreIDPAuthCodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StoreIDPAuthCodeRequest.ProtoReflect.Descriptor instead.
 func (*StoreIDPAuthCodeRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{138}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{139}
 }
 
 func (x *StoreIDPAuthCodeRequest) GetCode() *IDPAuthCode {
@@ -11299,7 +11392,7 @@ type ConsumeIDPAuthCodeRequest struct {
 
 func (x *ConsumeIDPAuthCodeRequest) Reset() {
 	*x = ConsumeIDPAuthCodeRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[139]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[140]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11311,7 +11404,7 @@ func (x *ConsumeIDPAuthCodeRequest) String() string {
 func (*ConsumeIDPAuthCodeRequest) ProtoMessage() {}
 
 func (x *ConsumeIDPAuthCodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[139]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[140]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11324,7 +11417,7 @@ func (x *ConsumeIDPAuthCodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsumeIDPAuthCodeRequest.ProtoReflect.Descriptor instead.
 func (*ConsumeIDPAuthCodeRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{139}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{140}
 }
 
 func (x *ConsumeIDPAuthCodeRequest) GetCode() string {
@@ -11345,7 +11438,7 @@ type PruneIDPAuthCodesRequest struct {
 
 func (x *PruneIDPAuthCodesRequest) Reset() {
 	*x = PruneIDPAuthCodesRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[140]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[141]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11357,7 +11450,7 @@ func (x *PruneIDPAuthCodesRequest) String() string {
 func (*PruneIDPAuthCodesRequest) ProtoMessage() {}
 
 func (x *PruneIDPAuthCodesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[140]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[141]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11370,7 +11463,7 @@ func (x *PruneIDPAuthCodesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PruneIDPAuthCodesRequest.ProtoReflect.Descriptor instead.
 func (*PruneIDPAuthCodesRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{140}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{141}
 }
 
 func (x *PruneIDPAuthCodesRequest) GetCreatedBefore() *timestamppb.Timestamp {
@@ -11450,7 +11543,7 @@ type IDPUser struct {
 
 func (x *IDPUser) Reset() {
 	*x = IDPUser{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[141]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[142]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11462,7 +11555,7 @@ func (x *IDPUser) String() string {
 func (*IDPUser) ProtoMessage() {}
 
 func (x *IDPUser) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[141]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[142]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11475,7 +11568,7 @@ func (x *IDPUser) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IDPUser.ProtoReflect.Descriptor instead.
 func (*IDPUser) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{141}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{142}
 }
 
 func (x *IDPUser) GetId() string {
@@ -11609,7 +11702,7 @@ type CreateIDPUserRequest struct {
 
 func (x *CreateIDPUserRequest) Reset() {
 	*x = CreateIDPUserRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[142]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[143]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11621,7 +11714,7 @@ func (x *CreateIDPUserRequest) String() string {
 func (*CreateIDPUserRequest) ProtoMessage() {}
 
 func (x *CreateIDPUserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[142]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[143]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11634,7 +11727,7 @@ func (x *CreateIDPUserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateIDPUserRequest.ProtoReflect.Descriptor instead.
 func (*CreateIDPUserRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{142}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{143}
 }
 
 func (x *CreateIDPUserRequest) GetUser() *IDPUser {
@@ -11668,7 +11761,7 @@ type GetIDPUserRequest struct {
 
 func (x *GetIDPUserRequest) Reset() {
 	*x = GetIDPUserRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[143]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[144]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11680,7 +11773,7 @@ func (x *GetIDPUserRequest) String() string {
 func (*GetIDPUserRequest) ProtoMessage() {}
 
 func (x *GetIDPUserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[143]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[144]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11693,7 +11786,7 @@ func (x *GetIDPUserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetIDPUserRequest.ProtoReflect.Descriptor instead.
 func (*GetIDPUserRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{143}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{144}
 }
 
 func (x *GetIDPUserRequest) GetId() string {
@@ -11741,7 +11834,7 @@ type ListIDPUsersRequest struct {
 
 func (x *ListIDPUsersRequest) Reset() {
 	*x = ListIDPUsersRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[144]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[145]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11753,7 +11846,7 @@ func (x *ListIDPUsersRequest) String() string {
 func (*ListIDPUsersRequest) ProtoMessage() {}
 
 func (x *ListIDPUsersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[144]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[145]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11766,7 +11859,7 @@ func (x *ListIDPUsersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIDPUsersRequest.ProtoReflect.Descriptor instead.
 func (*ListIDPUsersRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{144}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{145}
 }
 
 func (x *ListIDPUsersRequest) GetIncludeDeleted() bool {
@@ -11796,7 +11889,7 @@ type ListIDPUsersResponse struct {
 
 func (x *ListIDPUsersResponse) Reset() {
 	*x = ListIDPUsersResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[145]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[146]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11808,7 +11901,7 @@ func (x *ListIDPUsersResponse) String() string {
 func (*ListIDPUsersResponse) ProtoMessage() {}
 
 func (x *ListIDPUsersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[145]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[146]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11821,7 +11914,7 @@ func (x *ListIDPUsersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIDPUsersResponse.ProtoReflect.Descriptor instead.
 func (*ListIDPUsersResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{145}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{146}
 }
 
 func (x *ListIDPUsersResponse) GetUsers() []*IDPUser {
@@ -11850,7 +11943,7 @@ type UpdateIDPUserRequest struct {
 
 func (x *UpdateIDPUserRequest) Reset() {
 	*x = UpdateIDPUserRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[146]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[147]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11862,7 +11955,7 @@ func (x *UpdateIDPUserRequest) String() string {
 func (*UpdateIDPUserRequest) ProtoMessage() {}
 
 func (x *UpdateIDPUserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[146]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[147]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11875,7 +11968,7 @@ func (x *UpdateIDPUserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateIDPUserRequest.ProtoReflect.Descriptor instead.
 func (*UpdateIDPUserRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{146}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{147}
 }
 
 func (x *UpdateIDPUserRequest) GetUser() *IDPUser {
@@ -11926,7 +12019,7 @@ type ReplaceIDPUserProfileRequest struct {
 
 func (x *ReplaceIDPUserProfileRequest) Reset() {
 	*x = ReplaceIDPUserProfileRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[147]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[148]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11938,7 +12031,7 @@ func (x *ReplaceIDPUserProfileRequest) String() string {
 func (*ReplaceIDPUserProfileRequest) ProtoMessage() {}
 
 func (x *ReplaceIDPUserProfileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[147]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[148]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11951,7 +12044,7 @@ func (x *ReplaceIDPUserProfileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReplaceIDPUserProfileRequest.ProtoReflect.Descriptor instead.
 func (*ReplaceIDPUserProfileRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{147}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{148}
 }
 
 func (x *ReplaceIDPUserProfileRequest) GetId() string {
@@ -12019,7 +12112,7 @@ type DeleteIDPUserRequest struct {
 
 func (x *DeleteIDPUserRequest) Reset() {
 	*x = DeleteIDPUserRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[148]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[149]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12031,7 +12124,7 @@ func (x *DeleteIDPUserRequest) String() string {
 func (*DeleteIDPUserRequest) ProtoMessage() {}
 
 func (x *DeleteIDPUserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[148]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[149]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12044,7 +12137,7 @@ func (x *DeleteIDPUserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteIDPUserRequest.ProtoReflect.Descriptor instead.
 func (*DeleteIDPUserRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{148}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{149}
 }
 
 func (x *DeleteIDPUserRequest) GetId() string {
@@ -12065,7 +12158,7 @@ type UserStateChangeRequest struct {
 
 func (x *UserStateChangeRequest) Reset() {
 	*x = UserStateChangeRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[149]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[150]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12077,7 +12170,7 @@ func (x *UserStateChangeRequest) String() string {
 func (*UserStateChangeRequest) ProtoMessage() {}
 
 func (x *UserStateChangeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[149]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[150]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12090,7 +12183,7 @@ func (x *UserStateChangeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UserStateChangeRequest.ProtoReflect.Descriptor instead.
 func (*UserStateChangeRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{149}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{150}
 }
 
 func (x *UserStateChangeRequest) GetId() string {
@@ -12111,7 +12204,7 @@ type ExpireTemporaryPasswordRequest struct {
 
 func (x *ExpireTemporaryPasswordRequest) Reset() {
 	*x = ExpireTemporaryPasswordRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[150]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[151]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12123,7 +12216,7 @@ func (x *ExpireTemporaryPasswordRequest) String() string {
 func (*ExpireTemporaryPasswordRequest) ProtoMessage() {}
 
 func (x *ExpireTemporaryPasswordRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[150]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[151]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12136,7 +12229,7 @@ func (x *ExpireTemporaryPasswordRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExpireTemporaryPasswordRequest.ProtoReflect.Descriptor instead.
 func (*ExpireTemporaryPasswordRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{150}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{151}
 }
 
 func (x *ExpireTemporaryPasswordRequest) GetId() string {
@@ -12181,7 +12274,7 @@ type IDPAPIKey struct {
 
 func (x *IDPAPIKey) Reset() {
 	*x = IDPAPIKey{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[151]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[152]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12193,7 +12286,7 @@ func (x *IDPAPIKey) String() string {
 func (*IDPAPIKey) ProtoMessage() {}
 
 func (x *IDPAPIKey) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[151]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[152]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12206,7 +12299,7 @@ func (x *IDPAPIKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IDPAPIKey.ProtoReflect.Descriptor instead.
 func (*IDPAPIKey) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{151}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{152}
 }
 
 func (x *IDPAPIKey) GetId() string {
@@ -12284,7 +12377,7 @@ type CreateIDPAPIKeyRequest struct {
 
 func (x *CreateIDPAPIKeyRequest) Reset() {
 	*x = CreateIDPAPIKeyRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[152]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[153]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12296,7 +12389,7 @@ func (x *CreateIDPAPIKeyRequest) String() string {
 func (*CreateIDPAPIKeyRequest) ProtoMessage() {}
 
 func (x *CreateIDPAPIKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[152]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[153]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12309,7 +12402,7 @@ func (x *CreateIDPAPIKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateIDPAPIKeyRequest.ProtoReflect.Descriptor instead.
 func (*CreateIDPAPIKeyRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{152}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{153}
 }
 
 func (x *CreateIDPAPIKeyRequest) GetKey() *IDPAPIKey {
@@ -12329,7 +12422,7 @@ type GetIDPAPIKeyRequest struct {
 
 func (x *GetIDPAPIKeyRequest) Reset() {
 	*x = GetIDPAPIKeyRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[153]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[154]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12341,7 +12434,7 @@ func (x *GetIDPAPIKeyRequest) String() string {
 func (*GetIDPAPIKeyRequest) ProtoMessage() {}
 
 func (x *GetIDPAPIKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[153]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[154]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12354,7 +12447,7 @@ func (x *GetIDPAPIKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetIDPAPIKeyRequest.ProtoReflect.Descriptor instead.
 func (*GetIDPAPIKeyRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{153}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{154}
 }
 
 func (x *GetIDPAPIKeyRequest) GetId() string {
@@ -12376,7 +12469,7 @@ type ListIDPAPIKeysRequest struct {
 
 func (x *ListIDPAPIKeysRequest) Reset() {
 	*x = ListIDPAPIKeysRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[154]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[155]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12388,7 +12481,7 @@ func (x *ListIDPAPIKeysRequest) String() string {
 func (*ListIDPAPIKeysRequest) ProtoMessage() {}
 
 func (x *ListIDPAPIKeysRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[154]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[155]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12401,7 +12494,7 @@ func (x *ListIDPAPIKeysRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIDPAPIKeysRequest.ProtoReflect.Descriptor instead.
 func (*ListIDPAPIKeysRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{154}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{155}
 }
 
 func (x *ListIDPAPIKeysRequest) GetOwnerId() string {
@@ -12420,7 +12513,7 @@ type ListIDPAPIKeysResponse struct {
 
 func (x *ListIDPAPIKeysResponse) Reset() {
 	*x = ListIDPAPIKeysResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[155]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[156]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12432,7 +12525,7 @@ func (x *ListIDPAPIKeysResponse) String() string {
 func (*ListIDPAPIKeysResponse) ProtoMessage() {}
 
 func (x *ListIDPAPIKeysResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[155]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[156]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12445,7 +12538,7 @@ func (x *ListIDPAPIKeysResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIDPAPIKeysResponse.ProtoReflect.Descriptor instead.
 func (*ListIDPAPIKeysResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{155}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{156}
 }
 
 func (x *ListIDPAPIKeysResponse) GetKeys() []*IDPAPIKey {
@@ -12481,7 +12574,7 @@ type UpdateIDPAPIKeyRequest struct {
 
 func (x *UpdateIDPAPIKeyRequest) Reset() {
 	*x = UpdateIDPAPIKeyRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[156]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[157]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12493,7 +12586,7 @@ func (x *UpdateIDPAPIKeyRequest) String() string {
 func (*UpdateIDPAPIKeyRequest) ProtoMessage() {}
 
 func (x *UpdateIDPAPIKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[156]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[157]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12506,7 +12599,7 @@ func (x *UpdateIDPAPIKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateIDPAPIKeyRequest.ProtoReflect.Descriptor instead.
 func (*UpdateIDPAPIKeyRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{156}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{157}
 }
 
 func (x *UpdateIDPAPIKeyRequest) GetKey() *IDPAPIKey {
@@ -12552,7 +12645,7 @@ type RotateIDPAPIKeyRequest struct {
 
 func (x *RotateIDPAPIKeyRequest) Reset() {
 	*x = RotateIDPAPIKeyRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[157]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[158]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12564,7 +12657,7 @@ func (x *RotateIDPAPIKeyRequest) String() string {
 func (*RotateIDPAPIKeyRequest) ProtoMessage() {}
 
 func (x *RotateIDPAPIKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[157]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[158]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12577,7 +12670,7 @@ func (x *RotateIDPAPIKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateIDPAPIKeyRequest.ProtoReflect.Descriptor instead.
 func (*RotateIDPAPIKeyRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{157}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{158}
 }
 
 func (x *RotateIDPAPIKeyRequest) GetId() string {
@@ -12610,7 +12703,7 @@ type DeleteIDPAPIKeyRequest struct {
 
 func (x *DeleteIDPAPIKeyRequest) Reset() {
 	*x = DeleteIDPAPIKeyRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[158]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[159]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12622,7 +12715,7 @@ func (x *DeleteIDPAPIKeyRequest) String() string {
 func (*DeleteIDPAPIKeyRequest) ProtoMessage() {}
 
 func (x *DeleteIDPAPIKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[158]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[159]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12635,7 +12728,7 @@ func (x *DeleteIDPAPIKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteIDPAPIKeyRequest.ProtoReflect.Descriptor instead.
 func (*DeleteIDPAPIKeyRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{158}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{159}
 }
 
 func (x *DeleteIDPAPIKeyRequest) GetId() string {
@@ -12682,7 +12775,7 @@ type AgentCredential struct {
 
 func (x *AgentCredential) Reset() {
 	*x = AgentCredential{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[159]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[160]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12694,7 +12787,7 @@ func (x *AgentCredential) String() string {
 func (*AgentCredential) ProtoMessage() {}
 
 func (x *AgentCredential) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[159]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[160]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12707,7 +12800,7 @@ func (x *AgentCredential) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentCredential.ProtoReflect.Descriptor instead.
 func (*AgentCredential) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{159}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{160}
 }
 
 func (x *AgentCredential) GetId() string {
@@ -12800,7 +12893,7 @@ type CreateAgentCredentialRequest struct {
 
 func (x *CreateAgentCredentialRequest) Reset() {
 	*x = CreateAgentCredentialRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[160]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[161]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12812,7 +12905,7 @@ func (x *CreateAgentCredentialRequest) String() string {
 func (*CreateAgentCredentialRequest) ProtoMessage() {}
 
 func (x *CreateAgentCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[160]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[161]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12825,7 +12918,7 @@ func (x *CreateAgentCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAgentCredentialRequest.ProtoReflect.Descriptor instead.
 func (*CreateAgentCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{160}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{161}
 }
 
 func (x *CreateAgentCredentialRequest) GetCredential() *AgentCredential {
@@ -12845,7 +12938,7 @@ type GetAgentCredentialRequest struct {
 
 func (x *GetAgentCredentialRequest) Reset() {
 	*x = GetAgentCredentialRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[161]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[162]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12857,7 +12950,7 @@ func (x *GetAgentCredentialRequest) String() string {
 func (*GetAgentCredentialRequest) ProtoMessage() {}
 
 func (x *GetAgentCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[161]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[162]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12870,7 +12963,7 @@ func (x *GetAgentCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAgentCredentialRequest.ProtoReflect.Descriptor instead.
 func (*GetAgentCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{161}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{162}
 }
 
 func (x *GetAgentCredentialRequest) GetId() string {
@@ -12891,7 +12984,7 @@ type ListAgentCredentialsRequest struct {
 
 func (x *ListAgentCredentialsRequest) Reset() {
 	*x = ListAgentCredentialsRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[162]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[163]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12903,7 +12996,7 @@ func (x *ListAgentCredentialsRequest) String() string {
 func (*ListAgentCredentialsRequest) ProtoMessage() {}
 
 func (x *ListAgentCredentialsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[162]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[163]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12916,7 +13009,7 @@ func (x *ListAgentCredentialsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentCredentialsRequest.ProtoReflect.Descriptor instead.
 func (*ListAgentCredentialsRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{162}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{163}
 }
 
 func (x *ListAgentCredentialsRequest) GetAgentName() string {
@@ -12935,7 +13028,7 @@ type ListAgentCredentialsResponse struct {
 
 func (x *ListAgentCredentialsResponse) Reset() {
 	*x = ListAgentCredentialsResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[163]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[164]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12947,7 +13040,7 @@ func (x *ListAgentCredentialsResponse) String() string {
 func (*ListAgentCredentialsResponse) ProtoMessage() {}
 
 func (x *ListAgentCredentialsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[163]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[164]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12960,7 +13053,7 @@ func (x *ListAgentCredentialsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentCredentialsResponse.ProtoReflect.Descriptor instead.
 func (*ListAgentCredentialsResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{163}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{164}
 }
 
 func (x *ListAgentCredentialsResponse) GetCredentials() []*AgentCredential {
@@ -12983,7 +13076,7 @@ type ExtendAgentCredentialExpirationRequest struct {
 
 func (x *ExtendAgentCredentialExpirationRequest) Reset() {
 	*x = ExtendAgentCredentialExpirationRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[164]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[165]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12995,7 +13088,7 @@ func (x *ExtendAgentCredentialExpirationRequest) String() string {
 func (*ExtendAgentCredentialExpirationRequest) ProtoMessage() {}
 
 func (x *ExtendAgentCredentialExpirationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[164]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[165]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13008,7 +13101,7 @@ func (x *ExtendAgentCredentialExpirationRequest) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use ExtendAgentCredentialExpirationRequest.ProtoReflect.Descriptor instead.
 func (*ExtendAgentCredentialExpirationRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{164}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{165}
 }
 
 func (x *ExtendAgentCredentialExpirationRequest) GetId() string {
@@ -13039,7 +13132,7 @@ type RetireAgentCredentialRequest struct {
 
 func (x *RetireAgentCredentialRequest) Reset() {
 	*x = RetireAgentCredentialRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[165]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[166]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13051,7 +13144,7 @@ func (x *RetireAgentCredentialRequest) String() string {
 func (*RetireAgentCredentialRequest) ProtoMessage() {}
 
 func (x *RetireAgentCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[165]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[166]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13064,7 +13157,7 @@ func (x *RetireAgentCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetireAgentCredentialRequest.ProtoReflect.Descriptor instead.
 func (*RetireAgentCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{165}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{166}
 }
 
 func (x *RetireAgentCredentialRequest) GetId() string {
@@ -13092,7 +13185,7 @@ type RevokeAgentCredentialRequest struct {
 
 func (x *RevokeAgentCredentialRequest) Reset() {
 	*x = RevokeAgentCredentialRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[166]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[167]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13104,7 +13197,7 @@ func (x *RevokeAgentCredentialRequest) String() string {
 func (*RevokeAgentCredentialRequest) ProtoMessage() {}
 
 func (x *RevokeAgentCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[166]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[167]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13117,7 +13210,7 @@ func (x *RevokeAgentCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeAgentCredentialRequest.ProtoReflect.Descriptor instead.
 func (*RevokeAgentCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{166}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{167}
 }
 
 func (x *RevokeAgentCredentialRequest) GetId() string {
@@ -13145,7 +13238,7 @@ type MarkAgentCredentialSeenRequest struct {
 
 func (x *MarkAgentCredentialSeenRequest) Reset() {
 	*x = MarkAgentCredentialSeenRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[167]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[168]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13157,7 +13250,7 @@ func (x *MarkAgentCredentialSeenRequest) String() string {
 func (*MarkAgentCredentialSeenRequest) ProtoMessage() {}
 
 func (x *MarkAgentCredentialSeenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[167]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[168]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13170,7 +13263,7 @@ func (x *MarkAgentCredentialSeenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkAgentCredentialSeenRequest.ProtoReflect.Descriptor instead.
 func (*MarkAgentCredentialSeenRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{167}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{168}
 }
 
 func (x *MarkAgentCredentialSeenRequest) GetId() string {
@@ -13201,7 +13294,7 @@ type AdjustAPIKeyLockoutRequest struct {
 
 func (x *AdjustAPIKeyLockoutRequest) Reset() {
 	*x = AdjustAPIKeyLockoutRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[168]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[169]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13213,7 +13306,7 @@ func (x *AdjustAPIKeyLockoutRequest) String() string {
 func (*AdjustAPIKeyLockoutRequest) ProtoMessage() {}
 
 func (x *AdjustAPIKeyLockoutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[168]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[169]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13226,7 +13319,7 @@ func (x *AdjustAPIKeyLockoutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdjustAPIKeyLockoutRequest.ProtoReflect.Descriptor instead.
 func (*AdjustAPIKeyLockoutRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{168}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{169}
 }
 
 func (x *AdjustAPIKeyLockoutRequest) GetUserId() string {
@@ -13262,7 +13355,7 @@ type ResetIDPAPIKeyLockoutRequest struct {
 
 func (x *ResetIDPAPIKeyLockoutRequest) Reset() {
 	*x = ResetIDPAPIKeyLockoutRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[169]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[170]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13274,7 +13367,7 @@ func (x *ResetIDPAPIKeyLockoutRequest) String() string {
 func (*ResetIDPAPIKeyLockoutRequest) ProtoMessage() {}
 
 func (x *ResetIDPAPIKeyLockoutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[169]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[170]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13287,7 +13380,7 @@ func (x *ResetIDPAPIKeyLockoutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetIDPAPIKeyLockoutRequest.ProtoReflect.Descriptor instead.
 func (*ResetIDPAPIKeyLockoutRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{169}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{170}
 }
 
 func (x *ResetIDPAPIKeyLockoutRequest) GetUserId() string {
@@ -13327,7 +13420,7 @@ type ServiceAccountKey struct {
 
 func (x *ServiceAccountKey) Reset() {
 	*x = ServiceAccountKey{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[170]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[171]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13339,7 +13432,7 @@ func (x *ServiceAccountKey) String() string {
 func (*ServiceAccountKey) ProtoMessage() {}
 
 func (x *ServiceAccountKey) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[170]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[171]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13352,7 +13445,7 @@ func (x *ServiceAccountKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServiceAccountKey.ProtoReflect.Descriptor instead.
 func (*ServiceAccountKey) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{170}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{171}
 }
 
 func (x *ServiceAccountKey) GetId() string {
@@ -13451,7 +13544,7 @@ type ServiceAccount struct {
 
 func (x *ServiceAccount) Reset() {
 	*x = ServiceAccount{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[171]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[172]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13463,7 +13556,7 @@ func (x *ServiceAccount) String() string {
 func (*ServiceAccount) ProtoMessage() {}
 
 func (x *ServiceAccount) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[171]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[172]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13476,7 +13569,7 @@ func (x *ServiceAccount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServiceAccount.ProtoReflect.Descriptor instead.
 func (*ServiceAccount) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{171}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{172}
 }
 
 func (x *ServiceAccount) GetId() string {
@@ -13598,7 +13691,7 @@ type CreateServiceAccountRequest struct {
 
 func (x *CreateServiceAccountRequest) Reset() {
 	*x = CreateServiceAccountRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[172]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[173]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13610,7 +13703,7 @@ func (x *CreateServiceAccountRequest) String() string {
 func (*CreateServiceAccountRequest) ProtoMessage() {}
 
 func (x *CreateServiceAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[172]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[173]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13623,7 +13716,7 @@ func (x *CreateServiceAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateServiceAccountRequest.ProtoReflect.Descriptor instead.
 func (*CreateServiceAccountRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{172}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{173}
 }
 
 func (x *CreateServiceAccountRequest) GetAccount() *ServiceAccount {
@@ -13662,7 +13755,7 @@ type GetServiceAccountRequest struct {
 
 func (x *GetServiceAccountRequest) Reset() {
 	*x = GetServiceAccountRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[173]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[174]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13674,7 +13767,7 @@ func (x *GetServiceAccountRequest) String() string {
 func (*GetServiceAccountRequest) ProtoMessage() {}
 
 func (x *GetServiceAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[173]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[174]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13687,7 +13780,7 @@ func (x *GetServiceAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetServiceAccountRequest.ProtoReflect.Descriptor instead.
 func (*GetServiceAccountRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{173}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{174}
 }
 
 func (x *GetServiceAccountRequest) GetId() string {
@@ -13722,7 +13815,7 @@ type ListServiceAccountsRequest struct {
 
 func (x *ListServiceAccountsRequest) Reset() {
 	*x = ListServiceAccountsRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[174]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[175]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13734,7 +13827,7 @@ func (x *ListServiceAccountsRequest) String() string {
 func (*ListServiceAccountsRequest) ProtoMessage() {}
 
 func (x *ListServiceAccountsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[174]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[175]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13747,7 +13840,7 @@ func (x *ListServiceAccountsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListServiceAccountsRequest.ProtoReflect.Descriptor instead.
 func (*ListServiceAccountsRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{174}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{175}
 }
 
 func (x *ListServiceAccountsRequest) GetIncludeDeleted() bool {
@@ -13766,7 +13859,7 @@ type ListServiceAccountsResponse struct {
 
 func (x *ListServiceAccountsResponse) Reset() {
 	*x = ListServiceAccountsResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[175]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[176]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13778,7 +13871,7 @@ func (x *ListServiceAccountsResponse) String() string {
 func (*ListServiceAccountsResponse) ProtoMessage() {}
 
 func (x *ListServiceAccountsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[175]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[176]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13791,7 +13884,7 @@ func (x *ListServiceAccountsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListServiceAccountsResponse.ProtoReflect.Descriptor instead.
 func (*ListServiceAccountsResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{175}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{176}
 }
 
 func (x *ListServiceAccountsResponse) GetAccounts() []*ServiceAccount {
@@ -13826,7 +13919,7 @@ type UpdateServiceAccountRequest struct {
 
 func (x *UpdateServiceAccountRequest) Reset() {
 	*x = UpdateServiceAccountRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[176]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[177]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13838,7 +13931,7 @@ func (x *UpdateServiceAccountRequest) String() string {
 func (*UpdateServiceAccountRequest) ProtoMessage() {}
 
 func (x *UpdateServiceAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[176]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[177]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13851,7 +13944,7 @@ func (x *UpdateServiceAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateServiceAccountRequest.ProtoReflect.Descriptor instead.
 func (*UpdateServiceAccountRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{176}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{177}
 }
 
 func (x *UpdateServiceAccountRequest) GetAccount() *ServiceAccount {
@@ -13916,7 +14009,7 @@ type RotateServiceAccountKeyRequest struct {
 
 func (x *RotateServiceAccountKeyRequest) Reset() {
 	*x = RotateServiceAccountKeyRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[177]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[178]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13928,7 +14021,7 @@ func (x *RotateServiceAccountKeyRequest) String() string {
 func (*RotateServiceAccountKeyRequest) ProtoMessage() {}
 
 func (x *RotateServiceAccountKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[177]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[178]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13941,7 +14034,7 @@ func (x *RotateServiceAccountKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateServiceAccountKeyRequest.ProtoReflect.Descriptor instead.
 func (*RotateServiceAccountKeyRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{177}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{178}
 }
 
 func (x *RotateServiceAccountKeyRequest) GetServiceAccountId() string {
@@ -14002,7 +14095,7 @@ type ServiceAccountStateRequest struct {
 
 func (x *ServiceAccountStateRequest) Reset() {
 	*x = ServiceAccountStateRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[178]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[179]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14014,7 +14107,7 @@ func (x *ServiceAccountStateRequest) String() string {
 func (*ServiceAccountStateRequest) ProtoMessage() {}
 
 func (x *ServiceAccountStateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[178]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[179]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14027,7 +14120,7 @@ func (x *ServiceAccountStateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServiceAccountStateRequest.ProtoReflect.Descriptor instead.
 func (*ServiceAccountStateRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{178}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{179}
 }
 
 func (x *ServiceAccountStateRequest) GetId() string {
@@ -14065,7 +14158,7 @@ type DeleteServiceAccountRequest struct {
 
 func (x *DeleteServiceAccountRequest) Reset() {
 	*x = DeleteServiceAccountRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[179]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[180]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14077,7 +14170,7 @@ func (x *DeleteServiceAccountRequest) String() string {
 func (*DeleteServiceAccountRequest) ProtoMessage() {}
 
 func (x *DeleteServiceAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[179]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[180]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14090,7 +14183,7 @@ func (x *DeleteServiceAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteServiceAccountRequest.ProtoReflect.Descriptor instead.
 func (*DeleteServiceAccountRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{179}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{180}
 }
 
 func (x *DeleteServiceAccountRequest) GetId() string {
@@ -14134,7 +14227,7 @@ type RecordServiceAccountKeyAttemptRequest struct {
 
 func (x *RecordServiceAccountKeyAttemptRequest) Reset() {
 	*x = RecordServiceAccountKeyAttemptRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[180]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[181]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14146,7 +14239,7 @@ func (x *RecordServiceAccountKeyAttemptRequest) String() string {
 func (*RecordServiceAccountKeyAttemptRequest) ProtoMessage() {}
 
 func (x *RecordServiceAccountKeyAttemptRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[180]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[181]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14159,7 +14252,7 @@ func (x *RecordServiceAccountKeyAttemptRequest) ProtoReflect() protoreflect.Mess
 
 // Deprecated: Use RecordServiceAccountKeyAttemptRequest.ProtoReflect.Descriptor instead.
 func (*RecordServiceAccountKeyAttemptRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{180}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{181}
 }
 
 func (x *RecordServiceAccountKeyAttemptRequest) GetId() string {
@@ -14202,7 +14295,7 @@ type ResetServiceAccountLockoutRequest struct {
 
 func (x *ResetServiceAccountLockoutRequest) Reset() {
 	*x = ResetServiceAccountLockoutRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[181]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[182]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14214,7 +14307,7 @@ func (x *ResetServiceAccountLockoutRequest) String() string {
 func (*ResetServiceAccountLockoutRequest) ProtoMessage() {}
 
 func (x *ResetServiceAccountLockoutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[181]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[182]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14227,7 +14320,7 @@ func (x *ResetServiceAccountLockoutRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ResetServiceAccountLockoutRequest.ProtoReflect.Descriptor instead.
 func (*ResetServiceAccountLockoutRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{181}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{182}
 }
 
 func (x *ResetServiceAccountLockoutRequest) GetId() string {
@@ -14280,7 +14373,7 @@ type ScimKey struct {
 
 func (x *ScimKey) Reset() {
 	*x = ScimKey{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[182]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[183]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14292,7 +14385,7 @@ func (x *ScimKey) String() string {
 func (*ScimKey) ProtoMessage() {}
 
 func (x *ScimKey) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[182]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[183]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14305,7 +14398,7 @@ func (x *ScimKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScimKey.ProtoReflect.Descriptor instead.
 func (*ScimKey) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{182}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{183}
 }
 
 func (x *ScimKey) GetId() string {
@@ -14394,7 +14487,7 @@ type CreateScimKeyRequest struct {
 
 func (x *CreateScimKeyRequest) Reset() {
 	*x = CreateScimKeyRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[183]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[184]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14406,7 +14499,7 @@ func (x *CreateScimKeyRequest) String() string {
 func (*CreateScimKeyRequest) ProtoMessage() {}
 
 func (x *CreateScimKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[183]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[184]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14419,7 +14512,7 @@ func (x *CreateScimKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateScimKeyRequest.ProtoReflect.Descriptor instead.
 func (*CreateScimKeyRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{183}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{184}
 }
 
 func (x *CreateScimKeyRequest) GetKey() *ScimKey {
@@ -14439,7 +14532,7 @@ type GetScimKeyRequest struct {
 
 func (x *GetScimKeyRequest) Reset() {
 	*x = GetScimKeyRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[184]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[185]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14451,7 +14544,7 @@ func (x *GetScimKeyRequest) String() string {
 func (*GetScimKeyRequest) ProtoMessage() {}
 
 func (x *GetScimKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[184]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[185]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14464,7 +14557,7 @@ func (x *GetScimKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetScimKeyRequest.ProtoReflect.Descriptor instead.
 func (*GetScimKeyRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{184}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{185}
 }
 
 func (x *GetScimKeyRequest) GetId() string {
@@ -14485,7 +14578,7 @@ type ListScimKeysRequest struct {
 
 func (x *ListScimKeysRequest) Reset() {
 	*x = ListScimKeysRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[185]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[186]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14497,7 +14590,7 @@ func (x *ListScimKeysRequest) String() string {
 func (*ListScimKeysRequest) ProtoMessage() {}
 
 func (x *ListScimKeysRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[185]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[186]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14510,7 +14603,7 @@ func (x *ListScimKeysRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListScimKeysRequest.ProtoReflect.Descriptor instead.
 func (*ListScimKeysRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{185}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{186}
 }
 
 func (x *ListScimKeysRequest) GetIncludeRevoked() bool {
@@ -14529,7 +14622,7 @@ type ListScimKeysResponse struct {
 
 func (x *ListScimKeysResponse) Reset() {
 	*x = ListScimKeysResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[186]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[187]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14541,7 +14634,7 @@ func (x *ListScimKeysResponse) String() string {
 func (*ListScimKeysResponse) ProtoMessage() {}
 
 func (x *ListScimKeysResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[186]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[187]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14554,7 +14647,7 @@ func (x *ListScimKeysResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListScimKeysResponse.ProtoReflect.Descriptor instead.
 func (*ListScimKeysResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{186}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{187}
 }
 
 func (x *ListScimKeysResponse) GetKeys() []*ScimKey {
@@ -14595,7 +14688,7 @@ type UpdateScimKeyRequest struct {
 
 func (x *UpdateScimKeyRequest) Reset() {
 	*x = UpdateScimKeyRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[187]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[188]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14607,7 +14700,7 @@ func (x *UpdateScimKeyRequest) String() string {
 func (*UpdateScimKeyRequest) ProtoMessage() {}
 
 func (x *UpdateScimKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[187]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[188]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14620,7 +14713,7 @@ func (x *UpdateScimKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateScimKeyRequest.ProtoReflect.Descriptor instead.
 func (*UpdateScimKeyRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{187}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{188}
 }
 
 func (x *UpdateScimKeyRequest) GetId() string {
@@ -14679,7 +14772,7 @@ type RevokeScimKeyRequest struct {
 
 func (x *RevokeScimKeyRequest) Reset() {
 	*x = RevokeScimKeyRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[188]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[189]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14691,7 +14784,7 @@ func (x *RevokeScimKeyRequest) String() string {
 func (*RevokeScimKeyRequest) ProtoMessage() {}
 
 func (x *RevokeScimKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[188]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[189]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14704,7 +14797,7 @@ func (x *RevokeScimKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeScimKeyRequest.ProtoReflect.Descriptor instead.
 func (*RevokeScimKeyRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{188}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{189}
 }
 
 func (x *RevokeScimKeyRequest) GetId() string {
@@ -14727,7 +14820,7 @@ type ReinstateScimKeyRequest struct {
 
 func (x *ReinstateScimKeyRequest) Reset() {
 	*x = ReinstateScimKeyRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[189]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[190]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14739,7 +14832,7 @@ func (x *ReinstateScimKeyRequest) String() string {
 func (*ReinstateScimKeyRequest) ProtoMessage() {}
 
 func (x *ReinstateScimKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[189]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[190]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14752,7 +14845,7 @@ func (x *ReinstateScimKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReinstateScimKeyRequest.ProtoReflect.Descriptor instead.
 func (*ReinstateScimKeyRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{189}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{190}
 }
 
 func (x *ReinstateScimKeyRequest) GetId() string {
@@ -14775,7 +14868,7 @@ type BundleScimKeysRequest struct {
 
 func (x *BundleScimKeysRequest) Reset() {
 	*x = BundleScimKeysRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[190]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[191]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14787,7 +14880,7 @@ func (x *BundleScimKeysRequest) String() string {
 func (*BundleScimKeysRequest) ProtoMessage() {}
 
 func (x *BundleScimKeysRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[190]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[191]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14800,7 +14893,7 @@ func (x *BundleScimKeysRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BundleScimKeysRequest.ProtoReflect.Descriptor instead.
 func (*BundleScimKeysRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{190}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{191}
 }
 
 type BundleScimKeysResponse struct {
@@ -14813,7 +14906,7 @@ type BundleScimKeysResponse struct {
 
 func (x *BundleScimKeysResponse) Reset() {
 	*x = BundleScimKeysResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[191]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[192]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14825,7 +14918,7 @@ func (x *BundleScimKeysResponse) String() string {
 func (*BundleScimKeysResponse) ProtoMessage() {}
 
 func (x *BundleScimKeysResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[191]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[192]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14838,7 +14931,7 @@ func (x *BundleScimKeysResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BundleScimKeysResponse.ProtoReflect.Descriptor instead.
 func (*BundleScimKeysResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{191}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{192}
 }
 
 func (x *BundleScimKeysResponse) GetKeys() []*ScimKey {
@@ -14864,7 +14957,7 @@ type MarkScimKeyUsedRequest struct {
 
 func (x *MarkScimKeyUsedRequest) Reset() {
 	*x = MarkScimKeyUsedRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[192]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[193]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14876,7 +14969,7 @@ func (x *MarkScimKeyUsedRequest) String() string {
 func (*MarkScimKeyUsedRequest) ProtoMessage() {}
 
 func (x *MarkScimKeyUsedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[192]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[193]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14889,7 +14982,7 @@ func (x *MarkScimKeyUsedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkScimKeyUsedRequest.ProtoReflect.Descriptor instead.
 func (*MarkScimKeyUsedRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{192}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{193}
 }
 
 func (x *MarkScimKeyUsedRequest) GetId() string {
@@ -14921,7 +15014,7 @@ type PruneScimKeysRequest struct {
 
 func (x *PruneScimKeysRequest) Reset() {
 	*x = PruneScimKeysRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[193]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[194]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14933,7 +15026,7 @@ func (x *PruneScimKeysRequest) String() string {
 func (*PruneScimKeysRequest) ProtoMessage() {}
 
 func (x *PruneScimKeysRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[193]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[194]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14946,7 +15039,7 @@ func (x *PruneScimKeysRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PruneScimKeysRequest.ProtoReflect.Descriptor instead.
 func (*PruneScimKeysRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{193}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{194}
 }
 
 func (x *PruneScimKeysRequest) GetCutoff() *durationpb.Duration {
@@ -14966,7 +15059,7 @@ type PruneScimKeysResponse struct {
 
 func (x *PruneScimKeysResponse) Reset() {
 	*x = PruneScimKeysResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[194]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[195]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14978,7 +15071,7 @@ func (x *PruneScimKeysResponse) String() string {
 func (*PruneScimKeysResponse) ProtoMessage() {}
 
 func (x *PruneScimKeysResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[194]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[195]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14991,7 +15084,7 @@ func (x *PruneScimKeysResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PruneScimKeysResponse.ProtoReflect.Descriptor instead.
 func (*PruneScimKeysResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{194}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{195}
 }
 
 func (x *PruneScimKeysResponse) GetDeleted() int32 {
@@ -15011,7 +15104,7 @@ type NextSecretNonceRequest struct {
 
 func (x *NextSecretNonceRequest) Reset() {
 	*x = NextSecretNonceRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[195]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[196]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15023,7 +15116,7 @@ func (x *NextSecretNonceRequest) String() string {
 func (*NextSecretNonceRequest) ProtoMessage() {}
 
 func (x *NextSecretNonceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[195]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[196]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15036,7 +15129,7 @@ func (x *NextSecretNonceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NextSecretNonceRequest.ProtoReflect.Descriptor instead.
 func (*NextSecretNonceRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{195}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{196}
 }
 
 // NextSecretNonceResponse is the result of a NextSecretNonce call.
@@ -15052,7 +15145,7 @@ type NextSecretNonceResponse struct {
 
 func (x *NextSecretNonceResponse) Reset() {
 	*x = NextSecretNonceResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[196]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[197]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15064,7 +15157,7 @@ func (x *NextSecretNonceResponse) String() string {
 func (*NextSecretNonceResponse) ProtoMessage() {}
 
 func (x *NextSecretNonceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[196]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[197]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15077,7 +15170,7 @@ func (x *NextSecretNonceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NextSecretNonceResponse.ProtoReflect.Descriptor instead.
 func (*NextSecretNonceResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{196}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{197}
 }
 
 func (x *NextSecretNonceResponse) GetNonce() int64 {
@@ -15108,7 +15201,7 @@ type ClaimStepOnceRequest struct {
 
 func (x *ClaimStepOnceRequest) Reset() {
 	*x = ClaimStepOnceRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[197]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[198]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15120,7 +15213,7 @@ func (x *ClaimStepOnceRequest) String() string {
 func (*ClaimStepOnceRequest) ProtoMessage() {}
 
 func (x *ClaimStepOnceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[197]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[198]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15133,7 +15226,7 @@ func (x *ClaimStepOnceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimStepOnceRequest.ProtoReflect.Descriptor instead.
 func (*ClaimStepOnceRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{197}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{198}
 }
 
 func (x *ClaimStepOnceRequest) GetJobId() int64 {
@@ -15171,7 +15264,7 @@ type ClaimStepOnceResponse struct {
 
 func (x *ClaimStepOnceResponse) Reset() {
 	*x = ClaimStepOnceResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[198]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[199]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15183,7 +15276,7 @@ func (x *ClaimStepOnceResponse) String() string {
 func (*ClaimStepOnceResponse) ProtoMessage() {}
 
 func (x *ClaimStepOnceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[198]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[199]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15196,7 +15289,7 @@ func (x *ClaimStepOnceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimStepOnceResponse.ProtoReflect.Descriptor instead.
 func (*ClaimStepOnceResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{198}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{199}
 }
 
 func (x *ClaimStepOnceResponse) GetClaimed() bool {
@@ -15238,7 +15331,7 @@ type Role struct {
 
 func (x *Role) Reset() {
 	*x = Role{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[199]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[200]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15250,7 +15343,7 @@ func (x *Role) String() string {
 func (*Role) ProtoMessage() {}
 
 func (x *Role) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[199]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[200]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15263,7 +15356,7 @@ func (x *Role) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Role.ProtoReflect.Descriptor instead.
 func (*Role) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{199}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{200}
 }
 
 func (x *Role) GetId() int64 {
@@ -15340,7 +15433,7 @@ type CreateRoleRequest struct {
 
 func (x *CreateRoleRequest) Reset() {
 	*x = CreateRoleRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[200]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[201]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15352,7 +15445,7 @@ func (x *CreateRoleRequest) String() string {
 func (*CreateRoleRequest) ProtoMessage() {}
 
 func (x *CreateRoleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[200]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[201]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15365,7 +15458,7 @@ func (x *CreateRoleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRoleRequest.ProtoReflect.Descriptor instead.
 func (*CreateRoleRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{200}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{201}
 }
 
 func (x *CreateRoleRequest) GetName() string {
@@ -15406,7 +15499,7 @@ type GetRoleRequest struct {
 
 func (x *GetRoleRequest) Reset() {
 	*x = GetRoleRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[201]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[202]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15418,7 +15511,7 @@ func (x *GetRoleRequest) String() string {
 func (*GetRoleRequest) ProtoMessage() {}
 
 func (x *GetRoleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[201]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[202]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15431,7 +15524,7 @@ func (x *GetRoleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRoleRequest.ProtoReflect.Descriptor instead.
 func (*GetRoleRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{201}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{202}
 }
 
 func (x *GetRoleRequest) GetName() string {
@@ -15449,7 +15542,7 @@ type ListRolesRequest struct {
 
 func (x *ListRolesRequest) Reset() {
 	*x = ListRolesRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[202]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[203]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15461,7 +15554,7 @@ func (x *ListRolesRequest) String() string {
 func (*ListRolesRequest) ProtoMessage() {}
 
 func (x *ListRolesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[202]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[203]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15474,7 +15567,7 @@ func (x *ListRolesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRolesRequest.ProtoReflect.Descriptor instead.
 func (*ListRolesRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{202}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{203}
 }
 
 type ListRolesResponse struct {
@@ -15486,7 +15579,7 @@ type ListRolesResponse struct {
 
 func (x *ListRolesResponse) Reset() {
 	*x = ListRolesResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[203]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[204]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15498,7 +15591,7 @@ func (x *ListRolesResponse) String() string {
 func (*ListRolesResponse) ProtoMessage() {}
 
 func (x *ListRolesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[203]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[204]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15511,7 +15604,7 @@ func (x *ListRolesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRolesResponse.ProtoReflect.Descriptor instead.
 func (*ListRolesResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{203}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{204}
 }
 
 func (x *ListRolesResponse) GetRoles() []*Role {
@@ -15540,7 +15633,7 @@ type UpdateRoleRequest struct {
 
 func (x *UpdateRoleRequest) Reset() {
 	*x = UpdateRoleRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[204]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[205]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15552,7 +15645,7 @@ func (x *UpdateRoleRequest) String() string {
 func (*UpdateRoleRequest) ProtoMessage() {}
 
 func (x *UpdateRoleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[204]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[205]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15565,7 +15658,7 @@ func (x *UpdateRoleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRoleRequest.ProtoReflect.Descriptor instead.
 func (*UpdateRoleRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{204}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{205}
 }
 
 func (x *UpdateRoleRequest) GetName() string {
@@ -15606,7 +15699,7 @@ type DeleteRoleRequest struct {
 
 func (x *DeleteRoleRequest) Reset() {
 	*x = DeleteRoleRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[205]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[206]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15618,7 +15711,7 @@ func (x *DeleteRoleRequest) String() string {
 func (*DeleteRoleRequest) ProtoMessage() {}
 
 func (x *DeleteRoleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[205]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[206]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15631,7 +15724,7 @@ func (x *DeleteRoleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRoleRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRoleRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{205}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{206}
 }
 
 func (x *DeleteRoleRequest) GetName() string {
@@ -15670,7 +15763,7 @@ type RoleBinding struct {
 
 func (x *RoleBinding) Reset() {
 	*x = RoleBinding{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[206]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[207]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15682,7 +15775,7 @@ func (x *RoleBinding) String() string {
 func (*RoleBinding) ProtoMessage() {}
 
 func (x *RoleBinding) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[206]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[207]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15695,7 +15788,7 @@ func (x *RoleBinding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoleBinding.ProtoReflect.Descriptor instead.
 func (*RoleBinding) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{206}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{207}
 }
 
 func (x *RoleBinding) GetId() int64 {
@@ -15767,7 +15860,7 @@ type AddRoleBindingRequest struct {
 
 func (x *AddRoleBindingRequest) Reset() {
 	*x = AddRoleBindingRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[207]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[208]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15779,7 +15872,7 @@ func (x *AddRoleBindingRequest) String() string {
 func (*AddRoleBindingRequest) ProtoMessage() {}
 
 func (x *AddRoleBindingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[207]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[208]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15792,7 +15885,7 @@ func (x *AddRoleBindingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddRoleBindingRequest.ProtoReflect.Descriptor instead.
 func (*AddRoleBindingRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{207}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{208}
 }
 
 func (x *AddRoleBindingRequest) GetPrincipalKind() string {
@@ -15859,7 +15952,7 @@ type IDPGroup struct {
 
 func (x *IDPGroup) Reset() {
 	*x = IDPGroup{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[208]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[209]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15871,7 +15964,7 @@ func (x *IDPGroup) String() string {
 func (*IDPGroup) ProtoMessage() {}
 
 func (x *IDPGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[208]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[209]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15884,7 +15977,7 @@ func (x *IDPGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IDPGroup.ProtoReflect.Descriptor instead.
 func (*IDPGroup) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{208}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{209}
 }
 
 func (x *IDPGroup) GetId() string {
@@ -15952,7 +16045,7 @@ type CreateGroupRequest struct {
 
 func (x *CreateGroupRequest) Reset() {
 	*x = CreateGroupRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[209]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[210]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15964,7 +16057,7 @@ func (x *CreateGroupRequest) String() string {
 func (*CreateGroupRequest) ProtoMessage() {}
 
 func (x *CreateGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[209]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[210]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15977,7 +16070,7 @@ func (x *CreateGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateGroupRequest.ProtoReflect.Descriptor instead.
 func (*CreateGroupRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{209}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{210}
 }
 
 func (x *CreateGroupRequest) GetDisplayName() string {
@@ -16019,7 +16112,7 @@ type GetGroupRequest struct {
 
 func (x *GetGroupRequest) Reset() {
 	*x = GetGroupRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[210]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[211]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16031,7 +16124,7 @@ func (x *GetGroupRequest) String() string {
 func (*GetGroupRequest) ProtoMessage() {}
 
 func (x *GetGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[210]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[211]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16044,7 +16137,7 @@ func (x *GetGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetGroupRequest.ProtoReflect.Descriptor instead.
 func (*GetGroupRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{210}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{211}
 }
 
 func (x *GetGroupRequest) GetId() string {
@@ -16067,7 +16160,7 @@ type ListGroupsRequest struct {
 
 func (x *ListGroupsRequest) Reset() {
 	*x = ListGroupsRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[211]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[212]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16079,7 +16172,7 @@ func (x *ListGroupsRequest) String() string {
 func (*ListGroupsRequest) ProtoMessage() {}
 
 func (x *ListGroupsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[211]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[212]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16092,7 +16185,7 @@ func (x *ListGroupsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListGroupsRequest.ProtoReflect.Descriptor instead.
 func (*ListGroupsRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{211}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{212}
 }
 
 func (x *ListGroupsRequest) GetGenericPredicate() []*ListGroupsRequest_Predicate {
@@ -16111,7 +16204,7 @@ type ListGroupsResponse struct {
 
 func (x *ListGroupsResponse) Reset() {
 	*x = ListGroupsResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[212]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[213]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16123,7 +16216,7 @@ func (x *ListGroupsResponse) String() string {
 func (*ListGroupsResponse) ProtoMessage() {}
 
 func (x *ListGroupsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[212]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[213]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16136,7 +16229,7 @@ func (x *ListGroupsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListGroupsResponse.ProtoReflect.Descriptor instead.
 func (*ListGroupsResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{212}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{213}
 }
 
 func (x *ListGroupsResponse) GetGroups() []*IDPGroup {
@@ -16168,7 +16261,7 @@ type ReplaceGroupRequest struct {
 
 func (x *ReplaceGroupRequest) Reset() {
 	*x = ReplaceGroupRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[213]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[214]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16180,7 +16273,7 @@ func (x *ReplaceGroupRequest) String() string {
 func (*ReplaceGroupRequest) ProtoMessage() {}
 
 func (x *ReplaceGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[213]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[214]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16193,7 +16286,7 @@ func (x *ReplaceGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReplaceGroupRequest.ProtoReflect.Descriptor instead.
 func (*ReplaceGroupRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{213}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{214}
 }
 
 func (x *ReplaceGroupRequest) GetId() string {
@@ -16246,7 +16339,7 @@ type PatchGroupMembersRequest struct {
 
 func (x *PatchGroupMembersRequest) Reset() {
 	*x = PatchGroupMembersRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[214]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[215]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16258,7 +16351,7 @@ func (x *PatchGroupMembersRequest) String() string {
 func (*PatchGroupMembersRequest) ProtoMessage() {}
 
 func (x *PatchGroupMembersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[214]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[215]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16271,7 +16364,7 @@ func (x *PatchGroupMembersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PatchGroupMembersRequest.ProtoReflect.Descriptor instead.
 func (*PatchGroupMembersRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{214}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{215}
 }
 
 func (x *PatchGroupMembersRequest) GetId() string {
@@ -16306,7 +16399,7 @@ type DeleteGroupRequest struct {
 
 func (x *DeleteGroupRequest) Reset() {
 	*x = DeleteGroupRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[215]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[216]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16318,7 +16411,7 @@ func (x *DeleteGroupRequest) String() string {
 func (*DeleteGroupRequest) ProtoMessage() {}
 
 func (x *DeleteGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[215]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[216]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16331,7 +16424,7 @@ func (x *DeleteGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteGroupRequest.ProtoReflect.Descriptor instead.
 func (*DeleteGroupRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{215}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{216}
 }
 
 func (x *DeleteGroupRequest) GetId() string {
@@ -16357,7 +16450,7 @@ type ListRoleBindingsRequest struct {
 
 func (x *ListRoleBindingsRequest) Reset() {
 	*x = ListRoleBindingsRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[216]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[217]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16369,7 +16462,7 @@ func (x *ListRoleBindingsRequest) String() string {
 func (*ListRoleBindingsRequest) ProtoMessage() {}
 
 func (x *ListRoleBindingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[216]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[217]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16382,7 +16475,7 @@ func (x *ListRoleBindingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRoleBindingsRequest.ProtoReflect.Descriptor instead.
 func (*ListRoleBindingsRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{216}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{217}
 }
 
 func (x *ListRoleBindingsRequest) GetPrincipalKind() string {
@@ -16415,7 +16508,7 @@ type ListRoleBindingsResponse struct {
 
 func (x *ListRoleBindingsResponse) Reset() {
 	*x = ListRoleBindingsResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[217]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[218]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16427,7 +16520,7 @@ func (x *ListRoleBindingsResponse) String() string {
 func (*ListRoleBindingsResponse) ProtoMessage() {}
 
 func (x *ListRoleBindingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[217]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[218]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16440,7 +16533,7 @@ func (x *ListRoleBindingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRoleBindingsResponse.ProtoReflect.Descriptor instead.
 func (*ListRoleBindingsResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{217}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{218}
 }
 
 func (x *ListRoleBindingsResponse) GetBindings() []*RoleBinding {
@@ -16461,7 +16554,7 @@ type DeleteRoleBindingRequest struct {
 
 func (x *DeleteRoleBindingRequest) Reset() {
 	*x = DeleteRoleBindingRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[218]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[219]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16473,7 +16566,7 @@ func (x *DeleteRoleBindingRequest) String() string {
 func (*DeleteRoleBindingRequest) ProtoMessage() {}
 
 func (x *DeleteRoleBindingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[218]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[219]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16486,7 +16579,7 @@ func (x *DeleteRoleBindingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRoleBindingRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRoleBindingRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{218}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{219}
 }
 
 func (x *DeleteRoleBindingRequest) GetId() int64 {
@@ -16506,7 +16599,7 @@ type PublishRoleChangeRequest struct {
 
 func (x *PublishRoleChangeRequest) Reset() {
 	*x = PublishRoleChangeRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[219]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[220]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16518,7 +16611,7 @@ func (x *PublishRoleChangeRequest) String() string {
 func (*PublishRoleChangeRequest) ProtoMessage() {}
 
 func (x *PublishRoleChangeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[219]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[220]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16531,7 +16624,7 @@ func (x *PublishRoleChangeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishRoleChangeRequest.ProtoReflect.Descriptor instead.
 func (*PublishRoleChangeRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{219}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{220}
 }
 
 // ApprovalGroup is a named set of users that a pipeline's approval step can
@@ -16562,7 +16655,7 @@ type ApprovalGroup struct {
 
 func (x *ApprovalGroup) Reset() {
 	*x = ApprovalGroup{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[220]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[221]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16574,7 +16667,7 @@ func (x *ApprovalGroup) String() string {
 func (*ApprovalGroup) ProtoMessage() {}
 
 func (x *ApprovalGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[220]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[221]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16587,7 +16680,7 @@ func (x *ApprovalGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApprovalGroup.ProtoReflect.Descriptor instead.
 func (*ApprovalGroup) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{220}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{221}
 }
 
 func (x *ApprovalGroup) GetId() int64 {
@@ -16665,7 +16758,7 @@ type CreateApprovalGroupRequest struct {
 
 func (x *CreateApprovalGroupRequest) Reset() {
 	*x = CreateApprovalGroupRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[221]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[222]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16677,7 +16770,7 @@ func (x *CreateApprovalGroupRequest) String() string {
 func (*CreateApprovalGroupRequest) ProtoMessage() {}
 
 func (x *CreateApprovalGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[221]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[222]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16690,7 +16783,7 @@ func (x *CreateApprovalGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateApprovalGroupRequest.ProtoReflect.Descriptor instead.
 func (*CreateApprovalGroupRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{221}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{222}
 }
 
 func (x *CreateApprovalGroupRequest) GetName() string {
@@ -16738,7 +16831,7 @@ type GetApprovalGroupRequest struct {
 
 func (x *GetApprovalGroupRequest) Reset() {
 	*x = GetApprovalGroupRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[222]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[223]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16750,7 +16843,7 @@ func (x *GetApprovalGroupRequest) String() string {
 func (*GetApprovalGroupRequest) ProtoMessage() {}
 
 func (x *GetApprovalGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[222]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[223]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16763,7 +16856,7 @@ func (x *GetApprovalGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetApprovalGroupRequest.ProtoReflect.Descriptor instead.
 func (*GetApprovalGroupRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{222}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{223}
 }
 
 func (x *GetApprovalGroupRequest) GetName() string {
@@ -16781,7 +16874,7 @@ type ListApprovalGroupsRequest struct {
 
 func (x *ListApprovalGroupsRequest) Reset() {
 	*x = ListApprovalGroupsRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[223]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[224]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16793,7 +16886,7 @@ func (x *ListApprovalGroupsRequest) String() string {
 func (*ListApprovalGroupsRequest) ProtoMessage() {}
 
 func (x *ListApprovalGroupsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[223]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[224]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16806,7 +16899,7 @@ func (x *ListApprovalGroupsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListApprovalGroupsRequest.ProtoReflect.Descriptor instead.
 func (*ListApprovalGroupsRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{223}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{224}
 }
 
 type ListApprovalGroupsResponse struct {
@@ -16818,7 +16911,7 @@ type ListApprovalGroupsResponse struct {
 
 func (x *ListApprovalGroupsResponse) Reset() {
 	*x = ListApprovalGroupsResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[224]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[225]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16830,7 +16923,7 @@ func (x *ListApprovalGroupsResponse) String() string {
 func (*ListApprovalGroupsResponse) ProtoMessage() {}
 
 func (x *ListApprovalGroupsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[224]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[225]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16843,7 +16936,7 @@ func (x *ListApprovalGroupsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListApprovalGroupsResponse.ProtoReflect.Descriptor instead.
 func (*ListApprovalGroupsResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{224}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{225}
 }
 
 func (x *ListApprovalGroupsResponse) GetGroups() []*ApprovalGroup {
@@ -16879,7 +16972,7 @@ type UpdateApprovalGroupRequest struct {
 
 func (x *UpdateApprovalGroupRequest) Reset() {
 	*x = UpdateApprovalGroupRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[225]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[226]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16891,7 +16984,7 @@ func (x *UpdateApprovalGroupRequest) String() string {
 func (*UpdateApprovalGroupRequest) ProtoMessage() {}
 
 func (x *UpdateApprovalGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[225]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[226]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16904,7 +16997,7 @@ func (x *UpdateApprovalGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateApprovalGroupRequest.ProtoReflect.Descriptor instead.
 func (*UpdateApprovalGroupRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{225}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{226}
 }
 
 func (x *UpdateApprovalGroupRequest) GetName() string {
@@ -16959,7 +17052,7 @@ type DeleteApprovalGroupRequest struct {
 
 func (x *DeleteApprovalGroupRequest) Reset() {
 	*x = DeleteApprovalGroupRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[226]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[227]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16971,7 +17064,7 @@ func (x *DeleteApprovalGroupRequest) String() string {
 func (*DeleteApprovalGroupRequest) ProtoMessage() {}
 
 func (x *DeleteApprovalGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[226]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[227]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16984,7 +17077,7 @@ func (x *DeleteApprovalGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteApprovalGroupRequest.ProtoReflect.Descriptor instead.
 func (*DeleteApprovalGroupRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{226}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{227}
 }
 
 func (x *DeleteApprovalGroupRequest) GetName() string {
@@ -17007,7 +17100,7 @@ type AddApprovalGroupMemberRequest struct {
 
 func (x *AddApprovalGroupMemberRequest) Reset() {
 	*x = AddApprovalGroupMemberRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[227]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[228]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17019,7 +17112,7 @@ func (x *AddApprovalGroupMemberRequest) String() string {
 func (*AddApprovalGroupMemberRequest) ProtoMessage() {}
 
 func (x *AddApprovalGroupMemberRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[227]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[228]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17032,7 +17125,7 @@ func (x *AddApprovalGroupMemberRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddApprovalGroupMemberRequest.ProtoReflect.Descriptor instead.
 func (*AddApprovalGroupMemberRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{227}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{228}
 }
 
 func (x *AddApprovalGroupMemberRequest) GetName() string {
@@ -17063,7 +17156,7 @@ type RemoveApprovalGroupMemberRequest struct {
 
 func (x *RemoveApprovalGroupMemberRequest) Reset() {
 	*x = RemoveApprovalGroupMemberRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[228]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[229]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17075,7 +17168,7 @@ func (x *RemoveApprovalGroupMemberRequest) String() string {
 func (*RemoveApprovalGroupMemberRequest) ProtoMessage() {}
 
 func (x *RemoveApprovalGroupMemberRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[228]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[229]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17088,7 +17181,7 @@ func (x *RemoveApprovalGroupMemberRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveApprovalGroupMemberRequest.ProtoReflect.Descriptor instead.
 func (*RemoveApprovalGroupMemberRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{228}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{229}
 }
 
 func (x *RemoveApprovalGroupMemberRequest) GetName() string {
@@ -17117,7 +17210,7 @@ type EffectiveApprovalGroupMembersRequest struct {
 
 func (x *EffectiveApprovalGroupMembersRequest) Reset() {
 	*x = EffectiveApprovalGroupMembersRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[229]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[230]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17129,7 +17222,7 @@ func (x *EffectiveApprovalGroupMembersRequest) String() string {
 func (*EffectiveApprovalGroupMembersRequest) ProtoMessage() {}
 
 func (x *EffectiveApprovalGroupMembersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[229]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[230]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17142,7 +17235,7 @@ func (x *EffectiveApprovalGroupMembersRequest) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use EffectiveApprovalGroupMembersRequest.ProtoReflect.Descriptor instead.
 func (*EffectiveApprovalGroupMembersRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{229}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{230}
 }
 
 func (x *EffectiveApprovalGroupMembersRequest) GetName() string {
@@ -17162,7 +17255,7 @@ type EffectiveApprovalGroupMembersResponse struct {
 
 func (x *EffectiveApprovalGroupMembersResponse) Reset() {
 	*x = EffectiveApprovalGroupMembersResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[230]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[231]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17174,7 +17267,7 @@ func (x *EffectiveApprovalGroupMembersResponse) String() string {
 func (*EffectiveApprovalGroupMembersResponse) ProtoMessage() {}
 
 func (x *EffectiveApprovalGroupMembersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[230]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[231]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17187,7 +17280,7 @@ func (x *EffectiveApprovalGroupMembersResponse) ProtoReflect() protoreflect.Mess
 
 // Deprecated: Use EffectiveApprovalGroupMembersResponse.ProtoReflect.Descriptor instead.
 func (*EffectiveApprovalGroupMembersResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{230}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{231}
 }
 
 func (x *EffectiveApprovalGroupMembersResponse) GetMembers() []string {
@@ -17213,7 +17306,7 @@ type RecordObservedClaimRequest struct {
 
 func (x *RecordObservedClaimRequest) Reset() {
 	*x = RecordObservedClaimRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[231]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[232]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17225,7 +17318,7 @@ func (x *RecordObservedClaimRequest) String() string {
 func (*RecordObservedClaimRequest) ProtoMessage() {}
 
 func (x *RecordObservedClaimRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[231]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[232]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17238,7 +17331,7 @@ func (x *RecordObservedClaimRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordObservedClaimRequest.ProtoReflect.Descriptor instead.
 func (*RecordObservedClaimRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{231}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{232}
 }
 
 func (x *RecordObservedClaimRequest) GetPrincipalSubject() string {
@@ -17276,7 +17369,7 @@ type ObservedClaimsForRequest struct {
 
 func (x *ObservedClaimsForRequest) Reset() {
 	*x = ObservedClaimsForRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[232]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[233]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17288,7 +17381,7 @@ func (x *ObservedClaimsForRequest) String() string {
 func (*ObservedClaimsForRequest) ProtoMessage() {}
 
 func (x *ObservedClaimsForRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[232]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[233]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17301,7 +17394,7 @@ func (x *ObservedClaimsForRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObservedClaimsForRequest.ProtoReflect.Descriptor instead.
 func (*ObservedClaimsForRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{232}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{233}
 }
 
 func (x *ObservedClaimsForRequest) GetPrincipalSubject() string {
@@ -17329,7 +17422,7 @@ type ObservedClaimsForResponse struct {
 
 func (x *ObservedClaimsForResponse) Reset() {
 	*x = ObservedClaimsForResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[233]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[234]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17341,7 +17434,7 @@ func (x *ObservedClaimsForResponse) String() string {
 func (*ObservedClaimsForResponse) ProtoMessage() {}
 
 func (x *ObservedClaimsForResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[233]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[234]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17354,7 +17447,7 @@ func (x *ObservedClaimsForResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObservedClaimsForResponse.ProtoReflect.Descriptor instead.
 func (*ObservedClaimsForResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{233}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{234}
 }
 
 func (x *ObservedClaimsForResponse) GetValues() []string {
@@ -17384,7 +17477,7 @@ type CastApprovalVoteRequest struct {
 
 func (x *CastApprovalVoteRequest) Reset() {
 	*x = CastApprovalVoteRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[234]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[235]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17396,7 +17489,7 @@ func (x *CastApprovalVoteRequest) String() string {
 func (*CastApprovalVoteRequest) ProtoMessage() {}
 
 func (x *CastApprovalVoteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[234]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[235]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17409,7 +17502,7 @@ func (x *CastApprovalVoteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CastApprovalVoteRequest.ProtoReflect.Descriptor instead.
 func (*CastApprovalVoteRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{234}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{235}
 }
 
 func (x *CastApprovalVoteRequest) GetJobId() int64 {
@@ -17471,7 +17564,7 @@ type ApprovalVote struct {
 
 func (x *ApprovalVote) Reset() {
 	*x = ApprovalVote{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[235]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[236]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17483,7 +17576,7 @@ func (x *ApprovalVote) String() string {
 func (*ApprovalVote) ProtoMessage() {}
 
 func (x *ApprovalVote) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[235]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[236]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17496,7 +17589,7 @@ func (x *ApprovalVote) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApprovalVote.ProtoReflect.Descriptor instead.
 func (*ApprovalVote) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{235}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{236}
 }
 
 func (x *ApprovalVote) GetJobId() int64 {
@@ -17559,7 +17652,7 @@ type CastApprovalVoteResponse struct {
 
 func (x *CastApprovalVoteResponse) Reset() {
 	*x = CastApprovalVoteResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[236]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[237]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17571,7 +17664,7 @@ func (x *CastApprovalVoteResponse) String() string {
 func (*CastApprovalVoteResponse) ProtoMessage() {}
 
 func (x *CastApprovalVoteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[236]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[237]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17584,7 +17677,7 @@ func (x *CastApprovalVoteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CastApprovalVoteResponse.ProtoReflect.Descriptor instead.
 func (*CastApprovalVoteResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{236}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{237}
 }
 
 func (x *CastApprovalVoteResponse) GetRecorded() bool {
@@ -17617,7 +17710,7 @@ type ListApprovalVotesRequest struct {
 
 func (x *ListApprovalVotesRequest) Reset() {
 	*x = ListApprovalVotesRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[237]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[238]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17629,7 +17722,7 @@ func (x *ListApprovalVotesRequest) String() string {
 func (*ListApprovalVotesRequest) ProtoMessage() {}
 
 func (x *ListApprovalVotesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[237]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[238]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17642,7 +17735,7 @@ func (x *ListApprovalVotesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListApprovalVotesRequest.ProtoReflect.Descriptor instead.
 func (*ListApprovalVotesRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{237}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{238}
 }
 
 func (x *ListApprovalVotesRequest) GetJobId() int64 {
@@ -17676,7 +17769,7 @@ type ListApprovalVotesResponse struct {
 
 func (x *ListApprovalVotesResponse) Reset() {
 	*x = ListApprovalVotesResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[238]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[239]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17688,7 +17781,7 @@ func (x *ListApprovalVotesResponse) String() string {
 func (*ListApprovalVotesResponse) ProtoMessage() {}
 
 func (x *ListApprovalVotesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[238]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[239]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17701,7 +17794,7 @@ func (x *ListApprovalVotesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListApprovalVotesResponse.ProtoReflect.Descriptor instead.
 func (*ListApprovalVotesResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{238}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{239}
 }
 
 func (x *ListApprovalVotesResponse) GetVotes() []*ApprovalVote {
@@ -17772,7 +17865,7 @@ type AuditEvent struct {
 
 func (x *AuditEvent) Reset() {
 	*x = AuditEvent{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[239]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[240]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17784,7 +17877,7 @@ func (x *AuditEvent) String() string {
 func (*AuditEvent) ProtoMessage() {}
 
 func (x *AuditEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[239]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[240]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17797,7 +17890,7 @@ func (x *AuditEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuditEvent.ProtoReflect.Descriptor instead.
 func (*AuditEvent) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{239}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{240}
 }
 
 func (x *AuditEvent) GetId() int64 {
@@ -17947,7 +18040,7 @@ type AppendAuditEventRequest struct {
 
 func (x *AppendAuditEventRequest) Reset() {
 	*x = AppendAuditEventRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[240]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[241]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17959,7 +18052,7 @@ func (x *AppendAuditEventRequest) String() string {
 func (*AppendAuditEventRequest) ProtoMessage() {}
 
 func (x *AppendAuditEventRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[240]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[241]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17972,7 +18065,7 @@ func (x *AppendAuditEventRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AppendAuditEventRequest.ProtoReflect.Descriptor instead.
 func (*AppendAuditEventRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{240}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{241}
 }
 
 func (x *AppendAuditEventRequest) GetActor() string {
@@ -18092,7 +18185,7 @@ type ListAuditEventsRequest struct {
 
 func (x *ListAuditEventsRequest) Reset() {
 	*x = ListAuditEventsRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[241]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[242]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18104,7 +18197,7 @@ func (x *ListAuditEventsRequest) String() string {
 func (*ListAuditEventsRequest) ProtoMessage() {}
 
 func (x *ListAuditEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[241]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[242]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18117,7 +18210,7 @@ func (x *ListAuditEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAuditEventsRequest.ProtoReflect.Descriptor instead.
 func (*ListAuditEventsRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{241}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{242}
 }
 
 func (x *ListAuditEventsRequest) GetActor() string {
@@ -18186,7 +18279,7 @@ type ListAuditEventsResponse struct {
 
 func (x *ListAuditEventsResponse) Reset() {
 	*x = ListAuditEventsResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[242]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[243]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18198,7 +18291,7 @@ func (x *ListAuditEventsResponse) String() string {
 func (*ListAuditEventsResponse) ProtoMessage() {}
 
 func (x *ListAuditEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[242]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[243]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18211,7 +18304,7 @@ func (x *ListAuditEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAuditEventsResponse.ProtoReflect.Descriptor instead.
 func (*ListAuditEventsResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{242}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{243}
 }
 
 func (x *ListAuditEventsResponse) GetEvents() []*AuditEvent {
@@ -18234,7 +18327,7 @@ type PruneAuditEventsRequest struct {
 
 func (x *PruneAuditEventsRequest) Reset() {
 	*x = PruneAuditEventsRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[243]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[244]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18246,7 +18339,7 @@ func (x *PruneAuditEventsRequest) String() string {
 func (*PruneAuditEventsRequest) ProtoMessage() {}
 
 func (x *PruneAuditEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[243]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[244]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18259,7 +18352,7 @@ func (x *PruneAuditEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PruneAuditEventsRequest.ProtoReflect.Descriptor instead.
 func (*PruneAuditEventsRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{243}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{244}
 }
 
 func (x *PruneAuditEventsRequest) GetCreatedBefore() *timestamppb.Timestamp {
@@ -18280,7 +18373,7 @@ type PruneAuditEventsResponse struct {
 
 func (x *PruneAuditEventsResponse) Reset() {
 	*x = PruneAuditEventsResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[244]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[245]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18292,7 +18385,7 @@ func (x *PruneAuditEventsResponse) String() string {
 func (*PruneAuditEventsResponse) ProtoMessage() {}
 
 func (x *PruneAuditEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[244]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[245]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18305,7 +18398,7 @@ func (x *PruneAuditEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PruneAuditEventsResponse.ProtoReflect.Descriptor instead.
 func (*PruneAuditEventsResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{244}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{245}
 }
 
 func (x *PruneAuditEventsResponse) GetPruned() int64 {
@@ -18337,7 +18430,7 @@ type AcquireJobSlotsRequest struct {
 
 func (x *AcquireJobSlotsRequest) Reset() {
 	*x = AcquireJobSlotsRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[245]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[246]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18349,7 +18442,7 @@ func (x *AcquireJobSlotsRequest) String() string {
 func (*AcquireJobSlotsRequest) ProtoMessage() {}
 
 func (x *AcquireJobSlotsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[245]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[246]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18362,7 +18455,7 @@ func (x *AcquireJobSlotsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcquireJobSlotsRequest.ProtoReflect.Descriptor instead.
 func (*AcquireJobSlotsRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{245}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{246}
 }
 
 func (x *AcquireJobSlotsRequest) GetJobId() int64 {
@@ -18401,7 +18494,7 @@ type AcquireJobSlotsResponse struct {
 
 func (x *AcquireJobSlotsResponse) Reset() {
 	*x = AcquireJobSlotsResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[246]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[247]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18413,7 +18506,7 @@ func (x *AcquireJobSlotsResponse) String() string {
 func (*AcquireJobSlotsResponse) ProtoMessage() {}
 
 func (x *AcquireJobSlotsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[246]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[247]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18426,7 +18519,7 @@ func (x *AcquireJobSlotsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcquireJobSlotsResponse.ProtoReflect.Descriptor instead.
 func (*AcquireJobSlotsResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{246}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{247}
 }
 
 func (x *AcquireJobSlotsResponse) GetAcquired() bool {
@@ -18458,7 +18551,7 @@ type ReleaseJobSlotsRequest struct {
 
 func (x *ReleaseJobSlotsRequest) Reset() {
 	*x = ReleaseJobSlotsRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[247]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[248]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18470,7 +18563,7 @@ func (x *ReleaseJobSlotsRequest) String() string {
 func (*ReleaseJobSlotsRequest) ProtoMessage() {}
 
 func (x *ReleaseJobSlotsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[247]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[248]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18483,7 +18576,7 @@ func (x *ReleaseJobSlotsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseJobSlotsRequest.ProtoReflect.Descriptor instead.
 func (*ReleaseJobSlotsRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{247}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{248}
 }
 
 func (x *ReleaseJobSlotsRequest) GetJobId() int64 {
@@ -18509,7 +18602,7 @@ type ReleaseJobSlotsResponse struct {
 
 func (x *ReleaseJobSlotsResponse) Reset() {
 	*x = ReleaseJobSlotsResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[248]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[249]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18521,7 +18614,7 @@ func (x *ReleaseJobSlotsResponse) String() string {
 func (*ReleaseJobSlotsResponse) ProtoMessage() {}
 
 func (x *ReleaseJobSlotsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[248]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[249]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18534,7 +18627,7 @@ func (x *ReleaseJobSlotsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseJobSlotsResponse.ProtoReflect.Descriptor instead.
 func (*ReleaseJobSlotsResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{248}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{249}
 }
 
 // GetQueueStatusRequest is the (empty) request for GetQueueStatus; it is
@@ -18547,7 +18640,7 @@ type GetQueueStatusRequest struct {
 
 func (x *GetQueueStatusRequest) Reset() {
 	*x = GetQueueStatusRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[249]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[250]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18559,7 +18652,7 @@ func (x *GetQueueStatusRequest) String() string {
 func (*GetQueueStatusRequest) ProtoMessage() {}
 
 func (x *GetQueueStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[249]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[250]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18572,7 +18665,7 @@ func (x *GetQueueStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetQueueStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetQueueStatusRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{249}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{250}
 }
 
 // ReconcileConcurrencyRequest is the (empty) request for
@@ -18585,7 +18678,7 @@ type ReconcileConcurrencyRequest struct {
 
 func (x *ReconcileConcurrencyRequest) Reset() {
 	*x = ReconcileConcurrencyRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[250]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[251]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18597,7 +18690,7 @@ func (x *ReconcileConcurrencyRequest) String() string {
 func (*ReconcileConcurrencyRequest) ProtoMessage() {}
 
 func (x *ReconcileConcurrencyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[250]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[251]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18610,7 +18703,7 @@ func (x *ReconcileConcurrencyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReconcileConcurrencyRequest.ProtoReflect.Descriptor instead.
 func (*ReconcileConcurrencyRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{250}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{251}
 }
 
 // ReconcileConcurrencyResponse is the result of a ReconcileConcurrency call.
@@ -18625,7 +18718,7 @@ type ReconcileConcurrencyResponse struct {
 
 func (x *ReconcileConcurrencyResponse) Reset() {
 	*x = ReconcileConcurrencyResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[251]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[252]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18637,7 +18730,7 @@ func (x *ReconcileConcurrencyResponse) String() string {
 func (*ReconcileConcurrencyResponse) ProtoMessage() {}
 
 func (x *ReconcileConcurrencyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[251]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[252]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18650,7 +18743,7 @@ func (x *ReconcileConcurrencyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReconcileConcurrencyResponse.ProtoReflect.Descriptor instead.
 func (*ReconcileConcurrencyResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{251}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{252}
 }
 
 func (x *ReconcileConcurrencyResponse) GetReleased() int32 {
@@ -18687,7 +18780,7 @@ type QueuePendingJob struct {
 
 func (x *QueuePendingJob) Reset() {
 	*x = QueuePendingJob{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[252]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[253]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18699,7 +18792,7 @@ func (x *QueuePendingJob) String() string {
 func (*QueuePendingJob) ProtoMessage() {}
 
 func (x *QueuePendingJob) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[252]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[253]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18712,7 +18805,7 @@ func (x *QueuePendingJob) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueuePendingJob.ProtoReflect.Descriptor instead.
 func (*QueuePendingJob) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{252}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{253}
 }
 
 func (x *QueuePendingJob) GetId() int64 {
@@ -18780,7 +18873,7 @@ type QueueGroupLoad struct {
 
 func (x *QueueGroupLoad) Reset() {
 	*x = QueueGroupLoad{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[253]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[254]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18792,7 +18885,7 @@ func (x *QueueGroupLoad) String() string {
 func (*QueueGroupLoad) ProtoMessage() {}
 
 func (x *QueueGroupLoad) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[253]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[254]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18805,7 +18898,7 @@ func (x *QueueGroupLoad) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueueGroupLoad.ProtoReflect.Descriptor instead.
 func (*QueueGroupLoad) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{253}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{254}
 }
 
 func (x *QueueGroupLoad) GetGroup() string {
@@ -18846,7 +18939,7 @@ type QueueKeyLoad struct {
 
 func (x *QueueKeyLoad) Reset() {
 	*x = QueueKeyLoad{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[254]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[255]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18858,7 +18951,7 @@ func (x *QueueKeyLoad) String() string {
 func (*QueueKeyLoad) ProtoMessage() {}
 
 func (x *QueueKeyLoad) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[254]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[255]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18871,7 +18964,7 @@ func (x *QueueKeyLoad) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueueKeyLoad.ProtoReflect.Descriptor instead.
 func (*QueueKeyLoad) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{254}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{255}
 }
 
 func (x *QueueKeyLoad) GetKey() string {
@@ -18920,7 +19013,7 @@ type QueueStatus struct {
 
 func (x *QueueStatus) Reset() {
 	*x = QueueStatus{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[255]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[256]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18932,7 +19025,7 @@ func (x *QueueStatus) String() string {
 func (*QueueStatus) ProtoMessage() {}
 
 func (x *QueueStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[255]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[256]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18945,7 +19038,7 @@ func (x *QueueStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueueStatus.ProtoReflect.Descriptor instead.
 func (*QueueStatus) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{255}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{256}
 }
 
 func (x *QueueStatus) GetPending() []*QueuePendingJob {
@@ -19008,7 +19101,7 @@ type ConcurrencyLimit struct {
 
 func (x *ConcurrencyLimit) Reset() {
 	*x = ConcurrencyLimit{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[256]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[257]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19020,7 +19113,7 @@ func (x *ConcurrencyLimit) String() string {
 func (*ConcurrencyLimit) ProtoMessage() {}
 
 func (x *ConcurrencyLimit) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[256]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[257]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19033,7 +19126,7 @@ func (x *ConcurrencyLimit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConcurrencyLimit.ProtoReflect.Descriptor instead.
 func (*ConcurrencyLimit) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{256}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{257}
 }
 
 func (x *ConcurrencyLimit) GetId() int64 {
@@ -19091,7 +19184,7 @@ type ListConcurrencyLimitsRequest struct {
 
 func (x *ListConcurrencyLimitsRequest) Reset() {
 	*x = ListConcurrencyLimitsRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[257]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[258]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19103,7 +19196,7 @@ func (x *ListConcurrencyLimitsRequest) String() string {
 func (*ListConcurrencyLimitsRequest) ProtoMessage() {}
 
 func (x *ListConcurrencyLimitsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[257]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[258]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19116,7 +19209,7 @@ func (x *ListConcurrencyLimitsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListConcurrencyLimitsRequest.ProtoReflect.Descriptor instead.
 func (*ListConcurrencyLimitsRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{257}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{258}
 }
 
 func (x *ListConcurrencyLimitsRequest) GetKind() string {
@@ -19137,7 +19230,7 @@ type ListConcurrencyLimitsResponse struct {
 
 func (x *ListConcurrencyLimitsResponse) Reset() {
 	*x = ListConcurrencyLimitsResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[258]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[259]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19149,7 +19242,7 @@ func (x *ListConcurrencyLimitsResponse) String() string {
 func (*ListConcurrencyLimitsResponse) ProtoMessage() {}
 
 func (x *ListConcurrencyLimitsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[258]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[259]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19162,7 +19255,7 @@ func (x *ListConcurrencyLimitsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListConcurrencyLimitsResponse.ProtoReflect.Descriptor instead.
 func (*ListConcurrencyLimitsResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{258}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{259}
 }
 
 func (x *ListConcurrencyLimitsResponse) GetLimits() []*ConcurrencyLimit {
@@ -19189,7 +19282,7 @@ type CreateConcurrencyLimitRequest struct {
 
 func (x *CreateConcurrencyLimitRequest) Reset() {
 	*x = CreateConcurrencyLimitRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[259]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[260]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19201,7 +19294,7 @@ func (x *CreateConcurrencyLimitRequest) String() string {
 func (*CreateConcurrencyLimitRequest) ProtoMessage() {}
 
 func (x *CreateConcurrencyLimitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[259]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[260]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19214,7 +19307,7 @@ func (x *CreateConcurrencyLimitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateConcurrencyLimitRequest.ProtoReflect.Descriptor instead.
 func (*CreateConcurrencyLimitRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{259}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{260}
 }
 
 func (x *CreateConcurrencyLimitRequest) GetKind() string {
@@ -19256,7 +19349,7 @@ type UpdateConcurrencyLimitRequest struct {
 
 func (x *UpdateConcurrencyLimitRequest) Reset() {
 	*x = UpdateConcurrencyLimitRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[260]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[261]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19268,7 +19361,7 @@ func (x *UpdateConcurrencyLimitRequest) String() string {
 func (*UpdateConcurrencyLimitRequest) ProtoMessage() {}
 
 func (x *UpdateConcurrencyLimitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[260]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[261]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19281,7 +19374,7 @@ func (x *UpdateConcurrencyLimitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateConcurrencyLimitRequest.ProtoReflect.Descriptor instead.
 func (*UpdateConcurrencyLimitRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{260}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{261}
 }
 
 func (x *UpdateConcurrencyLimitRequest) GetId() int64 {
@@ -19317,7 +19410,7 @@ type DeleteConcurrencyLimitRequest struct {
 
 func (x *DeleteConcurrencyLimitRequest) Reset() {
 	*x = DeleteConcurrencyLimitRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[261]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[262]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19329,7 +19422,7 @@ func (x *DeleteConcurrencyLimitRequest) String() string {
 func (*DeleteConcurrencyLimitRequest) ProtoMessage() {}
 
 func (x *DeleteConcurrencyLimitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[261]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[262]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19342,7 +19435,7 @@ func (x *DeleteConcurrencyLimitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteConcurrencyLimitRequest.ProtoReflect.Descriptor instead.
 func (*DeleteConcurrencyLimitRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{261}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{262}
 }
 
 func (x *DeleteConcurrencyLimitRequest) GetId() int64 {
@@ -19377,7 +19470,7 @@ type SSHKnownHost struct {
 
 func (x *SSHKnownHost) Reset() {
 	*x = SSHKnownHost{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[262]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[263]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19389,7 +19482,7 @@ func (x *SSHKnownHost) String() string {
 func (*SSHKnownHost) ProtoMessage() {}
 
 func (x *SSHKnownHost) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[262]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[263]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19402,7 +19495,7 @@ func (x *SSHKnownHost) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SSHKnownHost.ProtoReflect.Descriptor instead.
 func (*SSHKnownHost) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{262}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{263}
 }
 
 func (x *SSHKnownHost) GetId() int64 {
@@ -19463,7 +19556,7 @@ type ListSSHKnownHostsRequest struct {
 
 func (x *ListSSHKnownHostsRequest) Reset() {
 	*x = ListSSHKnownHostsRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[263]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[264]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19475,7 +19568,7 @@ func (x *ListSSHKnownHostsRequest) String() string {
 func (*ListSSHKnownHostsRequest) ProtoMessage() {}
 
 func (x *ListSSHKnownHostsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[263]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[264]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19488,7 +19581,7 @@ func (x *ListSSHKnownHostsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSSHKnownHostsRequest.ProtoReflect.Descriptor instead.
 func (*ListSSHKnownHostsRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{263}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{264}
 }
 
 // ListSSHKnownHostsResponse is the result of a ListSSHKnownHosts call.
@@ -19502,7 +19595,7 @@ type ListSSHKnownHostsResponse struct {
 
 func (x *ListSSHKnownHostsResponse) Reset() {
 	*x = ListSSHKnownHostsResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[264]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[265]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19514,7 +19607,7 @@ func (x *ListSSHKnownHostsResponse) String() string {
 func (*ListSSHKnownHostsResponse) ProtoMessage() {}
 
 func (x *ListSSHKnownHostsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[264]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[265]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19527,7 +19620,7 @@ func (x *ListSSHKnownHostsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSSHKnownHostsResponse.ProtoReflect.Descriptor instead.
 func (*ListSSHKnownHostsResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{264}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{265}
 }
 
 func (x *ListSSHKnownHostsResponse) GetHosts() []*SSHKnownHost {
@@ -19555,7 +19648,7 @@ type CreateSSHKnownHostRequest struct {
 
 func (x *CreateSSHKnownHostRequest) Reset() {
 	*x = CreateSSHKnownHostRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[265]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[266]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19567,7 +19660,7 @@ func (x *CreateSSHKnownHostRequest) String() string {
 func (*CreateSSHKnownHostRequest) ProtoMessage() {}
 
 func (x *CreateSSHKnownHostRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[265]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[266]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19580,7 +19673,7 @@ func (x *CreateSSHKnownHostRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateSSHKnownHostRequest.ProtoReflect.Descriptor instead.
 func (*CreateSSHKnownHostRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{265}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{266}
 }
 
 func (x *CreateSSHKnownHostRequest) GetHostPattern() string {
@@ -19622,7 +19715,7 @@ type DeleteSSHKnownHostRequest struct {
 
 func (x *DeleteSSHKnownHostRequest) Reset() {
 	*x = DeleteSSHKnownHostRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[266]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[267]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19634,7 +19727,7 @@ func (x *DeleteSSHKnownHostRequest) String() string {
 func (*DeleteSSHKnownHostRequest) ProtoMessage() {}
 
 func (x *DeleteSSHKnownHostRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[266]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[267]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19647,7 +19740,7 @@ func (x *DeleteSSHKnownHostRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSSHKnownHostRequest.ProtoReflect.Descriptor instead.
 func (*DeleteSSHKnownHostRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{266}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{267}
 }
 
 func (x *DeleteSSHKnownHostRequest) GetId() int64 {
@@ -19679,7 +19772,7 @@ type HTTPHeader struct {
 
 func (x *HTTPHeader) Reset() {
 	*x = HTTPHeader{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[267]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[268]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19691,7 +19784,7 @@ func (x *HTTPHeader) String() string {
 func (*HTTPHeader) ProtoMessage() {}
 
 func (x *HTTPHeader) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[267]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[268]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19704,7 +19797,7 @@ func (x *HTTPHeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HTTPHeader.ProtoReflect.Descriptor instead.
 func (*HTTPHeader) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{267}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{268}
 }
 
 func (x *HTTPHeader) GetName() string {
@@ -19775,7 +19868,7 @@ type SourceCredential struct {
 
 func (x *SourceCredential) Reset() {
 	*x = SourceCredential{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[268]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[269]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19787,7 +19880,7 @@ func (x *SourceCredential) String() string {
 func (*SourceCredential) ProtoMessage() {}
 
 func (x *SourceCredential) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[268]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[269]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19800,7 +19893,7 @@ func (x *SourceCredential) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SourceCredential.ProtoReflect.Descriptor instead.
 func (*SourceCredential) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{268}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{269}
 }
 
 func (x *SourceCredential) GetId() int64 {
@@ -19896,7 +19989,7 @@ type ListSourceCredentialsRequest struct {
 
 func (x *ListSourceCredentialsRequest) Reset() {
 	*x = ListSourceCredentialsRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[269]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[270]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19908,7 +20001,7 @@ func (x *ListSourceCredentialsRequest) String() string {
 func (*ListSourceCredentialsRequest) ProtoMessage() {}
 
 func (x *ListSourceCredentialsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[269]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[270]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19921,7 +20014,7 @@ func (x *ListSourceCredentialsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSourceCredentialsRequest.ProtoReflect.Descriptor instead.
 func (*ListSourceCredentialsRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{269}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{270}
 }
 
 // ListSourceCredentialsResponse is the result of a ListSourceCredentials call.
@@ -19935,7 +20028,7 @@ type ListSourceCredentialsResponse struct {
 
 func (x *ListSourceCredentialsResponse) Reset() {
 	*x = ListSourceCredentialsResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[270]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[271]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19947,7 +20040,7 @@ func (x *ListSourceCredentialsResponse) String() string {
 func (*ListSourceCredentialsResponse) ProtoMessage() {}
 
 func (x *ListSourceCredentialsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[270]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[271]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19960,7 +20053,7 @@ func (x *ListSourceCredentialsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSourceCredentialsResponse.ProtoReflect.Descriptor instead.
 func (*ListSourceCredentialsResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{270}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{271}
 }
 
 func (x *ListSourceCredentialsResponse) GetCredentials() []*SourceCredential {
@@ -20004,7 +20097,7 @@ type CreateSourceCredentialRequest struct {
 
 func (x *CreateSourceCredentialRequest) Reset() {
 	*x = CreateSourceCredentialRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[271]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[272]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20016,7 +20109,7 @@ func (x *CreateSourceCredentialRequest) String() string {
 func (*CreateSourceCredentialRequest) ProtoMessage() {}
 
 func (x *CreateSourceCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[271]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[272]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20029,7 +20122,7 @@ func (x *CreateSourceCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateSourceCredentialRequest.ProtoReflect.Descriptor instead.
 func (*CreateSourceCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{271}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{272}
 }
 
 func (x *CreateSourceCredentialRequest) GetName() string {
@@ -20107,7 +20200,7 @@ type GetSourceCredentialRequest struct {
 
 func (x *GetSourceCredentialRequest) Reset() {
 	*x = GetSourceCredentialRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[272]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[273]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20119,7 +20212,7 @@ func (x *GetSourceCredentialRequest) String() string {
 func (*GetSourceCredentialRequest) ProtoMessage() {}
 
 func (x *GetSourceCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[272]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[273]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20132,7 +20225,7 @@ func (x *GetSourceCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSourceCredentialRequest.ProtoReflect.Descriptor instead.
 func (*GetSourceCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{272}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{273}
 }
 
 func (x *GetSourceCredentialRequest) GetName() string {
@@ -20172,7 +20265,7 @@ type UpdateSourceCredentialRequest struct {
 
 func (x *UpdateSourceCredentialRequest) Reset() {
 	*x = UpdateSourceCredentialRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[273]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[274]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20184,7 +20277,7 @@ func (x *UpdateSourceCredentialRequest) String() string {
 func (*UpdateSourceCredentialRequest) ProtoMessage() {}
 
 func (x *UpdateSourceCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[273]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[274]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20197,7 +20290,7 @@ func (x *UpdateSourceCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSourceCredentialRequest.ProtoReflect.Descriptor instead.
 func (*UpdateSourceCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{273}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{274}
 }
 
 func (x *UpdateSourceCredentialRequest) GetName() string {
@@ -20268,7 +20361,7 @@ type DeleteSourceCredentialRequest struct {
 
 func (x *DeleteSourceCredentialRequest) Reset() {
 	*x = DeleteSourceCredentialRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[274]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[275]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20280,7 +20373,7 @@ func (x *DeleteSourceCredentialRequest) String() string {
 func (*DeleteSourceCredentialRequest) ProtoMessage() {}
 
 func (x *DeleteSourceCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[274]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[275]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20293,7 +20386,7 @@ func (x *DeleteSourceCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSourceCredentialRequest.ProtoReflect.Descriptor instead.
 func (*DeleteSourceCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{274}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{275}
 }
 
 func (x *DeleteSourceCredentialRequest) GetName() string {
@@ -20330,7 +20423,7 @@ type PipelineSource struct {
 
 func (x *PipelineSource) Reset() {
 	*x = PipelineSource{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[275]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[276]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20342,7 +20435,7 @@ func (x *PipelineSource) String() string {
 func (*PipelineSource) ProtoMessage() {}
 
 func (x *PipelineSource) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[275]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[276]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20355,7 +20448,7 @@ func (x *PipelineSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PipelineSource.ProtoReflect.Descriptor instead.
 func (*PipelineSource) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{275}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{276}
 }
 
 func (x *PipelineSource) GetId() int64 {
@@ -20430,7 +20523,7 @@ type PipelineSourceState struct {
 
 func (x *PipelineSourceState) Reset() {
 	*x = PipelineSourceState{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[276]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[277]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20442,7 +20535,7 @@ func (x *PipelineSourceState) String() string {
 func (*PipelineSourceState) ProtoMessage() {}
 
 func (x *PipelineSourceState) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[276]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[277]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20455,7 +20548,7 @@ func (x *PipelineSourceState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PipelineSourceState.ProtoReflect.Descriptor instead.
 func (*PipelineSourceState) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{276}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{277}
 }
 
 func (x *PipelineSourceState) GetPipelineId() int64 {
@@ -20512,7 +20605,7 @@ type AttachPipelineSourceRequest struct {
 
 func (x *AttachPipelineSourceRequest) Reset() {
 	*x = AttachPipelineSourceRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[277]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[278]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20524,7 +20617,7 @@ func (x *AttachPipelineSourceRequest) String() string {
 func (*AttachPipelineSourceRequest) ProtoMessage() {}
 
 func (x *AttachPipelineSourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[277]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[278]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20537,7 +20630,7 @@ func (x *AttachPipelineSourceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachPipelineSourceRequest.ProtoReflect.Descriptor instead.
 func (*AttachPipelineSourceRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{277}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{278}
 }
 
 func (x *AttachPipelineSourceRequest) GetPipelineId() int64 {
@@ -20579,7 +20672,7 @@ type GetPipelineSourceRequest struct {
 
 func (x *GetPipelineSourceRequest) Reset() {
 	*x = GetPipelineSourceRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[278]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[279]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20591,7 +20684,7 @@ func (x *GetPipelineSourceRequest) String() string {
 func (*GetPipelineSourceRequest) ProtoMessage() {}
 
 func (x *GetPipelineSourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[278]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[279]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20604,7 +20697,7 @@ func (x *GetPipelineSourceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPipelineSourceRequest.ProtoReflect.Descriptor instead.
 func (*GetPipelineSourceRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{278}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{279}
 }
 
 func (x *GetPipelineSourceRequest) GetPipelineId() int64 {
@@ -20626,7 +20719,7 @@ type ListPipelineSourcesRequest struct {
 
 func (x *ListPipelineSourcesRequest) Reset() {
 	*x = ListPipelineSourcesRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[279]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[280]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20638,7 +20731,7 @@ func (x *ListPipelineSourcesRequest) String() string {
 func (*ListPipelineSourcesRequest) ProtoMessage() {}
 
 func (x *ListPipelineSourcesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[279]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[280]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20651,7 +20744,7 @@ func (x *ListPipelineSourcesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPipelineSourcesRequest.ProtoReflect.Descriptor instead.
 func (*ListPipelineSourcesRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{279}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{280}
 }
 
 // ListPipelineSourcesResponse is the result of a ListPipelineSources call.
@@ -20665,7 +20758,7 @@ type ListPipelineSourcesResponse struct {
 
 func (x *ListPipelineSourcesResponse) Reset() {
 	*x = ListPipelineSourcesResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[280]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[281]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20677,7 +20770,7 @@ func (x *ListPipelineSourcesResponse) String() string {
 func (*ListPipelineSourcesResponse) ProtoMessage() {}
 
 func (x *ListPipelineSourcesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[280]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[281]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20690,7 +20783,7 @@ func (x *ListPipelineSourcesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPipelineSourcesResponse.ProtoReflect.Descriptor instead.
 func (*ListPipelineSourcesResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{280}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{281}
 }
 
 func (x *ListPipelineSourcesResponse) GetSources() []*PipelineSource {
@@ -20712,7 +20805,7 @@ type CountSourcesByCredentialRequest struct {
 
 func (x *CountSourcesByCredentialRequest) Reset() {
 	*x = CountSourcesByCredentialRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[281]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[282]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20724,7 +20817,7 @@ func (x *CountSourcesByCredentialRequest) String() string {
 func (*CountSourcesByCredentialRequest) ProtoMessage() {}
 
 func (x *CountSourcesByCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[281]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[282]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20737,7 +20830,7 @@ func (x *CountSourcesByCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CountSourcesByCredentialRequest.ProtoReflect.Descriptor instead.
 func (*CountSourcesByCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{281}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{282}
 }
 
 func (x *CountSourcesByCredentialRequest) GetCredential() string {
@@ -20759,7 +20852,7 @@ type CountSourcesByCredentialResponse struct {
 
 func (x *CountSourcesByCredentialResponse) Reset() {
 	*x = CountSourcesByCredentialResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[282]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[283]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20771,7 +20864,7 @@ func (x *CountSourcesByCredentialResponse) String() string {
 func (*CountSourcesByCredentialResponse) ProtoMessage() {}
 
 func (x *CountSourcesByCredentialResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[282]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[283]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20784,7 +20877,7 @@ func (x *CountSourcesByCredentialResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CountSourcesByCredentialResponse.ProtoReflect.Descriptor instead.
 func (*CountSourcesByCredentialResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{282}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{283}
 }
 
 func (x *CountSourcesByCredentialResponse) GetCount() int64 {
@@ -20806,7 +20899,7 @@ type GetPipelineSourceStateRequest struct {
 
 func (x *GetPipelineSourceStateRequest) Reset() {
 	*x = GetPipelineSourceStateRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[283]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[284]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20818,7 +20911,7 @@ func (x *GetPipelineSourceStateRequest) String() string {
 func (*GetPipelineSourceStateRequest) ProtoMessage() {}
 
 func (x *GetPipelineSourceStateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[283]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[284]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20831,7 +20924,7 @@ func (x *GetPipelineSourceStateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPipelineSourceStateRequest.ProtoReflect.Descriptor instead.
 func (*GetPipelineSourceStateRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{283}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{284}
 }
 
 func (x *GetPipelineSourceStateRequest) GetPipelineId() int64 {
@@ -20852,7 +20945,7 @@ type DetachPipelineSourceRequest struct {
 
 func (x *DetachPipelineSourceRequest) Reset() {
 	*x = DetachPipelineSourceRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[284]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[285]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20864,7 +20957,7 @@ func (x *DetachPipelineSourceRequest) String() string {
 func (*DetachPipelineSourceRequest) ProtoMessage() {}
 
 func (x *DetachPipelineSourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[284]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[285]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20877,7 +20970,7 @@ func (x *DetachPipelineSourceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DetachPipelineSourceRequest.ProtoReflect.Descriptor instead.
 func (*DetachPipelineSourceRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{284}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{285}
 }
 
 func (x *DetachPipelineSourceRequest) GetPipelineId() int64 {
@@ -20910,7 +21003,7 @@ type SetPipelineSourceStateRequest struct {
 
 func (x *SetPipelineSourceStateRequest) Reset() {
 	*x = SetPipelineSourceStateRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[285]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[286]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20922,7 +21015,7 @@ func (x *SetPipelineSourceStateRequest) String() string {
 func (*SetPipelineSourceStateRequest) ProtoMessage() {}
 
 func (x *SetPipelineSourceStateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[285]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[286]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20935,7 +21028,7 @@ func (x *SetPipelineSourceStateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetPipelineSourceStateRequest.ProtoReflect.Descriptor instead.
 func (*SetPipelineSourceStateRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{285}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{286}
 }
 
 func (x *SetPipelineSourceStateRequest) GetPipelineId() int64 {
@@ -21045,7 +21138,7 @@ type StorageObject struct {
 
 func (x *StorageObject) Reset() {
 	*x = StorageObject{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[286]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[287]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21057,7 +21150,7 @@ func (x *StorageObject) String() string {
 func (*StorageObject) ProtoMessage() {}
 
 func (x *StorageObject) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[286]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[287]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21070,7 +21163,7 @@ func (x *StorageObject) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageObject.ProtoReflect.Descriptor instead.
 func (*StorageObject) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{286}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{287}
 }
 
 func (x *StorageObject) GetUid() string {
@@ -21220,7 +21313,7 @@ type AllocateStorageObjectRequest struct {
 
 func (x *AllocateStorageObjectRequest) Reset() {
 	*x = AllocateStorageObjectRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[287]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[288]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21232,7 +21325,7 @@ func (x *AllocateStorageObjectRequest) String() string {
 func (*AllocateStorageObjectRequest) ProtoMessage() {}
 
 func (x *AllocateStorageObjectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[287]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[288]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21245,7 +21338,7 @@ func (x *AllocateStorageObjectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AllocateStorageObjectRequest.ProtoReflect.Descriptor instead.
 func (*AllocateStorageObjectRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{287}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{288}
 }
 
 func (x *AllocateStorageObjectRequest) GetKind() string {
@@ -21328,7 +21421,7 @@ type ConfirmStorageObjectRequest struct {
 
 func (x *ConfirmStorageObjectRequest) Reset() {
 	*x = ConfirmStorageObjectRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[288]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[289]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21340,7 +21433,7 @@ func (x *ConfirmStorageObjectRequest) String() string {
 func (*ConfirmStorageObjectRequest) ProtoMessage() {}
 
 func (x *ConfirmStorageObjectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[288]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[289]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21353,7 +21446,7 @@ func (x *ConfirmStorageObjectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfirmStorageObjectRequest.ProtoReflect.Descriptor instead.
 func (*ConfirmStorageObjectRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{288}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{289}
 }
 
 func (x *ConfirmStorageObjectRequest) GetUid() string {
@@ -21388,7 +21481,7 @@ type GetStorageObjectRequest struct {
 
 func (x *GetStorageObjectRequest) Reset() {
 	*x = GetStorageObjectRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[289]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[290]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21400,7 +21493,7 @@ func (x *GetStorageObjectRequest) String() string {
 func (*GetStorageObjectRequest) ProtoMessage() {}
 
 func (x *GetStorageObjectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[289]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[290]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21413,7 +21506,7 @@ func (x *GetStorageObjectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStorageObjectRequest.ProtoReflect.Descriptor instead.
 func (*GetStorageObjectRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{289}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{290}
 }
 
 func (x *GetStorageObjectRequest) GetNamespace() string {
@@ -21443,7 +21536,7 @@ type ListStorageObjectsRequest struct {
 
 func (x *ListStorageObjectsRequest) Reset() {
 	*x = ListStorageObjectsRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[290]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[291]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21455,7 +21548,7 @@ func (x *ListStorageObjectsRequest) String() string {
 func (*ListStorageObjectsRequest) ProtoMessage() {}
 
 func (x *ListStorageObjectsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[290]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[291]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21468,7 +21561,7 @@ func (x *ListStorageObjectsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStorageObjectsRequest.ProtoReflect.Descriptor instead.
 func (*ListStorageObjectsRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{290}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{291}
 }
 
 func (x *ListStorageObjectsRequest) GetNamespace() string {
@@ -21496,7 +21589,7 @@ type ListStorageObjectsResponse struct {
 
 func (x *ListStorageObjectsResponse) Reset() {
 	*x = ListStorageObjectsResponse{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[291]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[292]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21508,7 +21601,7 @@ func (x *ListStorageObjectsResponse) String() string {
 func (*ListStorageObjectsResponse) ProtoMessage() {}
 
 func (x *ListStorageObjectsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[291]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[292]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21521,7 +21614,7 @@ func (x *ListStorageObjectsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStorageObjectsResponse.ProtoReflect.Descriptor instead.
 func (*ListStorageObjectsResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{291}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{292}
 }
 
 func (x *ListStorageObjectsResponse) GetObjects() []*StorageObject {
@@ -21542,7 +21635,7 @@ type TouchStorageObjectRequest struct {
 
 func (x *TouchStorageObjectRequest) Reset() {
 	*x = TouchStorageObjectRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[292]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[293]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21554,7 +21647,7 @@ func (x *TouchStorageObjectRequest) String() string {
 func (*TouchStorageObjectRequest) ProtoMessage() {}
 
 func (x *TouchStorageObjectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[292]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[293]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21567,7 +21660,7 @@ func (x *TouchStorageObjectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TouchStorageObjectRequest.ProtoReflect.Descriptor instead.
 func (*TouchStorageObjectRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{292}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{293}
 }
 
 func (x *TouchStorageObjectRequest) GetUid() string {
@@ -21590,7 +21683,7 @@ type SyncLogSizeRequest struct {
 
 func (x *SyncLogSizeRequest) Reset() {
 	*x = SyncLogSizeRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[293]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[294]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21602,7 +21695,7 @@ func (x *SyncLogSizeRequest) String() string {
 func (*SyncLogSizeRequest) ProtoMessage() {}
 
 func (x *SyncLogSizeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[293]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[294]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21615,7 +21708,7 @@ func (x *SyncLogSizeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncLogSizeRequest.ProtoReflect.Descriptor instead.
 func (*SyncLogSizeRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{293}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{294}
 }
 
 func (x *SyncLogSizeRequest) GetUid() string {
@@ -21643,7 +21736,7 @@ type DeleteStorageObjectRequest struct {
 
 func (x *DeleteStorageObjectRequest) Reset() {
 	*x = DeleteStorageObjectRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[294]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[295]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21655,7 +21748,7 @@ func (x *DeleteStorageObjectRequest) String() string {
 func (*DeleteStorageObjectRequest) ProtoMessage() {}
 
 func (x *DeleteStorageObjectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[294]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[295]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21668,7 +21761,7 @@ func (x *DeleteStorageObjectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteStorageObjectRequest.ProtoReflect.Descriptor instead.
 func (*DeleteStorageObjectRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{294}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{295}
 }
 
 func (x *DeleteStorageObjectRequest) GetUid() string {
@@ -21701,7 +21794,7 @@ type ResolvePackageReferenceRequest struct {
 
 func (x *ResolvePackageReferenceRequest) Reset() {
 	*x = ResolvePackageReferenceRequest{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[295]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[296]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21713,7 +21806,7 @@ func (x *ResolvePackageReferenceRequest) String() string {
 func (*ResolvePackageReferenceRequest) ProtoMessage() {}
 
 func (x *ResolvePackageReferenceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[295]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[296]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21726,7 +21819,7 @@ func (x *ResolvePackageReferenceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolvePackageReferenceRequest.ProtoReflect.Descriptor instead.
 func (*ResolvePackageReferenceRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{295}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{296}
 }
 
 func (x *ResolvePackageReferenceRequest) GetPackageName() string {
@@ -21781,7 +21874,7 @@ type ListIDPUsersRequest_Predicate struct {
 
 func (x *ListIDPUsersRequest_Predicate) Reset() {
 	*x = ListIDPUsersRequest_Predicate{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[334]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[335]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21793,7 +21886,7 @@ func (x *ListIDPUsersRequest_Predicate) String() string {
 func (*ListIDPUsersRequest_Predicate) ProtoMessage() {}
 
 func (x *ListIDPUsersRequest_Predicate) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[334]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[335]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21806,7 +21899,7 @@ func (x *ListIDPUsersRequest_Predicate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIDPUsersRequest_Predicate.ProtoReflect.Descriptor instead.
 func (*ListIDPUsersRequest_Predicate) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{144, 0}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{145, 0}
 }
 
 func (x *ListIDPUsersRequest_Predicate) GetAttribute() string {
@@ -21845,7 +21938,7 @@ type ListGroupsRequest_Predicate struct {
 
 func (x *ListGroupsRequest_Predicate) Reset() {
 	*x = ListGroupsRequest_Predicate{}
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[335]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[336]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21857,7 +21950,7 @@ func (x *ListGroupsRequest_Predicate) String() string {
 func (*ListGroupsRequest_Predicate) ProtoMessage() {}
 
 func (x *ListGroupsRequest_Predicate) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_db_v1_db_proto_msgTypes[335]
+	mi := &file_cdrom_db_v1_db_proto_msgTypes[336]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21870,7 +21963,7 @@ func (x *ListGroupsRequest_Predicate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListGroupsRequest_Predicate.ProtoReflect.Descriptor instead.
 func (*ListGroupsRequest_Predicate) Descriptor() ([]byte, []int) {
-	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{211, 0}
+	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{212, 0}
 }
 
 func (x *ListGroupsRequest_Predicate) GetAttribute() string {
@@ -22701,11 +22794,19 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x11\n" +
-	"\x0fOverviewRequest\"r\n" +
+	"\x0fOverviewRequest\"\xdb\x01\n" +
+	"\x11OverviewCandidate\x12\x14\n" +
+	"\x05state\x18\x01 \x01(\tR\x05state\x12*\n" +
+	"\x03run\x18\x02 \x01(\v2\x18.cdrom.db.v1.PipelineRunR\x03run\x12@\n" +
+	"\x0ejob_started_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\fjobStartedAt\x12B\n" +
+	"\x0fjob_finished_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\rjobFinishedAt\"\xb2\x01\n" +
 	"\fOverviewCell\x12 \n" +
 	"\venvironment\x18\x01 \x01(\tR\venvironment\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12*\n" +
-	"\x03run\x18\x03 \x01(\v2\x18.cdrom.db.v1.PipelineRunR\x03run\"q\n" +
+	"\x03run\x18\x03 \x01(\v2\x18.cdrom.db.v1.PipelineRunR\x03run\x12>\n" +
+	"\n" +
+	"candidates\x18\x04 \x03(\v2\x1e.cdrom.db.v1.OverviewCandidateR\n" +
+	"candidates\"q\n" +
 	"\vOverviewRow\x121\n" +
 	"\bpipeline\x18\x01 \x01(\v2\x15.cdrom.db.v1.PipelineR\bpipeline\x12/\n" +
 	"\x05cells\x18\x02 \x03(\v2\x19.cdrom.db.v1.OverviewCellR\x05cells\"d\n" +
@@ -23820,7 +23921,7 @@ func file_cdrom_db_v1_db_proto_rawDescGZIP() []byte {
 }
 
 var file_cdrom_db_v1_db_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
-var file_cdrom_db_v1_db_proto_msgTypes = make([]protoimpl.MessageInfo, 336)
+var file_cdrom_db_v1_db_proto_msgTypes = make([]protoimpl.MessageInfo, 337)
 var file_cdrom_db_v1_db_proto_goTypes = []any{
 	(VariableShape)(0),                             // 0: cdrom.db.v1.VariableShape
 	(TriggerType)(0),                               // 1: cdrom.db.v1.TriggerType
@@ -23947,898 +24048,903 @@ var file_cdrom_db_v1_db_proto_goTypes = []any{
 	(*ReorderEnvironmentsRequest)(nil),             // 122: cdrom.db.v1.ReorderEnvironmentsRequest
 	(*UpdateEnvironmentRequest)(nil),               // 123: cdrom.db.v1.UpdateEnvironmentRequest
 	(*OverviewRequest)(nil),                        // 124: cdrom.db.v1.OverviewRequest
-	(*OverviewCell)(nil),                           // 125: cdrom.db.v1.OverviewCell
-	(*OverviewRow)(nil),                            // 126: cdrom.db.v1.OverviewRow
-	(*OverviewResponse)(nil),                       // 127: cdrom.db.v1.OverviewResponse
-	(*DeleteEnvironmentRequest)(nil),               // 128: cdrom.db.v1.DeleteEnvironmentRequest
-	(*RestoreEnvironmentRequest)(nil),              // 129: cdrom.db.v1.RestoreEnvironmentRequest
-	(*GetDeletedEnvironmentRequest)(nil),           // 130: cdrom.db.v1.GetDeletedEnvironmentRequest
-	(*ListAgentsByEnvironmentRequest)(nil),         // 131: cdrom.db.v1.ListAgentsByEnvironmentRequest
-	(*ProceedJobRequest)(nil),                      // 132: cdrom.db.v1.ProceedJobRequest
-	(*ProceedJobResponse)(nil),                     // 133: cdrom.db.v1.ProceedJobResponse
-	(*AgentGroup)(nil),                             // 134: cdrom.db.v1.AgentGroup
-	(*CreateAgentGroupRequest)(nil),                // 135: cdrom.db.v1.CreateAgentGroupRequest
-	(*GetAgentGroupRequest)(nil),                   // 136: cdrom.db.v1.GetAgentGroupRequest
-	(*ListAgentGroupsRequest)(nil),                 // 137: cdrom.db.v1.ListAgentGroupsRequest
-	(*ListAgentGroupsResponse)(nil),                // 138: cdrom.db.v1.ListAgentGroupsResponse
-	(*UpdateAgentGroupRequest)(nil),                // 139: cdrom.db.v1.UpdateAgentGroupRequest
-	(*DeleteAgentGroupRequest)(nil),                // 140: cdrom.db.v1.DeleteAgentGroupRequest
-	(*IDPSigningKey)(nil),                          // 141: cdrom.db.v1.IDPSigningKey
-	(*ListIDPSigningKeysRequest)(nil),              // 142: cdrom.db.v1.ListIDPSigningKeysRequest
-	(*ListIDPSigningKeysResponse)(nil),             // 143: cdrom.db.v1.ListIDPSigningKeysResponse
-	(*SetIDPSigningKeysRequest)(nil),               // 144: cdrom.db.v1.SetIDPSigningKeysRequest
-	(*IDPAuthCode)(nil),                            // 145: cdrom.db.v1.IDPAuthCode
-	(*StoreIDPAuthCodeRequest)(nil),                // 146: cdrom.db.v1.StoreIDPAuthCodeRequest
-	(*ConsumeIDPAuthCodeRequest)(nil),              // 147: cdrom.db.v1.ConsumeIDPAuthCodeRequest
-	(*PruneIDPAuthCodesRequest)(nil),               // 148: cdrom.db.v1.PruneIDPAuthCodesRequest
-	(*IDPUser)(nil),                                // 149: cdrom.db.v1.IDPUser
-	(*CreateIDPUserRequest)(nil),                   // 150: cdrom.db.v1.CreateIDPUserRequest
-	(*GetIDPUserRequest)(nil),                      // 151: cdrom.db.v1.GetIDPUserRequest
-	(*ListIDPUsersRequest)(nil),                    // 152: cdrom.db.v1.ListIDPUsersRequest
-	(*ListIDPUsersResponse)(nil),                   // 153: cdrom.db.v1.ListIDPUsersResponse
-	(*UpdateIDPUserRequest)(nil),                   // 154: cdrom.db.v1.UpdateIDPUserRequest
-	(*ReplaceIDPUserProfileRequest)(nil),           // 155: cdrom.db.v1.ReplaceIDPUserProfileRequest
-	(*DeleteIDPUserRequest)(nil),                   // 156: cdrom.db.v1.DeleteIDPUserRequest
-	(*UserStateChangeRequest)(nil),                 // 157: cdrom.db.v1.UserStateChangeRequest
-	(*ExpireTemporaryPasswordRequest)(nil),         // 158: cdrom.db.v1.ExpireTemporaryPasswordRequest
-	(*IDPAPIKey)(nil),                              // 159: cdrom.db.v1.IDPAPIKey
-	(*CreateIDPAPIKeyRequest)(nil),                 // 160: cdrom.db.v1.CreateIDPAPIKeyRequest
-	(*GetIDPAPIKeyRequest)(nil),                    // 161: cdrom.db.v1.GetIDPAPIKeyRequest
-	(*ListIDPAPIKeysRequest)(nil),                  // 162: cdrom.db.v1.ListIDPAPIKeysRequest
-	(*ListIDPAPIKeysResponse)(nil),                 // 163: cdrom.db.v1.ListIDPAPIKeysResponse
-	(*UpdateIDPAPIKeyRequest)(nil),                 // 164: cdrom.db.v1.UpdateIDPAPIKeyRequest
-	(*RotateIDPAPIKeyRequest)(nil),                 // 165: cdrom.db.v1.RotateIDPAPIKeyRequest
-	(*DeleteIDPAPIKeyRequest)(nil),                 // 166: cdrom.db.v1.DeleteIDPAPIKeyRequest
-	(*AgentCredential)(nil),                        // 167: cdrom.db.v1.AgentCredential
-	(*CreateAgentCredentialRequest)(nil),           // 168: cdrom.db.v1.CreateAgentCredentialRequest
-	(*GetAgentCredentialRequest)(nil),              // 169: cdrom.db.v1.GetAgentCredentialRequest
-	(*ListAgentCredentialsRequest)(nil),            // 170: cdrom.db.v1.ListAgentCredentialsRequest
-	(*ListAgentCredentialsResponse)(nil),           // 171: cdrom.db.v1.ListAgentCredentialsResponse
-	(*ExtendAgentCredentialExpirationRequest)(nil), // 172: cdrom.db.v1.ExtendAgentCredentialExpirationRequest
-	(*RetireAgentCredentialRequest)(nil),           // 173: cdrom.db.v1.RetireAgentCredentialRequest
-	(*RevokeAgentCredentialRequest)(nil),           // 174: cdrom.db.v1.RevokeAgentCredentialRequest
-	(*MarkAgentCredentialSeenRequest)(nil),         // 175: cdrom.db.v1.MarkAgentCredentialSeenRequest
-	(*AdjustAPIKeyLockoutRequest)(nil),             // 176: cdrom.db.v1.AdjustAPIKeyLockoutRequest
-	(*ResetIDPAPIKeyLockoutRequest)(nil),           // 177: cdrom.db.v1.ResetIDPAPIKeyLockoutRequest
-	(*ServiceAccountKey)(nil),                      // 178: cdrom.db.v1.ServiceAccountKey
-	(*ServiceAccount)(nil),                         // 179: cdrom.db.v1.ServiceAccount
-	(*CreateServiceAccountRequest)(nil),            // 180: cdrom.db.v1.CreateServiceAccountRequest
-	(*GetServiceAccountRequest)(nil),               // 181: cdrom.db.v1.GetServiceAccountRequest
-	(*ListServiceAccountsRequest)(nil),             // 182: cdrom.db.v1.ListServiceAccountsRequest
-	(*ListServiceAccountsResponse)(nil),            // 183: cdrom.db.v1.ListServiceAccountsResponse
-	(*UpdateServiceAccountRequest)(nil),            // 184: cdrom.db.v1.UpdateServiceAccountRequest
-	(*RotateServiceAccountKeyRequest)(nil),         // 185: cdrom.db.v1.RotateServiceAccountKeyRequest
-	(*ServiceAccountStateRequest)(nil),             // 186: cdrom.db.v1.ServiceAccountStateRequest
-	(*DeleteServiceAccountRequest)(nil),            // 187: cdrom.db.v1.DeleteServiceAccountRequest
-	(*RecordServiceAccountKeyAttemptRequest)(nil),  // 188: cdrom.db.v1.RecordServiceAccountKeyAttemptRequest
-	(*ResetServiceAccountLockoutRequest)(nil),      // 189: cdrom.db.v1.ResetServiceAccountLockoutRequest
-	(*ScimKey)(nil),                                // 190: cdrom.db.v1.ScimKey
-	(*CreateScimKeyRequest)(nil),                   // 191: cdrom.db.v1.CreateScimKeyRequest
-	(*GetScimKeyRequest)(nil),                      // 192: cdrom.db.v1.GetScimKeyRequest
-	(*ListScimKeysRequest)(nil),                    // 193: cdrom.db.v1.ListScimKeysRequest
-	(*ListScimKeysResponse)(nil),                   // 194: cdrom.db.v1.ListScimKeysResponse
-	(*UpdateScimKeyRequest)(nil),                   // 195: cdrom.db.v1.UpdateScimKeyRequest
-	(*RevokeScimKeyRequest)(nil),                   // 196: cdrom.db.v1.RevokeScimKeyRequest
-	(*ReinstateScimKeyRequest)(nil),                // 197: cdrom.db.v1.ReinstateScimKeyRequest
-	(*BundleScimKeysRequest)(nil),                  // 198: cdrom.db.v1.BundleScimKeysRequest
-	(*BundleScimKeysResponse)(nil),                 // 199: cdrom.db.v1.BundleScimKeysResponse
-	(*MarkScimKeyUsedRequest)(nil),                 // 200: cdrom.db.v1.MarkScimKeyUsedRequest
-	(*PruneScimKeysRequest)(nil),                   // 201: cdrom.db.v1.PruneScimKeysRequest
-	(*PruneScimKeysResponse)(nil),                  // 202: cdrom.db.v1.PruneScimKeysResponse
-	(*NextSecretNonceRequest)(nil),                 // 203: cdrom.db.v1.NextSecretNonceRequest
-	(*NextSecretNonceResponse)(nil),                // 204: cdrom.db.v1.NextSecretNonceResponse
-	(*ClaimStepOnceRequest)(nil),                   // 205: cdrom.db.v1.ClaimStepOnceRequest
-	(*ClaimStepOnceResponse)(nil),                  // 206: cdrom.db.v1.ClaimStepOnceResponse
-	(*Role)(nil),                                   // 207: cdrom.db.v1.Role
-	(*CreateRoleRequest)(nil),                      // 208: cdrom.db.v1.CreateRoleRequest
-	(*GetRoleRequest)(nil),                         // 209: cdrom.db.v1.GetRoleRequest
-	(*ListRolesRequest)(nil),                       // 210: cdrom.db.v1.ListRolesRequest
-	(*ListRolesResponse)(nil),                      // 211: cdrom.db.v1.ListRolesResponse
-	(*UpdateRoleRequest)(nil),                      // 212: cdrom.db.v1.UpdateRoleRequest
-	(*DeleteRoleRequest)(nil),                      // 213: cdrom.db.v1.DeleteRoleRequest
-	(*RoleBinding)(nil),                            // 214: cdrom.db.v1.RoleBinding
-	(*AddRoleBindingRequest)(nil),                  // 215: cdrom.db.v1.AddRoleBindingRequest
-	(*IDPGroup)(nil),                               // 216: cdrom.db.v1.IDPGroup
-	(*CreateGroupRequest)(nil),                     // 217: cdrom.db.v1.CreateGroupRequest
-	(*GetGroupRequest)(nil),                        // 218: cdrom.db.v1.GetGroupRequest
-	(*ListGroupsRequest)(nil),                      // 219: cdrom.db.v1.ListGroupsRequest
-	(*ListGroupsResponse)(nil),                     // 220: cdrom.db.v1.ListGroupsResponse
-	(*ReplaceGroupRequest)(nil),                    // 221: cdrom.db.v1.ReplaceGroupRequest
-	(*PatchGroupMembersRequest)(nil),               // 222: cdrom.db.v1.PatchGroupMembersRequest
-	(*DeleteGroupRequest)(nil),                     // 223: cdrom.db.v1.DeleteGroupRequest
-	(*ListRoleBindingsRequest)(nil),                // 224: cdrom.db.v1.ListRoleBindingsRequest
-	(*ListRoleBindingsResponse)(nil),               // 225: cdrom.db.v1.ListRoleBindingsResponse
-	(*DeleteRoleBindingRequest)(nil),               // 226: cdrom.db.v1.DeleteRoleBindingRequest
-	(*PublishRoleChangeRequest)(nil),               // 227: cdrom.db.v1.PublishRoleChangeRequest
-	(*ApprovalGroup)(nil),                          // 228: cdrom.db.v1.ApprovalGroup
-	(*CreateApprovalGroupRequest)(nil),             // 229: cdrom.db.v1.CreateApprovalGroupRequest
-	(*GetApprovalGroupRequest)(nil),                // 230: cdrom.db.v1.GetApprovalGroupRequest
-	(*ListApprovalGroupsRequest)(nil),              // 231: cdrom.db.v1.ListApprovalGroupsRequest
-	(*ListApprovalGroupsResponse)(nil),             // 232: cdrom.db.v1.ListApprovalGroupsResponse
-	(*UpdateApprovalGroupRequest)(nil),             // 233: cdrom.db.v1.UpdateApprovalGroupRequest
-	(*DeleteApprovalGroupRequest)(nil),             // 234: cdrom.db.v1.DeleteApprovalGroupRequest
-	(*AddApprovalGroupMemberRequest)(nil),          // 235: cdrom.db.v1.AddApprovalGroupMemberRequest
-	(*RemoveApprovalGroupMemberRequest)(nil),       // 236: cdrom.db.v1.RemoveApprovalGroupMemberRequest
-	(*EffectiveApprovalGroupMembersRequest)(nil),   // 237: cdrom.db.v1.EffectiveApprovalGroupMembersRequest
-	(*EffectiveApprovalGroupMembersResponse)(nil),  // 238: cdrom.db.v1.EffectiveApprovalGroupMembersResponse
-	(*RecordObservedClaimRequest)(nil),             // 239: cdrom.db.v1.RecordObservedClaimRequest
-	(*ObservedClaimsForRequest)(nil),               // 240: cdrom.db.v1.ObservedClaimsForRequest
-	(*ObservedClaimsForResponse)(nil),              // 241: cdrom.db.v1.ObservedClaimsForResponse
-	(*CastApprovalVoteRequest)(nil),                // 242: cdrom.db.v1.CastApprovalVoteRequest
-	(*ApprovalVote)(nil),                           // 243: cdrom.db.v1.ApprovalVote
-	(*CastApprovalVoteResponse)(nil),               // 244: cdrom.db.v1.CastApprovalVoteResponse
-	(*ListApprovalVotesRequest)(nil),               // 245: cdrom.db.v1.ListApprovalVotesRequest
-	(*ListApprovalVotesResponse)(nil),              // 246: cdrom.db.v1.ListApprovalVotesResponse
-	(*AuditEvent)(nil),                             // 247: cdrom.db.v1.AuditEvent
-	(*AppendAuditEventRequest)(nil),                // 248: cdrom.db.v1.AppendAuditEventRequest
-	(*ListAuditEventsRequest)(nil),                 // 249: cdrom.db.v1.ListAuditEventsRequest
-	(*ListAuditEventsResponse)(nil),                // 250: cdrom.db.v1.ListAuditEventsResponse
-	(*PruneAuditEventsRequest)(nil),                // 251: cdrom.db.v1.PruneAuditEventsRequest
-	(*PruneAuditEventsResponse)(nil),               // 252: cdrom.db.v1.PruneAuditEventsResponse
-	(*AcquireJobSlotsRequest)(nil),                 // 253: cdrom.db.v1.AcquireJobSlotsRequest
-	(*AcquireJobSlotsResponse)(nil),                // 254: cdrom.db.v1.AcquireJobSlotsResponse
-	(*ReleaseJobSlotsRequest)(nil),                 // 255: cdrom.db.v1.ReleaseJobSlotsRequest
-	(*ReleaseJobSlotsResponse)(nil),                // 256: cdrom.db.v1.ReleaseJobSlotsResponse
-	(*GetQueueStatusRequest)(nil),                  // 257: cdrom.db.v1.GetQueueStatusRequest
-	(*ReconcileConcurrencyRequest)(nil),            // 258: cdrom.db.v1.ReconcileConcurrencyRequest
-	(*ReconcileConcurrencyResponse)(nil),           // 259: cdrom.db.v1.ReconcileConcurrencyResponse
-	(*QueuePendingJob)(nil),                        // 260: cdrom.db.v1.QueuePendingJob
-	(*QueueGroupLoad)(nil),                         // 261: cdrom.db.v1.QueueGroupLoad
-	(*QueueKeyLoad)(nil),                           // 262: cdrom.db.v1.QueueKeyLoad
-	(*QueueStatus)(nil),                            // 263: cdrom.db.v1.QueueStatus
-	(*ConcurrencyLimit)(nil),                       // 264: cdrom.db.v1.ConcurrencyLimit
-	(*ListConcurrencyLimitsRequest)(nil),           // 265: cdrom.db.v1.ListConcurrencyLimitsRequest
-	(*ListConcurrencyLimitsResponse)(nil),          // 266: cdrom.db.v1.ListConcurrencyLimitsResponse
-	(*CreateConcurrencyLimitRequest)(nil),          // 267: cdrom.db.v1.CreateConcurrencyLimitRequest
-	(*UpdateConcurrencyLimitRequest)(nil),          // 268: cdrom.db.v1.UpdateConcurrencyLimitRequest
-	(*DeleteConcurrencyLimitRequest)(nil),          // 269: cdrom.db.v1.DeleteConcurrencyLimitRequest
-	(*SSHKnownHost)(nil),                           // 270: cdrom.db.v1.SSHKnownHost
-	(*ListSSHKnownHostsRequest)(nil),               // 271: cdrom.db.v1.ListSSHKnownHostsRequest
-	(*ListSSHKnownHostsResponse)(nil),              // 272: cdrom.db.v1.ListSSHKnownHostsResponse
-	(*CreateSSHKnownHostRequest)(nil),              // 273: cdrom.db.v1.CreateSSHKnownHostRequest
-	(*DeleteSSHKnownHostRequest)(nil),              // 274: cdrom.db.v1.DeleteSSHKnownHostRequest
-	(*HTTPHeader)(nil),                             // 275: cdrom.db.v1.HTTPHeader
-	(*SourceCredential)(nil),                       // 276: cdrom.db.v1.SourceCredential
-	(*ListSourceCredentialsRequest)(nil),           // 277: cdrom.db.v1.ListSourceCredentialsRequest
-	(*ListSourceCredentialsResponse)(nil),          // 278: cdrom.db.v1.ListSourceCredentialsResponse
-	(*CreateSourceCredentialRequest)(nil),          // 279: cdrom.db.v1.CreateSourceCredentialRequest
-	(*GetSourceCredentialRequest)(nil),             // 280: cdrom.db.v1.GetSourceCredentialRequest
-	(*UpdateSourceCredentialRequest)(nil),          // 281: cdrom.db.v1.UpdateSourceCredentialRequest
-	(*DeleteSourceCredentialRequest)(nil),          // 282: cdrom.db.v1.DeleteSourceCredentialRequest
-	(*PipelineSource)(nil),                         // 283: cdrom.db.v1.PipelineSource
-	(*PipelineSourceState)(nil),                    // 284: cdrom.db.v1.PipelineSourceState
-	(*AttachPipelineSourceRequest)(nil),            // 285: cdrom.db.v1.AttachPipelineSourceRequest
-	(*GetPipelineSourceRequest)(nil),               // 286: cdrom.db.v1.GetPipelineSourceRequest
-	(*ListPipelineSourcesRequest)(nil),             // 287: cdrom.db.v1.ListPipelineSourcesRequest
-	(*ListPipelineSourcesResponse)(nil),            // 288: cdrom.db.v1.ListPipelineSourcesResponse
-	(*CountSourcesByCredentialRequest)(nil),        // 289: cdrom.db.v1.CountSourcesByCredentialRequest
-	(*CountSourcesByCredentialResponse)(nil),       // 290: cdrom.db.v1.CountSourcesByCredentialResponse
-	(*GetPipelineSourceStateRequest)(nil),          // 291: cdrom.db.v1.GetPipelineSourceStateRequest
-	(*DetachPipelineSourceRequest)(nil),            // 292: cdrom.db.v1.DetachPipelineSourceRequest
-	(*SetPipelineSourceStateRequest)(nil),          // 293: cdrom.db.v1.SetPipelineSourceStateRequest
-	(*StorageObject)(nil),                          // 294: cdrom.db.v1.StorageObject
-	(*AllocateStorageObjectRequest)(nil),           // 295: cdrom.db.v1.AllocateStorageObjectRequest
-	(*ConfirmStorageObjectRequest)(nil),            // 296: cdrom.db.v1.ConfirmStorageObjectRequest
-	(*GetStorageObjectRequest)(nil),                // 297: cdrom.db.v1.GetStorageObjectRequest
-	(*ListStorageObjectsRequest)(nil),              // 298: cdrom.db.v1.ListStorageObjectsRequest
-	(*ListStorageObjectsResponse)(nil),             // 299: cdrom.db.v1.ListStorageObjectsResponse
-	(*TouchStorageObjectRequest)(nil),              // 300: cdrom.db.v1.TouchStorageObjectRequest
-	(*SyncLogSizeRequest)(nil),                     // 301: cdrom.db.v1.SyncLogSizeRequest
-	(*DeleteStorageObjectRequest)(nil),             // 302: cdrom.db.v1.DeleteStorageObjectRequest
-	(*ResolvePackageReferenceRequest)(nil),         // 303: cdrom.db.v1.ResolvePackageReferenceRequest
-	nil,                                            // 304: cdrom.db.v1.Pipeline.LabelsEntry
-	nil,                                            // 305: cdrom.db.v1.Pipeline.AnnotationsEntry
-	nil,                                            // 306: cdrom.db.v1.Trigger.ParamsEntry
-	nil,                                            // 307: cdrom.db.v1.Trigger.OidcClaimsEntry
-	nil,                                            // 308: cdrom.db.v1.CreatePipelineRequest.LabelsEntry
-	nil,                                            // 309: cdrom.db.v1.CreatePipelineRequest.AnnotationsEntry
-	nil,                                            // 310: cdrom.db.v1.ListPipelinesRequest.LabelsEntry
-	nil,                                            // 311: cdrom.db.v1.UpdatePipelineRequest.LabelsEntry
-	nil,                                            // 312: cdrom.db.v1.UpdatePipelineRequest.AnnotationsEntry
-	nil,                                            // 313: cdrom.db.v1.PipelineRun.ParamsEntry
-	nil,                                            // 314: cdrom.db.v1.PipelineRun.ArtifactsEntry
-	nil,                                            // 315: cdrom.db.v1.CreateRunRequest.ParamsEntry
-	nil,                                            // 316: cdrom.db.v1.TriggerRunRequest.ParamsEntry
-	nil,                                            // 317: cdrom.db.v1.ListRunsRequest.LabelsEntry
-	nil,                                            // 318: cdrom.db.v1.UpdateRunRequest.RetargetByKeyEntry
-	nil,                                            // 319: cdrom.db.v1.PipelineVersion.LabelsEntry
-	nil,                                            // 320: cdrom.db.v1.StepResult.OutputsEntry
-	nil,                                            // 321: cdrom.db.v1.UpstreamJob.OutputsEntry
-	nil,                                            // 322: cdrom.db.v1.DependencyObservation.OutputsEntry
-	nil,                                            // 323: cdrom.db.v1.JobStep.EnvEntry
-	nil,                                            // 324: cdrom.db.v1.JobStep.ParamsEntry
-	nil,                                            // 325: cdrom.db.v1.Job.OutputsEntry
-	nil,                                            // 326: cdrom.db.v1.Job.RunParamsEntry
-	nil,                                            // 327: cdrom.db.v1.Job.LabelsEntry
-	nil,                                            // 328: cdrom.db.v1.Job.ArtifactsEntry
-	nil,                                            // 329: cdrom.db.v1.JobDefinition.LabelsEntry
-	nil,                                            // 330: cdrom.db.v1.UpdateJobRequest.OutputsEntry
-	nil,                                            // 331: cdrom.db.v1.JobExecution.OutputsEntry
-	nil,                                            // 332: cdrom.db.v1.JobExecution.LabelsEntry
-	nil,                                            // 333: cdrom.db.v1.UpdateJobExecutionRequest.OutputsEntry
-	nil,                                            // 334: cdrom.db.v1.Agent.LabelsEntry
-	nil,                                            // 335: cdrom.db.v1.RegisterAgentRequest.LabelsEntry
-	nil,                                            // 336: cdrom.db.v1.Environment.LabelsEntry
-	nil,                                            // 337: cdrom.db.v1.CreateEnvironmentRequest.LabelsEntry
-	nil,                                            // 338: cdrom.db.v1.UpdateEnvironmentRequest.LabelsEntry
-	nil,                                            // 339: cdrom.db.v1.AgentGroup.LabelsEntry
-	nil,                                            // 340: cdrom.db.v1.CreateAgentGroupRequest.LabelsEntry
-	nil,                                            // 341: cdrom.db.v1.UpdateAgentGroupRequest.LabelsEntry
-	(*ListIDPUsersRequest_Predicate)(nil),          // 342: cdrom.db.v1.ListIDPUsersRequest.Predicate
-	(*ListGroupsRequest_Predicate)(nil),            // 343: cdrom.db.v1.ListGroupsRequest.Predicate
-	(*timestamppb.Timestamp)(nil),                  // 344: google.protobuf.Timestamp
-	(*structpb.Struct)(nil),                        // 345: google.protobuf.Struct
-	(*durationpb.Duration)(nil),                    // 346: google.protobuf.Duration
-	(*emptypb.Empty)(nil),                          // 347: google.protobuf.Empty
+	(*OverviewCandidate)(nil),                      // 125: cdrom.db.v1.OverviewCandidate
+	(*OverviewCell)(nil),                           // 126: cdrom.db.v1.OverviewCell
+	(*OverviewRow)(nil),                            // 127: cdrom.db.v1.OverviewRow
+	(*OverviewResponse)(nil),                       // 128: cdrom.db.v1.OverviewResponse
+	(*DeleteEnvironmentRequest)(nil),               // 129: cdrom.db.v1.DeleteEnvironmentRequest
+	(*RestoreEnvironmentRequest)(nil),              // 130: cdrom.db.v1.RestoreEnvironmentRequest
+	(*GetDeletedEnvironmentRequest)(nil),           // 131: cdrom.db.v1.GetDeletedEnvironmentRequest
+	(*ListAgentsByEnvironmentRequest)(nil),         // 132: cdrom.db.v1.ListAgentsByEnvironmentRequest
+	(*ProceedJobRequest)(nil),                      // 133: cdrom.db.v1.ProceedJobRequest
+	(*ProceedJobResponse)(nil),                     // 134: cdrom.db.v1.ProceedJobResponse
+	(*AgentGroup)(nil),                             // 135: cdrom.db.v1.AgentGroup
+	(*CreateAgentGroupRequest)(nil),                // 136: cdrom.db.v1.CreateAgentGroupRequest
+	(*GetAgentGroupRequest)(nil),                   // 137: cdrom.db.v1.GetAgentGroupRequest
+	(*ListAgentGroupsRequest)(nil),                 // 138: cdrom.db.v1.ListAgentGroupsRequest
+	(*ListAgentGroupsResponse)(nil),                // 139: cdrom.db.v1.ListAgentGroupsResponse
+	(*UpdateAgentGroupRequest)(nil),                // 140: cdrom.db.v1.UpdateAgentGroupRequest
+	(*DeleteAgentGroupRequest)(nil),                // 141: cdrom.db.v1.DeleteAgentGroupRequest
+	(*IDPSigningKey)(nil),                          // 142: cdrom.db.v1.IDPSigningKey
+	(*ListIDPSigningKeysRequest)(nil),              // 143: cdrom.db.v1.ListIDPSigningKeysRequest
+	(*ListIDPSigningKeysResponse)(nil),             // 144: cdrom.db.v1.ListIDPSigningKeysResponse
+	(*SetIDPSigningKeysRequest)(nil),               // 145: cdrom.db.v1.SetIDPSigningKeysRequest
+	(*IDPAuthCode)(nil),                            // 146: cdrom.db.v1.IDPAuthCode
+	(*StoreIDPAuthCodeRequest)(nil),                // 147: cdrom.db.v1.StoreIDPAuthCodeRequest
+	(*ConsumeIDPAuthCodeRequest)(nil),              // 148: cdrom.db.v1.ConsumeIDPAuthCodeRequest
+	(*PruneIDPAuthCodesRequest)(nil),               // 149: cdrom.db.v1.PruneIDPAuthCodesRequest
+	(*IDPUser)(nil),                                // 150: cdrom.db.v1.IDPUser
+	(*CreateIDPUserRequest)(nil),                   // 151: cdrom.db.v1.CreateIDPUserRequest
+	(*GetIDPUserRequest)(nil),                      // 152: cdrom.db.v1.GetIDPUserRequest
+	(*ListIDPUsersRequest)(nil),                    // 153: cdrom.db.v1.ListIDPUsersRequest
+	(*ListIDPUsersResponse)(nil),                   // 154: cdrom.db.v1.ListIDPUsersResponse
+	(*UpdateIDPUserRequest)(nil),                   // 155: cdrom.db.v1.UpdateIDPUserRequest
+	(*ReplaceIDPUserProfileRequest)(nil),           // 156: cdrom.db.v1.ReplaceIDPUserProfileRequest
+	(*DeleteIDPUserRequest)(nil),                   // 157: cdrom.db.v1.DeleteIDPUserRequest
+	(*UserStateChangeRequest)(nil),                 // 158: cdrom.db.v1.UserStateChangeRequest
+	(*ExpireTemporaryPasswordRequest)(nil),         // 159: cdrom.db.v1.ExpireTemporaryPasswordRequest
+	(*IDPAPIKey)(nil),                              // 160: cdrom.db.v1.IDPAPIKey
+	(*CreateIDPAPIKeyRequest)(nil),                 // 161: cdrom.db.v1.CreateIDPAPIKeyRequest
+	(*GetIDPAPIKeyRequest)(nil),                    // 162: cdrom.db.v1.GetIDPAPIKeyRequest
+	(*ListIDPAPIKeysRequest)(nil),                  // 163: cdrom.db.v1.ListIDPAPIKeysRequest
+	(*ListIDPAPIKeysResponse)(nil),                 // 164: cdrom.db.v1.ListIDPAPIKeysResponse
+	(*UpdateIDPAPIKeyRequest)(nil),                 // 165: cdrom.db.v1.UpdateIDPAPIKeyRequest
+	(*RotateIDPAPIKeyRequest)(nil),                 // 166: cdrom.db.v1.RotateIDPAPIKeyRequest
+	(*DeleteIDPAPIKeyRequest)(nil),                 // 167: cdrom.db.v1.DeleteIDPAPIKeyRequest
+	(*AgentCredential)(nil),                        // 168: cdrom.db.v1.AgentCredential
+	(*CreateAgentCredentialRequest)(nil),           // 169: cdrom.db.v1.CreateAgentCredentialRequest
+	(*GetAgentCredentialRequest)(nil),              // 170: cdrom.db.v1.GetAgentCredentialRequest
+	(*ListAgentCredentialsRequest)(nil),            // 171: cdrom.db.v1.ListAgentCredentialsRequest
+	(*ListAgentCredentialsResponse)(nil),           // 172: cdrom.db.v1.ListAgentCredentialsResponse
+	(*ExtendAgentCredentialExpirationRequest)(nil), // 173: cdrom.db.v1.ExtendAgentCredentialExpirationRequest
+	(*RetireAgentCredentialRequest)(nil),           // 174: cdrom.db.v1.RetireAgentCredentialRequest
+	(*RevokeAgentCredentialRequest)(nil),           // 175: cdrom.db.v1.RevokeAgentCredentialRequest
+	(*MarkAgentCredentialSeenRequest)(nil),         // 176: cdrom.db.v1.MarkAgentCredentialSeenRequest
+	(*AdjustAPIKeyLockoutRequest)(nil),             // 177: cdrom.db.v1.AdjustAPIKeyLockoutRequest
+	(*ResetIDPAPIKeyLockoutRequest)(nil),           // 178: cdrom.db.v1.ResetIDPAPIKeyLockoutRequest
+	(*ServiceAccountKey)(nil),                      // 179: cdrom.db.v1.ServiceAccountKey
+	(*ServiceAccount)(nil),                         // 180: cdrom.db.v1.ServiceAccount
+	(*CreateServiceAccountRequest)(nil),            // 181: cdrom.db.v1.CreateServiceAccountRequest
+	(*GetServiceAccountRequest)(nil),               // 182: cdrom.db.v1.GetServiceAccountRequest
+	(*ListServiceAccountsRequest)(nil),             // 183: cdrom.db.v1.ListServiceAccountsRequest
+	(*ListServiceAccountsResponse)(nil),            // 184: cdrom.db.v1.ListServiceAccountsResponse
+	(*UpdateServiceAccountRequest)(nil),            // 185: cdrom.db.v1.UpdateServiceAccountRequest
+	(*RotateServiceAccountKeyRequest)(nil),         // 186: cdrom.db.v1.RotateServiceAccountKeyRequest
+	(*ServiceAccountStateRequest)(nil),             // 187: cdrom.db.v1.ServiceAccountStateRequest
+	(*DeleteServiceAccountRequest)(nil),            // 188: cdrom.db.v1.DeleteServiceAccountRequest
+	(*RecordServiceAccountKeyAttemptRequest)(nil),  // 189: cdrom.db.v1.RecordServiceAccountKeyAttemptRequest
+	(*ResetServiceAccountLockoutRequest)(nil),      // 190: cdrom.db.v1.ResetServiceAccountLockoutRequest
+	(*ScimKey)(nil),                                // 191: cdrom.db.v1.ScimKey
+	(*CreateScimKeyRequest)(nil),                   // 192: cdrom.db.v1.CreateScimKeyRequest
+	(*GetScimKeyRequest)(nil),                      // 193: cdrom.db.v1.GetScimKeyRequest
+	(*ListScimKeysRequest)(nil),                    // 194: cdrom.db.v1.ListScimKeysRequest
+	(*ListScimKeysResponse)(nil),                   // 195: cdrom.db.v1.ListScimKeysResponse
+	(*UpdateScimKeyRequest)(nil),                   // 196: cdrom.db.v1.UpdateScimKeyRequest
+	(*RevokeScimKeyRequest)(nil),                   // 197: cdrom.db.v1.RevokeScimKeyRequest
+	(*ReinstateScimKeyRequest)(nil),                // 198: cdrom.db.v1.ReinstateScimKeyRequest
+	(*BundleScimKeysRequest)(nil),                  // 199: cdrom.db.v1.BundleScimKeysRequest
+	(*BundleScimKeysResponse)(nil),                 // 200: cdrom.db.v1.BundleScimKeysResponse
+	(*MarkScimKeyUsedRequest)(nil),                 // 201: cdrom.db.v1.MarkScimKeyUsedRequest
+	(*PruneScimKeysRequest)(nil),                   // 202: cdrom.db.v1.PruneScimKeysRequest
+	(*PruneScimKeysResponse)(nil),                  // 203: cdrom.db.v1.PruneScimKeysResponse
+	(*NextSecretNonceRequest)(nil),                 // 204: cdrom.db.v1.NextSecretNonceRequest
+	(*NextSecretNonceResponse)(nil),                // 205: cdrom.db.v1.NextSecretNonceResponse
+	(*ClaimStepOnceRequest)(nil),                   // 206: cdrom.db.v1.ClaimStepOnceRequest
+	(*ClaimStepOnceResponse)(nil),                  // 207: cdrom.db.v1.ClaimStepOnceResponse
+	(*Role)(nil),                                   // 208: cdrom.db.v1.Role
+	(*CreateRoleRequest)(nil),                      // 209: cdrom.db.v1.CreateRoleRequest
+	(*GetRoleRequest)(nil),                         // 210: cdrom.db.v1.GetRoleRequest
+	(*ListRolesRequest)(nil),                       // 211: cdrom.db.v1.ListRolesRequest
+	(*ListRolesResponse)(nil),                      // 212: cdrom.db.v1.ListRolesResponse
+	(*UpdateRoleRequest)(nil),                      // 213: cdrom.db.v1.UpdateRoleRequest
+	(*DeleteRoleRequest)(nil),                      // 214: cdrom.db.v1.DeleteRoleRequest
+	(*RoleBinding)(nil),                            // 215: cdrom.db.v1.RoleBinding
+	(*AddRoleBindingRequest)(nil),                  // 216: cdrom.db.v1.AddRoleBindingRequest
+	(*IDPGroup)(nil),                               // 217: cdrom.db.v1.IDPGroup
+	(*CreateGroupRequest)(nil),                     // 218: cdrom.db.v1.CreateGroupRequest
+	(*GetGroupRequest)(nil),                        // 219: cdrom.db.v1.GetGroupRequest
+	(*ListGroupsRequest)(nil),                      // 220: cdrom.db.v1.ListGroupsRequest
+	(*ListGroupsResponse)(nil),                     // 221: cdrom.db.v1.ListGroupsResponse
+	(*ReplaceGroupRequest)(nil),                    // 222: cdrom.db.v1.ReplaceGroupRequest
+	(*PatchGroupMembersRequest)(nil),               // 223: cdrom.db.v1.PatchGroupMembersRequest
+	(*DeleteGroupRequest)(nil),                     // 224: cdrom.db.v1.DeleteGroupRequest
+	(*ListRoleBindingsRequest)(nil),                // 225: cdrom.db.v1.ListRoleBindingsRequest
+	(*ListRoleBindingsResponse)(nil),               // 226: cdrom.db.v1.ListRoleBindingsResponse
+	(*DeleteRoleBindingRequest)(nil),               // 227: cdrom.db.v1.DeleteRoleBindingRequest
+	(*PublishRoleChangeRequest)(nil),               // 228: cdrom.db.v1.PublishRoleChangeRequest
+	(*ApprovalGroup)(nil),                          // 229: cdrom.db.v1.ApprovalGroup
+	(*CreateApprovalGroupRequest)(nil),             // 230: cdrom.db.v1.CreateApprovalGroupRequest
+	(*GetApprovalGroupRequest)(nil),                // 231: cdrom.db.v1.GetApprovalGroupRequest
+	(*ListApprovalGroupsRequest)(nil),              // 232: cdrom.db.v1.ListApprovalGroupsRequest
+	(*ListApprovalGroupsResponse)(nil),             // 233: cdrom.db.v1.ListApprovalGroupsResponse
+	(*UpdateApprovalGroupRequest)(nil),             // 234: cdrom.db.v1.UpdateApprovalGroupRequest
+	(*DeleteApprovalGroupRequest)(nil),             // 235: cdrom.db.v1.DeleteApprovalGroupRequest
+	(*AddApprovalGroupMemberRequest)(nil),          // 236: cdrom.db.v1.AddApprovalGroupMemberRequest
+	(*RemoveApprovalGroupMemberRequest)(nil),       // 237: cdrom.db.v1.RemoveApprovalGroupMemberRequest
+	(*EffectiveApprovalGroupMembersRequest)(nil),   // 238: cdrom.db.v1.EffectiveApprovalGroupMembersRequest
+	(*EffectiveApprovalGroupMembersResponse)(nil),  // 239: cdrom.db.v1.EffectiveApprovalGroupMembersResponse
+	(*RecordObservedClaimRequest)(nil),             // 240: cdrom.db.v1.RecordObservedClaimRequest
+	(*ObservedClaimsForRequest)(nil),               // 241: cdrom.db.v1.ObservedClaimsForRequest
+	(*ObservedClaimsForResponse)(nil),              // 242: cdrom.db.v1.ObservedClaimsForResponse
+	(*CastApprovalVoteRequest)(nil),                // 243: cdrom.db.v1.CastApprovalVoteRequest
+	(*ApprovalVote)(nil),                           // 244: cdrom.db.v1.ApprovalVote
+	(*CastApprovalVoteResponse)(nil),               // 245: cdrom.db.v1.CastApprovalVoteResponse
+	(*ListApprovalVotesRequest)(nil),               // 246: cdrom.db.v1.ListApprovalVotesRequest
+	(*ListApprovalVotesResponse)(nil),              // 247: cdrom.db.v1.ListApprovalVotesResponse
+	(*AuditEvent)(nil),                             // 248: cdrom.db.v1.AuditEvent
+	(*AppendAuditEventRequest)(nil),                // 249: cdrom.db.v1.AppendAuditEventRequest
+	(*ListAuditEventsRequest)(nil),                 // 250: cdrom.db.v1.ListAuditEventsRequest
+	(*ListAuditEventsResponse)(nil),                // 251: cdrom.db.v1.ListAuditEventsResponse
+	(*PruneAuditEventsRequest)(nil),                // 252: cdrom.db.v1.PruneAuditEventsRequest
+	(*PruneAuditEventsResponse)(nil),               // 253: cdrom.db.v1.PruneAuditEventsResponse
+	(*AcquireJobSlotsRequest)(nil),                 // 254: cdrom.db.v1.AcquireJobSlotsRequest
+	(*AcquireJobSlotsResponse)(nil),                // 255: cdrom.db.v1.AcquireJobSlotsResponse
+	(*ReleaseJobSlotsRequest)(nil),                 // 256: cdrom.db.v1.ReleaseJobSlotsRequest
+	(*ReleaseJobSlotsResponse)(nil),                // 257: cdrom.db.v1.ReleaseJobSlotsResponse
+	(*GetQueueStatusRequest)(nil),                  // 258: cdrom.db.v1.GetQueueStatusRequest
+	(*ReconcileConcurrencyRequest)(nil),            // 259: cdrom.db.v1.ReconcileConcurrencyRequest
+	(*ReconcileConcurrencyResponse)(nil),           // 260: cdrom.db.v1.ReconcileConcurrencyResponse
+	(*QueuePendingJob)(nil),                        // 261: cdrom.db.v1.QueuePendingJob
+	(*QueueGroupLoad)(nil),                         // 262: cdrom.db.v1.QueueGroupLoad
+	(*QueueKeyLoad)(nil),                           // 263: cdrom.db.v1.QueueKeyLoad
+	(*QueueStatus)(nil),                            // 264: cdrom.db.v1.QueueStatus
+	(*ConcurrencyLimit)(nil),                       // 265: cdrom.db.v1.ConcurrencyLimit
+	(*ListConcurrencyLimitsRequest)(nil),           // 266: cdrom.db.v1.ListConcurrencyLimitsRequest
+	(*ListConcurrencyLimitsResponse)(nil),          // 267: cdrom.db.v1.ListConcurrencyLimitsResponse
+	(*CreateConcurrencyLimitRequest)(nil),          // 268: cdrom.db.v1.CreateConcurrencyLimitRequest
+	(*UpdateConcurrencyLimitRequest)(nil),          // 269: cdrom.db.v1.UpdateConcurrencyLimitRequest
+	(*DeleteConcurrencyLimitRequest)(nil),          // 270: cdrom.db.v1.DeleteConcurrencyLimitRequest
+	(*SSHKnownHost)(nil),                           // 271: cdrom.db.v1.SSHKnownHost
+	(*ListSSHKnownHostsRequest)(nil),               // 272: cdrom.db.v1.ListSSHKnownHostsRequest
+	(*ListSSHKnownHostsResponse)(nil),              // 273: cdrom.db.v1.ListSSHKnownHostsResponse
+	(*CreateSSHKnownHostRequest)(nil),              // 274: cdrom.db.v1.CreateSSHKnownHostRequest
+	(*DeleteSSHKnownHostRequest)(nil),              // 275: cdrom.db.v1.DeleteSSHKnownHostRequest
+	(*HTTPHeader)(nil),                             // 276: cdrom.db.v1.HTTPHeader
+	(*SourceCredential)(nil),                       // 277: cdrom.db.v1.SourceCredential
+	(*ListSourceCredentialsRequest)(nil),           // 278: cdrom.db.v1.ListSourceCredentialsRequest
+	(*ListSourceCredentialsResponse)(nil),          // 279: cdrom.db.v1.ListSourceCredentialsResponse
+	(*CreateSourceCredentialRequest)(nil),          // 280: cdrom.db.v1.CreateSourceCredentialRequest
+	(*GetSourceCredentialRequest)(nil),             // 281: cdrom.db.v1.GetSourceCredentialRequest
+	(*UpdateSourceCredentialRequest)(nil),          // 282: cdrom.db.v1.UpdateSourceCredentialRequest
+	(*DeleteSourceCredentialRequest)(nil),          // 283: cdrom.db.v1.DeleteSourceCredentialRequest
+	(*PipelineSource)(nil),                         // 284: cdrom.db.v1.PipelineSource
+	(*PipelineSourceState)(nil),                    // 285: cdrom.db.v1.PipelineSourceState
+	(*AttachPipelineSourceRequest)(nil),            // 286: cdrom.db.v1.AttachPipelineSourceRequest
+	(*GetPipelineSourceRequest)(nil),               // 287: cdrom.db.v1.GetPipelineSourceRequest
+	(*ListPipelineSourcesRequest)(nil),             // 288: cdrom.db.v1.ListPipelineSourcesRequest
+	(*ListPipelineSourcesResponse)(nil),            // 289: cdrom.db.v1.ListPipelineSourcesResponse
+	(*CountSourcesByCredentialRequest)(nil),        // 290: cdrom.db.v1.CountSourcesByCredentialRequest
+	(*CountSourcesByCredentialResponse)(nil),       // 291: cdrom.db.v1.CountSourcesByCredentialResponse
+	(*GetPipelineSourceStateRequest)(nil),          // 292: cdrom.db.v1.GetPipelineSourceStateRequest
+	(*DetachPipelineSourceRequest)(nil),            // 293: cdrom.db.v1.DetachPipelineSourceRequest
+	(*SetPipelineSourceStateRequest)(nil),          // 294: cdrom.db.v1.SetPipelineSourceStateRequest
+	(*StorageObject)(nil),                          // 295: cdrom.db.v1.StorageObject
+	(*AllocateStorageObjectRequest)(nil),           // 296: cdrom.db.v1.AllocateStorageObjectRequest
+	(*ConfirmStorageObjectRequest)(nil),            // 297: cdrom.db.v1.ConfirmStorageObjectRequest
+	(*GetStorageObjectRequest)(nil),                // 298: cdrom.db.v1.GetStorageObjectRequest
+	(*ListStorageObjectsRequest)(nil),              // 299: cdrom.db.v1.ListStorageObjectsRequest
+	(*ListStorageObjectsResponse)(nil),             // 300: cdrom.db.v1.ListStorageObjectsResponse
+	(*TouchStorageObjectRequest)(nil),              // 301: cdrom.db.v1.TouchStorageObjectRequest
+	(*SyncLogSizeRequest)(nil),                     // 302: cdrom.db.v1.SyncLogSizeRequest
+	(*DeleteStorageObjectRequest)(nil),             // 303: cdrom.db.v1.DeleteStorageObjectRequest
+	(*ResolvePackageReferenceRequest)(nil),         // 304: cdrom.db.v1.ResolvePackageReferenceRequest
+	nil,                                            // 305: cdrom.db.v1.Pipeline.LabelsEntry
+	nil,                                            // 306: cdrom.db.v1.Pipeline.AnnotationsEntry
+	nil,                                            // 307: cdrom.db.v1.Trigger.ParamsEntry
+	nil,                                            // 308: cdrom.db.v1.Trigger.OidcClaimsEntry
+	nil,                                            // 309: cdrom.db.v1.CreatePipelineRequest.LabelsEntry
+	nil,                                            // 310: cdrom.db.v1.CreatePipelineRequest.AnnotationsEntry
+	nil,                                            // 311: cdrom.db.v1.ListPipelinesRequest.LabelsEntry
+	nil,                                            // 312: cdrom.db.v1.UpdatePipelineRequest.LabelsEntry
+	nil,                                            // 313: cdrom.db.v1.UpdatePipelineRequest.AnnotationsEntry
+	nil,                                            // 314: cdrom.db.v1.PipelineRun.ParamsEntry
+	nil,                                            // 315: cdrom.db.v1.PipelineRun.ArtifactsEntry
+	nil,                                            // 316: cdrom.db.v1.CreateRunRequest.ParamsEntry
+	nil,                                            // 317: cdrom.db.v1.TriggerRunRequest.ParamsEntry
+	nil,                                            // 318: cdrom.db.v1.ListRunsRequest.LabelsEntry
+	nil,                                            // 319: cdrom.db.v1.UpdateRunRequest.RetargetByKeyEntry
+	nil,                                            // 320: cdrom.db.v1.PipelineVersion.LabelsEntry
+	nil,                                            // 321: cdrom.db.v1.StepResult.OutputsEntry
+	nil,                                            // 322: cdrom.db.v1.UpstreamJob.OutputsEntry
+	nil,                                            // 323: cdrom.db.v1.DependencyObservation.OutputsEntry
+	nil,                                            // 324: cdrom.db.v1.JobStep.EnvEntry
+	nil,                                            // 325: cdrom.db.v1.JobStep.ParamsEntry
+	nil,                                            // 326: cdrom.db.v1.Job.OutputsEntry
+	nil,                                            // 327: cdrom.db.v1.Job.RunParamsEntry
+	nil,                                            // 328: cdrom.db.v1.Job.LabelsEntry
+	nil,                                            // 329: cdrom.db.v1.Job.ArtifactsEntry
+	nil,                                            // 330: cdrom.db.v1.JobDefinition.LabelsEntry
+	nil,                                            // 331: cdrom.db.v1.UpdateJobRequest.OutputsEntry
+	nil,                                            // 332: cdrom.db.v1.JobExecution.OutputsEntry
+	nil,                                            // 333: cdrom.db.v1.JobExecution.LabelsEntry
+	nil,                                            // 334: cdrom.db.v1.UpdateJobExecutionRequest.OutputsEntry
+	nil,                                            // 335: cdrom.db.v1.Agent.LabelsEntry
+	nil,                                            // 336: cdrom.db.v1.RegisterAgentRequest.LabelsEntry
+	nil,                                            // 337: cdrom.db.v1.Environment.LabelsEntry
+	nil,                                            // 338: cdrom.db.v1.CreateEnvironmentRequest.LabelsEntry
+	nil,                                            // 339: cdrom.db.v1.UpdateEnvironmentRequest.LabelsEntry
+	nil,                                            // 340: cdrom.db.v1.AgentGroup.LabelsEntry
+	nil,                                            // 341: cdrom.db.v1.CreateAgentGroupRequest.LabelsEntry
+	nil,                                            // 342: cdrom.db.v1.UpdateAgentGroupRequest.LabelsEntry
+	(*ListIDPUsersRequest_Predicate)(nil),          // 343: cdrom.db.v1.ListIDPUsersRequest.Predicate
+	(*ListGroupsRequest_Predicate)(nil),            // 344: cdrom.db.v1.ListGroupsRequest.Predicate
+	(*timestamppb.Timestamp)(nil),                  // 345: google.protobuf.Timestamp
+	(*structpb.Struct)(nil),                        // 346: google.protobuf.Struct
+	(*durationpb.Duration)(nil),                    // 347: google.protobuf.Duration
+	(*emptypb.Empty)(nil),                          // 348: google.protobuf.Empty
 }
 var file_cdrom_db_v1_db_proto_depIdxs = []int32{
 	0,   // 0: cdrom.db.v1.Variable.shape:type_name -> cdrom.db.v1.VariableShape
 	11,  // 1: cdrom.db.v1.VariableSet.variables:type_name -> cdrom.db.v1.Variable
 	10,  // 2: cdrom.db.v1.VariableSet.vault_imports:type_name -> cdrom.db.v1.VaultImport
-	344, // 3: cdrom.db.v1.Pipeline.created_at:type_name -> google.protobuf.Timestamp
-	344, // 4: cdrom.db.v1.Pipeline.updated_at:type_name -> google.protobuf.Timestamp
+	345, // 3: cdrom.db.v1.Pipeline.created_at:type_name -> google.protobuf.Timestamp
+	345, // 4: cdrom.db.v1.Pipeline.updated_at:type_name -> google.protobuf.Timestamp
 	6,   // 5: cdrom.db.v1.Pipeline.failure_mode:type_name -> cdrom.db.v1.FailureMode
 	51,  // 6: cdrom.db.v1.Pipeline.jobs:type_name -> cdrom.db.v1.JobDefinition
 	17,  // 7: cdrom.db.v1.Pipeline.triggers:type_name -> cdrom.db.v1.Trigger
 	8,   // 8: cdrom.db.v1.Pipeline.params:type_name -> cdrom.db.v1.Parameter
 	9,   // 9: cdrom.db.v1.Pipeline.secrets:type_name -> cdrom.db.v1.Secret
-	304, // 10: cdrom.db.v1.Pipeline.labels:type_name -> cdrom.db.v1.Pipeline.LabelsEntry
+	305, // 10: cdrom.db.v1.Pipeline.labels:type_name -> cdrom.db.v1.Pipeline.LabelsEntry
 	12,  // 11: cdrom.db.v1.Pipeline.variable_sets:type_name -> cdrom.db.v1.VariableSet
 	13,  // 12: cdrom.db.v1.Pipeline.secret_sources:type_name -> cdrom.db.v1.SecretSource
 	15,  // 13: cdrom.db.v1.Pipeline.artifacts:type_name -> cdrom.db.v1.PackageArtifact
-	305, // 14: cdrom.db.v1.Pipeline.annotations:type_name -> cdrom.db.v1.Pipeline.AnnotationsEntry
+	306, // 14: cdrom.db.v1.Pipeline.annotations:type_name -> cdrom.db.v1.Pipeline.AnnotationsEntry
 	1,   // 15: cdrom.db.v1.Trigger.type:type_name -> cdrom.db.v1.TriggerType
 	2,   // 16: cdrom.db.v1.Trigger.event_status:type_name -> cdrom.db.v1.RunStatus
-	306, // 17: cdrom.db.v1.Trigger.params:type_name -> cdrom.db.v1.Trigger.ParamsEntry
-	307, // 18: cdrom.db.v1.Trigger.oidc_claims:type_name -> cdrom.db.v1.Trigger.OidcClaimsEntry
+	307, // 17: cdrom.db.v1.Trigger.params:type_name -> cdrom.db.v1.Trigger.ParamsEntry
+	308, // 18: cdrom.db.v1.Trigger.oidc_claims:type_name -> cdrom.db.v1.Trigger.OidcClaimsEntry
 	6,   // 19: cdrom.db.v1.CreatePipelineRequest.failure_mode:type_name -> cdrom.db.v1.FailureMode
 	51,  // 20: cdrom.db.v1.CreatePipelineRequest.jobs:type_name -> cdrom.db.v1.JobDefinition
 	17,  // 21: cdrom.db.v1.CreatePipelineRequest.triggers:type_name -> cdrom.db.v1.Trigger
 	8,   // 22: cdrom.db.v1.CreatePipelineRequest.params:type_name -> cdrom.db.v1.Parameter
 	9,   // 23: cdrom.db.v1.CreatePipelineRequest.secrets:type_name -> cdrom.db.v1.Secret
-	308, // 24: cdrom.db.v1.CreatePipelineRequest.labels:type_name -> cdrom.db.v1.CreatePipelineRequest.LabelsEntry
+	309, // 24: cdrom.db.v1.CreatePipelineRequest.labels:type_name -> cdrom.db.v1.CreatePipelineRequest.LabelsEntry
 	12,  // 25: cdrom.db.v1.CreatePipelineRequest.variable_sets:type_name -> cdrom.db.v1.VariableSet
 	13,  // 26: cdrom.db.v1.CreatePipelineRequest.secret_sources:type_name -> cdrom.db.v1.SecretSource
 	15,  // 27: cdrom.db.v1.CreatePipelineRequest.artifacts:type_name -> cdrom.db.v1.PackageArtifact
-	309, // 28: cdrom.db.v1.CreatePipelineRequest.annotations:type_name -> cdrom.db.v1.CreatePipelineRequest.AnnotationsEntry
+	310, // 28: cdrom.db.v1.CreatePipelineRequest.annotations:type_name -> cdrom.db.v1.CreatePipelineRequest.AnnotationsEntry
 	1,   // 29: cdrom.db.v1.ListPipelinesRequest.trigger_type:type_name -> cdrom.db.v1.TriggerType
-	310, // 30: cdrom.db.v1.ListPipelinesRequest.labels:type_name -> cdrom.db.v1.ListPipelinesRequest.LabelsEntry
+	311, // 30: cdrom.db.v1.ListPipelinesRequest.labels:type_name -> cdrom.db.v1.ListPipelinesRequest.LabelsEntry
 	16,  // 31: cdrom.db.v1.ListPipelinesResponse.pipelines:type_name -> cdrom.db.v1.Pipeline
 	6,   // 32: cdrom.db.v1.UpdatePipelineRequest.failure_mode:type_name -> cdrom.db.v1.FailureMode
 	51,  // 33: cdrom.db.v1.UpdatePipelineRequest.jobs:type_name -> cdrom.db.v1.JobDefinition
 	17,  // 34: cdrom.db.v1.UpdatePipelineRequest.triggers:type_name -> cdrom.db.v1.Trigger
 	8,   // 35: cdrom.db.v1.UpdatePipelineRequest.params:type_name -> cdrom.db.v1.Parameter
 	9,   // 36: cdrom.db.v1.UpdatePipelineRequest.secrets:type_name -> cdrom.db.v1.Secret
-	311, // 37: cdrom.db.v1.UpdatePipelineRequest.labels:type_name -> cdrom.db.v1.UpdatePipelineRequest.LabelsEntry
+	312, // 37: cdrom.db.v1.UpdatePipelineRequest.labels:type_name -> cdrom.db.v1.UpdatePipelineRequest.LabelsEntry
 	12,  // 38: cdrom.db.v1.UpdatePipelineRequest.variable_sets:type_name -> cdrom.db.v1.VariableSet
 	13,  // 39: cdrom.db.v1.UpdatePipelineRequest.secret_sources:type_name -> cdrom.db.v1.SecretSource
 	15,  // 40: cdrom.db.v1.UpdatePipelineRequest.artifacts:type_name -> cdrom.db.v1.PackageArtifact
-	312, // 41: cdrom.db.v1.UpdatePipelineRequest.annotations:type_name -> cdrom.db.v1.UpdatePipelineRequest.AnnotationsEntry
+	313, // 41: cdrom.db.v1.UpdatePipelineRequest.annotations:type_name -> cdrom.db.v1.UpdatePipelineRequest.AnnotationsEntry
 	2,   // 42: cdrom.db.v1.PipelineRun.status:type_name -> cdrom.db.v1.RunStatus
-	313, // 43: cdrom.db.v1.PipelineRun.params:type_name -> cdrom.db.v1.PipelineRun.ParamsEntry
-	344, // 44: cdrom.db.v1.PipelineRun.started_at:type_name -> google.protobuf.Timestamp
-	344, // 45: cdrom.db.v1.PipelineRun.finished_at:type_name -> google.protobuf.Timestamp
-	344, // 46: cdrom.db.v1.PipelineRun.created_at:type_name -> google.protobuf.Timestamp
-	344, // 47: cdrom.db.v1.PipelineRun.updated_at:type_name -> google.protobuf.Timestamp
-	345, // 48: cdrom.db.v1.PipelineRun.upstream_claims:type_name -> google.protobuf.Struct
-	314, // 49: cdrom.db.v1.PipelineRun.artifacts:type_name -> cdrom.db.v1.PipelineRun.ArtifactsEntry
+	314, // 43: cdrom.db.v1.PipelineRun.params:type_name -> cdrom.db.v1.PipelineRun.ParamsEntry
+	345, // 44: cdrom.db.v1.PipelineRun.started_at:type_name -> google.protobuf.Timestamp
+	345, // 45: cdrom.db.v1.PipelineRun.finished_at:type_name -> google.protobuf.Timestamp
+	345, // 46: cdrom.db.v1.PipelineRun.created_at:type_name -> google.protobuf.Timestamp
+	345, // 47: cdrom.db.v1.PipelineRun.updated_at:type_name -> google.protobuf.Timestamp
+	346, // 48: cdrom.db.v1.PipelineRun.upstream_claims:type_name -> google.protobuf.Struct
+	315, // 49: cdrom.db.v1.PipelineRun.artifacts:type_name -> cdrom.db.v1.PipelineRun.ArtifactsEntry
 	26,  // 50: cdrom.db.v1.RestartRunResponse.run:type_name -> cdrom.db.v1.PipelineRun
 	50,  // 51: cdrom.db.v1.RestartRunResponse.jobs:type_name -> cdrom.db.v1.Job
-	315, // 52: cdrom.db.v1.CreateRunRequest.params:type_name -> cdrom.db.v1.CreateRunRequest.ParamsEntry
+	316, // 52: cdrom.db.v1.CreateRunRequest.params:type_name -> cdrom.db.v1.CreateRunRequest.ParamsEntry
 	26,  // 53: cdrom.db.v1.CreateRunResponse.run:type_name -> cdrom.db.v1.PipelineRun
 	50,  // 54: cdrom.db.v1.CreateRunResponse.jobs:type_name -> cdrom.db.v1.Job
 	1,   // 55: cdrom.db.v1.TriggerRunRequest.trigger_type:type_name -> cdrom.db.v1.TriggerType
-	316, // 56: cdrom.db.v1.TriggerRunRequest.params:type_name -> cdrom.db.v1.TriggerRunRequest.ParamsEntry
-	346, // 57: cdrom.db.v1.TriggerRunRequest.dedup_window:type_name -> google.protobuf.Duration
-	345, // 58: cdrom.db.v1.TriggerRunRequest.upstream_claims:type_name -> google.protobuf.Struct
+	317, // 56: cdrom.db.v1.TriggerRunRequest.params:type_name -> cdrom.db.v1.TriggerRunRequest.ParamsEntry
+	347, // 57: cdrom.db.v1.TriggerRunRequest.dedup_window:type_name -> google.protobuf.Duration
+	346, // 58: cdrom.db.v1.TriggerRunRequest.upstream_claims:type_name -> google.protobuf.Struct
 	26,  // 59: cdrom.db.v1.TriggerRunResponse.run:type_name -> cdrom.db.v1.PipelineRun
 	50,  // 60: cdrom.db.v1.TriggerRunResponse.jobs:type_name -> cdrom.db.v1.Job
 	2,   // 61: cdrom.db.v1.ListRunsRequest.status:type_name -> cdrom.db.v1.RunStatus
-	344, // 62: cdrom.db.v1.ListRunsRequest.finished_after:type_name -> google.protobuf.Timestamp
-	317, // 63: cdrom.db.v1.ListRunsRequest.labels:type_name -> cdrom.db.v1.ListRunsRequest.LabelsEntry
+	345, // 62: cdrom.db.v1.ListRunsRequest.finished_after:type_name -> google.protobuf.Timestamp
+	318, // 63: cdrom.db.v1.ListRunsRequest.labels:type_name -> cdrom.db.v1.ListRunsRequest.LabelsEntry
 	26,  // 64: cdrom.db.v1.ListRunsResponse.runs:type_name -> cdrom.db.v1.PipelineRun
 	2,   // 65: cdrom.db.v1.UpdateRunRequest.status:type_name -> cdrom.db.v1.RunStatus
-	344, // 66: cdrom.db.v1.UpdateRunRequest.started_at:type_name -> google.protobuf.Timestamp
-	344, // 67: cdrom.db.v1.UpdateRunRequest.finished_at:type_name -> google.protobuf.Timestamp
-	318, // 68: cdrom.db.v1.UpdateRunRequest.retarget_by_key:type_name -> cdrom.db.v1.UpdateRunRequest.RetargetByKeyEntry
+	345, // 66: cdrom.db.v1.UpdateRunRequest.started_at:type_name -> google.protobuf.Timestamp
+	345, // 67: cdrom.db.v1.UpdateRunRequest.finished_at:type_name -> google.protobuf.Timestamp
+	319, // 68: cdrom.db.v1.UpdateRunRequest.retarget_by_key:type_name -> cdrom.db.v1.UpdateRunRequest.RetargetByKeyEntry
 	6,   // 69: cdrom.db.v1.PipelineVersion.failure_mode:type_name -> cdrom.db.v1.FailureMode
 	51,  // 70: cdrom.db.v1.PipelineVersion.jobs:type_name -> cdrom.db.v1.JobDefinition
 	17,  // 71: cdrom.db.v1.PipelineVersion.triggers:type_name -> cdrom.db.v1.Trigger
 	8,   // 72: cdrom.db.v1.PipelineVersion.params:type_name -> cdrom.db.v1.Parameter
-	344, // 73: cdrom.db.v1.PipelineVersion.created_at:type_name -> google.protobuf.Timestamp
+	345, // 73: cdrom.db.v1.PipelineVersion.created_at:type_name -> google.protobuf.Timestamp
 	9,   // 74: cdrom.db.v1.PipelineVersion.secrets:type_name -> cdrom.db.v1.Secret
-	319, // 75: cdrom.db.v1.PipelineVersion.labels:type_name -> cdrom.db.v1.PipelineVersion.LabelsEntry
+	320, // 75: cdrom.db.v1.PipelineVersion.labels:type_name -> cdrom.db.v1.PipelineVersion.LabelsEntry
 	12,  // 76: cdrom.db.v1.PipelineVersion.variable_sets:type_name -> cdrom.db.v1.VariableSet
 	13,  // 77: cdrom.db.v1.PipelineVersion.secret_sources:type_name -> cdrom.db.v1.SecretSource
 	15,  // 78: cdrom.db.v1.PipelineVersion.artifacts:type_name -> cdrom.db.v1.PackageArtifact
 	39,  // 79: cdrom.db.v1.ListPipelineVersionsResponse.versions:type_name -> cdrom.db.v1.PipelineVersion
 	7,   // 80: cdrom.db.v1.StepResult.status:type_name -> cdrom.db.v1.StepStatus
-	320, // 81: cdrom.db.v1.StepResult.outputs:type_name -> cdrom.db.v1.StepResult.OutputsEntry
+	321, // 81: cdrom.db.v1.StepResult.outputs:type_name -> cdrom.db.v1.StepResult.OutputsEntry
 	3,   // 82: cdrom.db.v1.UpstreamJob.status:type_name -> cdrom.db.v1.JobStatus
-	321, // 83: cdrom.db.v1.UpstreamJob.outputs:type_name -> cdrom.db.v1.UpstreamJob.OutputsEntry
+	322, // 83: cdrom.db.v1.UpstreamJob.outputs:type_name -> cdrom.db.v1.UpstreamJob.OutputsEntry
 	3,   // 84: cdrom.db.v1.DependencyObservation.status:type_name -> cdrom.db.v1.JobStatus
-	322, // 85: cdrom.db.v1.DependencyObservation.outputs:type_name -> cdrom.db.v1.DependencyObservation.OutputsEntry
-	323, // 86: cdrom.db.v1.JobStep.env:type_name -> cdrom.db.v1.JobStep.EnvEntry
-	346, // 87: cdrom.db.v1.JobStep.timeout:type_name -> google.protobuf.Duration
-	324, // 88: cdrom.db.v1.JobStep.params:type_name -> cdrom.db.v1.JobStep.ParamsEntry
-	346, // 89: cdrom.db.v1.RetryPolicy.backoff:type_name -> google.protobuf.Duration
+	323, // 85: cdrom.db.v1.DependencyObservation.outputs:type_name -> cdrom.db.v1.DependencyObservation.OutputsEntry
+	324, // 86: cdrom.db.v1.JobStep.env:type_name -> cdrom.db.v1.JobStep.EnvEntry
+	347, // 87: cdrom.db.v1.JobStep.timeout:type_name -> google.protobuf.Duration
+	325, // 88: cdrom.db.v1.JobStep.params:type_name -> cdrom.db.v1.JobStep.ParamsEntry
+	347, // 89: cdrom.db.v1.RetryPolicy.backoff:type_name -> google.protobuf.Duration
 	47,  // 90: cdrom.db.v1.JobSpec.steps:type_name -> cdrom.db.v1.JobStep
-	346, // 91: cdrom.db.v1.JobSpec.timeout:type_name -> google.protobuf.Duration
+	347, // 91: cdrom.db.v1.JobSpec.timeout:type_name -> google.protobuf.Duration
 	48,  // 92: cdrom.db.v1.JobSpec.retry:type_name -> cdrom.db.v1.RetryPolicy
 	6,   // 93: cdrom.db.v1.JobSpec.failure_mode:type_name -> cdrom.db.v1.FailureMode
 	3,   // 94: cdrom.db.v1.Job.status:type_name -> cdrom.db.v1.JobStatus
-	344, // 95: cdrom.db.v1.Job.started_at:type_name -> google.protobuf.Timestamp
-	344, // 96: cdrom.db.v1.Job.finished_at:type_name -> google.protobuf.Timestamp
-	344, // 97: cdrom.db.v1.Job.created_at:type_name -> google.protobuf.Timestamp
-	344, // 98: cdrom.db.v1.Job.updated_at:type_name -> google.protobuf.Timestamp
+	345, // 95: cdrom.db.v1.Job.started_at:type_name -> google.protobuf.Timestamp
+	345, // 96: cdrom.db.v1.Job.finished_at:type_name -> google.protobuf.Timestamp
+	345, // 97: cdrom.db.v1.Job.created_at:type_name -> google.protobuf.Timestamp
+	345, // 98: cdrom.db.v1.Job.updated_at:type_name -> google.protobuf.Timestamp
 	49,  // 99: cdrom.db.v1.Job.spec:type_name -> cdrom.db.v1.JobSpec
 	43,  // 100: cdrom.db.v1.Job.step_results:type_name -> cdrom.db.v1.StepResult
-	325, // 101: cdrom.db.v1.Job.outputs:type_name -> cdrom.db.v1.Job.OutputsEntry
+	326, // 101: cdrom.db.v1.Job.outputs:type_name -> cdrom.db.v1.Job.OutputsEntry
 	44,  // 102: cdrom.db.v1.Job.upstream_jobs:type_name -> cdrom.db.v1.UpstreamJob
 	6,   // 103: cdrom.db.v1.Job.failure_mode:type_name -> cdrom.db.v1.FailureMode
-	345, // 104: cdrom.db.v1.Job.upstream_claims:type_name -> google.protobuf.Struct
-	326, // 105: cdrom.db.v1.Job.run_params:type_name -> cdrom.db.v1.Job.RunParamsEntry
+	346, // 104: cdrom.db.v1.Job.upstream_claims:type_name -> google.protobuf.Struct
+	327, // 105: cdrom.db.v1.Job.run_params:type_name -> cdrom.db.v1.Job.RunParamsEntry
 	9,   // 106: cdrom.db.v1.Job.secrets:type_name -> cdrom.db.v1.Secret
-	344, // 107: cdrom.db.v1.Job.approval_requested_at:type_name -> google.protobuf.Timestamp
-	344, // 108: cdrom.db.v1.Job.approval_decided_at:type_name -> google.protobuf.Timestamp
-	344, // 109: cdrom.db.v1.Job.concurrency_admitted_at:type_name -> google.protobuf.Timestamp
+	345, // 107: cdrom.db.v1.Job.approval_requested_at:type_name -> google.protobuf.Timestamp
+	345, // 108: cdrom.db.v1.Job.approval_decided_at:type_name -> google.protobuf.Timestamp
+	345, // 109: cdrom.db.v1.Job.concurrency_admitted_at:type_name -> google.protobuf.Timestamp
 	4,   // 110: cdrom.db.v1.Job.automation:type_name -> cdrom.db.v1.Automation
 	5,   // 111: cdrom.db.v1.Job.approval:type_name -> cdrom.db.v1.ApprovalPolicy
-	327, // 112: cdrom.db.v1.Job.labels:type_name -> cdrom.db.v1.Job.LabelsEntry
+	328, // 112: cdrom.db.v1.Job.labels:type_name -> cdrom.db.v1.Job.LabelsEntry
 	11,  // 113: cdrom.db.v1.Job.variables:type_name -> cdrom.db.v1.Variable
 	10,  // 114: cdrom.db.v1.Job.vault_imports:type_name -> cdrom.db.v1.VaultImport
-	328, // 115: cdrom.db.v1.Job.artifacts:type_name -> cdrom.db.v1.Job.ArtifactsEntry
+	329, // 115: cdrom.db.v1.Job.artifacts:type_name -> cdrom.db.v1.Job.ArtifactsEntry
 	45,  // 116: cdrom.db.v1.Job.dependency_observations:type_name -> cdrom.db.v1.DependencyObservation
 	49,  // 117: cdrom.db.v1.JobDefinition.spec:type_name -> cdrom.db.v1.JobSpec
 	4,   // 118: cdrom.db.v1.JobDefinition.automation:type_name -> cdrom.db.v1.Automation
 	5,   // 119: cdrom.db.v1.JobDefinition.approval:type_name -> cdrom.db.v1.ApprovalPolicy
-	329, // 120: cdrom.db.v1.JobDefinition.labels:type_name -> cdrom.db.v1.JobDefinition.LabelsEntry
+	330, // 120: cdrom.db.v1.JobDefinition.labels:type_name -> cdrom.db.v1.JobDefinition.LabelsEntry
 	11,  // 121: cdrom.db.v1.JobDefinition.variables:type_name -> cdrom.db.v1.Variable
 	10,  // 122: cdrom.db.v1.JobDefinition.vault_imports:type_name -> cdrom.db.v1.VaultImport
 	49,  // 123: cdrom.db.v1.CreateJobRequest.spec:type_name -> cdrom.db.v1.JobSpec
 	3,   // 124: cdrom.db.v1.ListJobsRequest.status:type_name -> cdrom.db.v1.JobStatus
 	50,  // 125: cdrom.db.v1.ListJobsResponse.jobs:type_name -> cdrom.db.v1.Job
 	3,   // 126: cdrom.db.v1.UpdateJobRequest.status:type_name -> cdrom.db.v1.JobStatus
-	344, // 127: cdrom.db.v1.UpdateJobRequest.started_at:type_name -> google.protobuf.Timestamp
-	344, // 128: cdrom.db.v1.UpdateJobRequest.finished_at:type_name -> google.protobuf.Timestamp
+	345, // 127: cdrom.db.v1.UpdateJobRequest.started_at:type_name -> google.protobuf.Timestamp
+	345, // 128: cdrom.db.v1.UpdateJobRequest.finished_at:type_name -> google.protobuf.Timestamp
 	43,  // 129: cdrom.db.v1.UpdateJobRequest.step_results:type_name -> cdrom.db.v1.StepResult
-	330, // 130: cdrom.db.v1.UpdateJobRequest.outputs:type_name -> cdrom.db.v1.UpdateJobRequest.OutputsEntry
+	331, // 130: cdrom.db.v1.UpdateJobRequest.outputs:type_name -> cdrom.db.v1.UpdateJobRequest.OutputsEntry
 	45,  // 131: cdrom.db.v1.UpdateJobRequest.dependency_observations:type_name -> cdrom.db.v1.DependencyObservation
-	344, // 132: cdrom.db.v1.ReapJobRequest.finished_at:type_name -> google.protobuf.Timestamp
-	344, // 133: cdrom.db.v1.CancelJobRequest.finished_at:type_name -> google.protobuf.Timestamp
-	344, // 134: cdrom.db.v1.SkipJobRequest.finished_at:type_name -> google.protobuf.Timestamp
-	344, // 135: cdrom.db.v1.ClaimJobRequest.started_at:type_name -> google.protobuf.Timestamp
+	345, // 132: cdrom.db.v1.ReapJobRequest.finished_at:type_name -> google.protobuf.Timestamp
+	345, // 133: cdrom.db.v1.CancelJobRequest.finished_at:type_name -> google.protobuf.Timestamp
+	345, // 134: cdrom.db.v1.SkipJobRequest.finished_at:type_name -> google.protobuf.Timestamp
+	345, // 135: cdrom.db.v1.ClaimJobRequest.started_at:type_name -> google.protobuf.Timestamp
 	3,   // 136: cdrom.db.v1.JobExecution.status:type_name -> cdrom.db.v1.JobStatus
-	344, // 137: cdrom.db.v1.JobExecution.started_at:type_name -> google.protobuf.Timestamp
-	344, // 138: cdrom.db.v1.JobExecution.finished_at:type_name -> google.protobuf.Timestamp
-	344, // 139: cdrom.db.v1.JobExecution.created_at:type_name -> google.protobuf.Timestamp
-	344, // 140: cdrom.db.v1.JobExecution.updated_at:type_name -> google.protobuf.Timestamp
+	345, // 137: cdrom.db.v1.JobExecution.started_at:type_name -> google.protobuf.Timestamp
+	345, // 138: cdrom.db.v1.JobExecution.finished_at:type_name -> google.protobuf.Timestamp
+	345, // 139: cdrom.db.v1.JobExecution.created_at:type_name -> google.protobuf.Timestamp
+	345, // 140: cdrom.db.v1.JobExecution.updated_at:type_name -> google.protobuf.Timestamp
 	43,  // 141: cdrom.db.v1.JobExecution.step_results:type_name -> cdrom.db.v1.StepResult
-	331, // 142: cdrom.db.v1.JobExecution.outputs:type_name -> cdrom.db.v1.JobExecution.OutputsEntry
-	332, // 143: cdrom.db.v1.JobExecution.labels:type_name -> cdrom.db.v1.JobExecution.LabelsEntry
-	344, // 144: cdrom.db.v1.JobExecution.parked_at:type_name -> google.protobuf.Timestamp
+	332, // 142: cdrom.db.v1.JobExecution.outputs:type_name -> cdrom.db.v1.JobExecution.OutputsEntry
+	333, // 143: cdrom.db.v1.JobExecution.labels:type_name -> cdrom.db.v1.JobExecution.LabelsEntry
+	345, // 144: cdrom.db.v1.JobExecution.parked_at:type_name -> google.protobuf.Timestamp
 	68,  // 145: cdrom.db.v1.JobExecution.park_checkpoint:type_name -> cdrom.db.v1.ParkCheckpoint
 	43,  // 146: cdrom.db.v1.ParkCheckpoint.step_results:type_name -> cdrom.db.v1.StepResult
-	346, // 147: cdrom.db.v1.ParkCheckpoint.elapsed_before_park:type_name -> google.protobuf.Duration
-	344, // 148: cdrom.db.v1.StartJobExecutionRequest.started_at:type_name -> google.protobuf.Timestamp
+	347, // 147: cdrom.db.v1.ParkCheckpoint.elapsed_before_park:type_name -> google.protobuf.Duration
+	345, // 148: cdrom.db.v1.StartJobExecutionRequest.started_at:type_name -> google.protobuf.Timestamp
 	67,  // 149: cdrom.db.v1.StartJobExecutionResponse.execution:type_name -> cdrom.db.v1.JobExecution
 	67,  // 150: cdrom.db.v1.ListJobExecutionsResponse.executions:type_name -> cdrom.db.v1.JobExecution
 	3,   // 151: cdrom.db.v1.UpdateJobExecutionRequest.status:type_name -> cdrom.db.v1.JobStatus
-	344, // 152: cdrom.db.v1.UpdateJobExecutionRequest.finished_at:type_name -> google.protobuf.Timestamp
+	345, // 152: cdrom.db.v1.UpdateJobExecutionRequest.finished_at:type_name -> google.protobuf.Timestamp
 	43,  // 153: cdrom.db.v1.UpdateJobExecutionRequest.step_results:type_name -> cdrom.db.v1.StepResult
-	333, // 154: cdrom.db.v1.UpdateJobExecutionRequest.outputs:type_name -> cdrom.db.v1.UpdateJobExecutionRequest.OutputsEntry
+	334, // 154: cdrom.db.v1.UpdateJobExecutionRequest.outputs:type_name -> cdrom.db.v1.UpdateJobExecutionRequest.OutputsEntry
 	67,  // 155: cdrom.db.v1.DiscoverAgentExecutionsResponse.executions:type_name -> cdrom.db.v1.JobExecution
 	43,  // 156: cdrom.db.v1.ParkExecutionRequest.step_results:type_name -> cdrom.db.v1.StepResult
-	346, // 157: cdrom.db.v1.ParkExecutionRequest.elapsed_before_park:type_name -> google.protobuf.Duration
-	344, // 158: cdrom.db.v1.StepCompletion.created_at:type_name -> google.protobuf.Timestamp
-	344, // 159: cdrom.db.v1.StepCompletion.updated_at:type_name -> google.protobuf.Timestamp
-	344, // 160: cdrom.db.v1.ResolveApprovalRequest.decided_at:type_name -> google.protobuf.Timestamp
-	344, // 161: cdrom.db.v1.Event.created_at:type_name -> google.protobuf.Timestamp
+	347, // 157: cdrom.db.v1.ParkExecutionRequest.elapsed_before_park:type_name -> google.protobuf.Duration
+	345, // 158: cdrom.db.v1.StepCompletion.created_at:type_name -> google.protobuf.Timestamp
+	345, // 159: cdrom.db.v1.StepCompletion.updated_at:type_name -> google.protobuf.Timestamp
+	345, // 160: cdrom.db.v1.ResolveApprovalRequest.decided_at:type_name -> google.protobuf.Timestamp
+	345, // 161: cdrom.db.v1.Event.created_at:type_name -> google.protobuf.Timestamp
 	3,   // 162: cdrom.db.v1.PublishJobStatusRequest.status:type_name -> cdrom.db.v1.JobStatus
 	2,   // 163: cdrom.db.v1.PublishRunStatusRequest.status:type_name -> cdrom.db.v1.RunStatus
 	91,  // 164: cdrom.db.v1.TailEventsResponse.events:type_name -> cdrom.db.v1.Event
-	346, // 165: cdrom.db.v1.AcquireLeaseRequest.ttl:type_name -> google.protobuf.Duration
-	346, // 166: cdrom.db.v1.AcquireLeaseRequest.heartbeat_ttl:type_name -> google.protobuf.Duration
-	344, // 167: cdrom.db.v1.Lease.expires_at:type_name -> google.protobuf.Timestamp
-	344, // 168: cdrom.db.v1.Lease.last_heartbeat:type_name -> google.protobuf.Timestamp
-	344, // 169: cdrom.db.v1.Agent.last_seen_at:type_name -> google.protobuf.Timestamp
-	334, // 170: cdrom.db.v1.Agent.labels:type_name -> cdrom.db.v1.Agent.LabelsEntry
-	335, // 171: cdrom.db.v1.RegisterAgentRequest.labels:type_name -> cdrom.db.v1.RegisterAgentRequest.LabelsEntry
+	347, // 165: cdrom.db.v1.AcquireLeaseRequest.ttl:type_name -> google.protobuf.Duration
+	347, // 166: cdrom.db.v1.AcquireLeaseRequest.heartbeat_ttl:type_name -> google.protobuf.Duration
+	345, // 167: cdrom.db.v1.Lease.expires_at:type_name -> google.protobuf.Timestamp
+	345, // 168: cdrom.db.v1.Lease.last_heartbeat:type_name -> google.protobuf.Timestamp
+	345, // 169: cdrom.db.v1.Agent.last_seen_at:type_name -> google.protobuf.Timestamp
+	335, // 170: cdrom.db.v1.Agent.labels:type_name -> cdrom.db.v1.Agent.LabelsEntry
+	336, // 171: cdrom.db.v1.RegisterAgentRequest.labels:type_name -> cdrom.db.v1.RegisterAgentRequest.LabelsEntry
 	110, // 172: cdrom.db.v1.ListAgentsResponse.agents:type_name -> cdrom.db.v1.Agent
 	4,   // 173: cdrom.db.v1.Environment.automation:type_name -> cdrom.db.v1.Automation
-	344, // 174: cdrom.db.v1.Environment.created_at:type_name -> google.protobuf.Timestamp
-	344, // 175: cdrom.db.v1.Environment.updated_at:type_name -> google.protobuf.Timestamp
-	336, // 176: cdrom.db.v1.Environment.labels:type_name -> cdrom.db.v1.Environment.LabelsEntry
+	345, // 174: cdrom.db.v1.Environment.created_at:type_name -> google.protobuf.Timestamp
+	345, // 175: cdrom.db.v1.Environment.updated_at:type_name -> google.protobuf.Timestamp
+	337, // 176: cdrom.db.v1.Environment.labels:type_name -> cdrom.db.v1.Environment.LabelsEntry
 	4,   // 177: cdrom.db.v1.CreateEnvironmentRequest.automation:type_name -> cdrom.db.v1.Automation
-	337, // 178: cdrom.db.v1.CreateEnvironmentRequest.labels:type_name -> cdrom.db.v1.CreateEnvironmentRequest.LabelsEntry
+	338, // 178: cdrom.db.v1.CreateEnvironmentRequest.labels:type_name -> cdrom.db.v1.CreateEnvironmentRequest.LabelsEntry
 	117, // 179: cdrom.db.v1.ListEnvironmentsResponse.environments:type_name -> cdrom.db.v1.Environment
 	4,   // 180: cdrom.db.v1.UpdateEnvironmentRequest.automation:type_name -> cdrom.db.v1.Automation
-	338, // 181: cdrom.db.v1.UpdateEnvironmentRequest.labels:type_name -> cdrom.db.v1.UpdateEnvironmentRequest.LabelsEntry
-	26,  // 182: cdrom.db.v1.OverviewCell.run:type_name -> cdrom.db.v1.PipelineRun
-	16,  // 183: cdrom.db.v1.OverviewRow.pipeline:type_name -> cdrom.db.v1.Pipeline
-	125, // 184: cdrom.db.v1.OverviewRow.cells:type_name -> cdrom.db.v1.OverviewCell
-	126, // 185: cdrom.db.v1.OverviewResponse.rows:type_name -> cdrom.db.v1.OverviewRow
-	339, // 186: cdrom.db.v1.AgentGroup.labels:type_name -> cdrom.db.v1.AgentGroup.LabelsEntry
-	344, // 187: cdrom.db.v1.AgentGroup.created_at:type_name -> google.protobuf.Timestamp
-	344, // 188: cdrom.db.v1.AgentGroup.updated_at:type_name -> google.protobuf.Timestamp
-	340, // 189: cdrom.db.v1.CreateAgentGroupRequest.labels:type_name -> cdrom.db.v1.CreateAgentGroupRequest.LabelsEntry
-	134, // 190: cdrom.db.v1.ListAgentGroupsResponse.groups:type_name -> cdrom.db.v1.AgentGroup
-	341, // 191: cdrom.db.v1.UpdateAgentGroupRequest.labels:type_name -> cdrom.db.v1.UpdateAgentGroupRequest.LabelsEntry
-	344, // 192: cdrom.db.v1.IDPSigningKey.not_before:type_name -> google.protobuf.Timestamp
-	344, // 193: cdrom.db.v1.IDPSigningKey.expires_at:type_name -> google.protobuf.Timestamp
-	141, // 194: cdrom.db.v1.ListIDPSigningKeysResponse.keys:type_name -> cdrom.db.v1.IDPSigningKey
-	141, // 195: cdrom.db.v1.SetIDPSigningKeysRequest.keys:type_name -> cdrom.db.v1.IDPSigningKey
-	344, // 196: cdrom.db.v1.IDPAuthCode.created_at:type_name -> google.protobuf.Timestamp
-	145, // 197: cdrom.db.v1.StoreIDPAuthCodeRequest.code:type_name -> cdrom.db.v1.IDPAuthCode
-	344, // 198: cdrom.db.v1.PruneIDPAuthCodesRequest.created_before:type_name -> google.protobuf.Timestamp
-	344, // 199: cdrom.db.v1.IDPUser.created_at:type_name -> google.protobuf.Timestamp
-	344, // 200: cdrom.db.v1.IDPUser.api_key_locked_until:type_name -> google.protobuf.Timestamp
-	344, // 201: cdrom.db.v1.IDPUser.deleted_at:type_name -> google.protobuf.Timestamp
-	344, // 202: cdrom.db.v1.IDPUser.temporary_password_valid_until:type_name -> google.protobuf.Timestamp
-	344, // 203: cdrom.db.v1.IDPUser.updated_at:type_name -> google.protobuf.Timestamp
-	149, // 204: cdrom.db.v1.CreateIDPUserRequest.user:type_name -> cdrom.db.v1.IDPUser
-	342, // 205: cdrom.db.v1.ListIDPUsersRequest.generic_predicate:type_name -> cdrom.db.v1.ListIDPUsersRequest.Predicate
-	149, // 206: cdrom.db.v1.ListIDPUsersResponse.users:type_name -> cdrom.db.v1.IDPUser
-	149, // 207: cdrom.db.v1.UpdateIDPUserRequest.user:type_name -> cdrom.db.v1.IDPUser
-	344, // 208: cdrom.db.v1.IDPAPIKey.expires_at:type_name -> google.protobuf.Timestamp
-	344, // 209: cdrom.db.v1.IDPAPIKey.created_at:type_name -> google.protobuf.Timestamp
-	344, // 210: cdrom.db.v1.IDPAPIKey.updated_at:type_name -> google.protobuf.Timestamp
-	159, // 211: cdrom.db.v1.CreateIDPAPIKeyRequest.key:type_name -> cdrom.db.v1.IDPAPIKey
-	159, // 212: cdrom.db.v1.ListIDPAPIKeysResponse.keys:type_name -> cdrom.db.v1.IDPAPIKey
-	159, // 213: cdrom.db.v1.UpdateIDPAPIKeyRequest.key:type_name -> cdrom.db.v1.IDPAPIKey
-	344, // 214: cdrom.db.v1.AgentCredential.expires_at:type_name -> google.protobuf.Timestamp
-	344, // 215: cdrom.db.v1.AgentCredential.revoked_at:type_name -> google.protobuf.Timestamp
-	344, // 216: cdrom.db.v1.AgentCredential.last_seen_at:type_name -> google.protobuf.Timestamp
-	344, // 217: cdrom.db.v1.AgentCredential.created_at:type_name -> google.protobuf.Timestamp
-	344, // 218: cdrom.db.v1.AgentCredential.updated_at:type_name -> google.protobuf.Timestamp
-	167, // 219: cdrom.db.v1.CreateAgentCredentialRequest.credential:type_name -> cdrom.db.v1.AgentCredential
-	167, // 220: cdrom.db.v1.ListAgentCredentialsResponse.credentials:type_name -> cdrom.db.v1.AgentCredential
-	344, // 221: cdrom.db.v1.ExtendAgentCredentialExpirationRequest.expires_at:type_name -> google.protobuf.Timestamp
-	344, // 222: cdrom.db.v1.AdjustAPIKeyLockoutRequest.lockout_until:type_name -> google.protobuf.Timestamp
-	344, // 223: cdrom.db.v1.ServiceAccountKey.rotated_at:type_name -> google.protobuf.Timestamp
-	344, // 224: cdrom.db.v1.ServiceAccount.deleted_at:type_name -> google.protobuf.Timestamp
-	178, // 225: cdrom.db.v1.ServiceAccount.keys:type_name -> cdrom.db.v1.ServiceAccountKey
-	344, // 226: cdrom.db.v1.ServiceAccount.created_at:type_name -> google.protobuf.Timestamp
-	344, // 227: cdrom.db.v1.ServiceAccount.updated_at:type_name -> google.protobuf.Timestamp
-	344, // 228: cdrom.db.v1.ServiceAccount.key_locked_until:type_name -> google.protobuf.Timestamp
-	179, // 229: cdrom.db.v1.CreateServiceAccountRequest.account:type_name -> cdrom.db.v1.ServiceAccount
-	178, // 230: cdrom.db.v1.CreateServiceAccountRequest.keys:type_name -> cdrom.db.v1.ServiceAccountKey
-	179, // 231: cdrom.db.v1.ListServiceAccountsResponse.accounts:type_name -> cdrom.db.v1.ServiceAccount
-	179, // 232: cdrom.db.v1.UpdateServiceAccountRequest.account:type_name -> cdrom.db.v1.ServiceAccount
-	346, // 233: cdrom.db.v1.RecordServiceAccountKeyAttemptRequest.lockout_duration:type_name -> google.protobuf.Duration
-	344, // 234: cdrom.db.v1.ScimKey.expires_at:type_name -> google.protobuf.Timestamp
-	344, // 235: cdrom.db.v1.ScimKey.last_used_at:type_name -> google.protobuf.Timestamp
-	344, // 236: cdrom.db.v1.ScimKey.revoked_at:type_name -> google.protobuf.Timestamp
-	344, // 237: cdrom.db.v1.ScimKey.created_at:type_name -> google.protobuf.Timestamp
-	344, // 238: cdrom.db.v1.ScimKey.updated_at:type_name -> google.protobuf.Timestamp
-	190, // 239: cdrom.db.v1.CreateScimKeyRequest.key:type_name -> cdrom.db.v1.ScimKey
-	190, // 240: cdrom.db.v1.ListScimKeysResponse.keys:type_name -> cdrom.db.v1.ScimKey
-	344, // 241: cdrom.db.v1.UpdateScimKeyRequest.expires_at:type_name -> google.protobuf.Timestamp
-	190, // 242: cdrom.db.v1.BundleScimKeysResponse.keys:type_name -> cdrom.db.v1.ScimKey
-	346, // 243: cdrom.db.v1.MarkScimKeyUsedRequest.throttle:type_name -> google.protobuf.Duration
-	346, // 244: cdrom.db.v1.PruneScimKeysRequest.cutoff:type_name -> google.protobuf.Duration
-	344, // 245: cdrom.db.v1.Role.created_at:type_name -> google.protobuf.Timestamp
-	344, // 246: cdrom.db.v1.Role.updated_at:type_name -> google.protobuf.Timestamp
-	207, // 247: cdrom.db.v1.ListRolesResponse.roles:type_name -> cdrom.db.v1.Role
-	344, // 248: cdrom.db.v1.RoleBinding.created_at:type_name -> google.protobuf.Timestamp
-	344, // 249: cdrom.db.v1.IDPGroup.created_at:type_name -> google.protobuf.Timestamp
-	344, // 250: cdrom.db.v1.IDPGroup.updated_at:type_name -> google.protobuf.Timestamp
-	343, // 251: cdrom.db.v1.ListGroupsRequest.generic_predicate:type_name -> cdrom.db.v1.ListGroupsRequest.Predicate
-	216, // 252: cdrom.db.v1.ListGroupsResponse.groups:type_name -> cdrom.db.v1.IDPGroup
-	214, // 253: cdrom.db.v1.ListRoleBindingsResponse.bindings:type_name -> cdrom.db.v1.RoleBinding
-	344, // 254: cdrom.db.v1.ApprovalGroup.created_at:type_name -> google.protobuf.Timestamp
-	344, // 255: cdrom.db.v1.ApprovalGroup.updated_at:type_name -> google.protobuf.Timestamp
-	228, // 256: cdrom.db.v1.ListApprovalGroupsResponse.groups:type_name -> cdrom.db.v1.ApprovalGroup
-	344, // 257: cdrom.db.v1.ApprovalVote.at:type_name -> google.protobuf.Timestamp
-	243, // 258: cdrom.db.v1.CastApprovalVoteResponse.votes:type_name -> cdrom.db.v1.ApprovalVote
-	243, // 259: cdrom.db.v1.ListApprovalVotesResponse.votes:type_name -> cdrom.db.v1.ApprovalVote
-	344, // 260: cdrom.db.v1.AuditEvent.created_at:type_name -> google.protobuf.Timestamp
-	344, // 261: cdrom.db.v1.ListAuditEventsRequest.from:type_name -> google.protobuf.Timestamp
-	344, // 262: cdrom.db.v1.ListAuditEventsRequest.to:type_name -> google.protobuf.Timestamp
-	247, // 263: cdrom.db.v1.ListAuditEventsResponse.events:type_name -> cdrom.db.v1.AuditEvent
-	344, // 264: cdrom.db.v1.PruneAuditEventsRequest.created_before:type_name -> google.protobuf.Timestamp
-	344, // 265: cdrom.db.v1.QueuePendingJob.created_at:type_name -> google.protobuf.Timestamp
-	260, // 266: cdrom.db.v1.QueueStatus.pending:type_name -> cdrom.db.v1.QueuePendingJob
-	261, // 267: cdrom.db.v1.QueueStatus.groups:type_name -> cdrom.db.v1.QueueGroupLoad
-	262, // 268: cdrom.db.v1.QueueStatus.keys:type_name -> cdrom.db.v1.QueueKeyLoad
-	344, // 269: cdrom.db.v1.ConcurrencyLimit.created_at:type_name -> google.protobuf.Timestamp
-	344, // 270: cdrom.db.v1.ConcurrencyLimit.updated_at:type_name -> google.protobuf.Timestamp
-	264, // 271: cdrom.db.v1.ListConcurrencyLimitsResponse.limits:type_name -> cdrom.db.v1.ConcurrencyLimit
-	344, // 272: cdrom.db.v1.SSHKnownHost.created_at:type_name -> google.protobuf.Timestamp
-	344, // 273: cdrom.db.v1.SSHKnownHost.updated_at:type_name -> google.protobuf.Timestamp
-	270, // 274: cdrom.db.v1.ListSSHKnownHostsResponse.hosts:type_name -> cdrom.db.v1.SSHKnownHost
-	275, // 275: cdrom.db.v1.SourceCredential.headers:type_name -> cdrom.db.v1.HTTPHeader
-	344, // 276: cdrom.db.v1.SourceCredential.created_at:type_name -> google.protobuf.Timestamp
-	344, // 277: cdrom.db.v1.SourceCredential.updated_at:type_name -> google.protobuf.Timestamp
-	276, // 278: cdrom.db.v1.ListSourceCredentialsResponse.credentials:type_name -> cdrom.db.v1.SourceCredential
-	275, // 279: cdrom.db.v1.CreateSourceCredentialRequest.headers:type_name -> cdrom.db.v1.HTTPHeader
-	275, // 280: cdrom.db.v1.UpdateSourceCredentialRequest.headers:type_name -> cdrom.db.v1.HTTPHeader
-	344, // 281: cdrom.db.v1.PipelineSource.created_at:type_name -> google.protobuf.Timestamp
-	344, // 282: cdrom.db.v1.PipelineSource.updated_at:type_name -> google.protobuf.Timestamp
-	344, // 283: cdrom.db.v1.PipelineSourceState.last_synced_at:type_name -> google.protobuf.Timestamp
-	283, // 284: cdrom.db.v1.ListPipelineSourcesResponse.sources:type_name -> cdrom.db.v1.PipelineSource
-	344, // 285: cdrom.db.v1.SetPipelineSourceStateRequest.last_synced_at:type_name -> google.protobuf.Timestamp
-	344, // 286: cdrom.db.v1.StorageObject.created_at:type_name -> google.protobuf.Timestamp
-	344, // 287: cdrom.db.v1.StorageObject.last_downloaded_at:type_name -> google.protobuf.Timestamp
-	294, // 288: cdrom.db.v1.ListStorageObjectsResponse.objects:type_name -> cdrom.db.v1.StorageObject
-	46,  // 289: cdrom.db.v1.JobStep.ParamsEntry.value:type_name -> cdrom.db.v1.ParamValue
-	18,  // 290: cdrom.db.v1.Database.CreatePipeline:input_type -> cdrom.db.v1.CreatePipelineRequest
-	19,  // 291: cdrom.db.v1.Database.GetPipeline:input_type -> cdrom.db.v1.GetPipelineRequest
-	20,  // 292: cdrom.db.v1.Database.ListPipelines:input_type -> cdrom.db.v1.ListPipelinesRequest
-	22,  // 293: cdrom.db.v1.Database.UpdatePipeline:input_type -> cdrom.db.v1.UpdatePipelineRequest
-	23,  // 294: cdrom.db.v1.Database.DeletePipeline:input_type -> cdrom.db.v1.DeletePipelineRequest
-	24,  // 295: cdrom.db.v1.Database.RestorePipeline:input_type -> cdrom.db.v1.RestorePipelineRequest
-	25,  // 296: cdrom.db.v1.Database.GetDeletedPipeline:input_type -> cdrom.db.v1.GetDeletedPipelineRequest
-	33,  // 297: cdrom.db.v1.Database.TriggerRun:input_type -> cdrom.db.v1.TriggerRunRequest
-	31,  // 298: cdrom.db.v1.Database.CreateRun:input_type -> cdrom.db.v1.CreateRunRequest
-	35,  // 299: cdrom.db.v1.Database.GetRun:input_type -> cdrom.db.v1.GetRunRequest
-	36,  // 300: cdrom.db.v1.Database.ListRuns:input_type -> cdrom.db.v1.ListRunsRequest
-	27,  // 301: cdrom.db.v1.Database.PreviousSuccessfulRun:input_type -> cdrom.db.v1.PreviousSuccessfulRunRequest
-	28,  // 302: cdrom.db.v1.Database.LatestRollbackRun:input_type -> cdrom.db.v1.LatestRollbackRunRequest
-	29,  // 303: cdrom.db.v1.Database.RestartRun:input_type -> cdrom.db.v1.RestartRunRequest
-	38,  // 304: cdrom.db.v1.Database.UpdateRun:input_type -> cdrom.db.v1.UpdateRunRequest
-	40,  // 305: cdrom.db.v1.Database.ListPipelineVersions:input_type -> cdrom.db.v1.ListPipelineVersionsRequest
-	42,  // 306: cdrom.db.v1.Database.GetPipelineVersion:input_type -> cdrom.db.v1.GetPipelineVersionRequest
-	52,  // 307: cdrom.db.v1.Database.CreateJob:input_type -> cdrom.db.v1.CreateJobRequest
-	53,  // 308: cdrom.db.v1.Database.GetJob:input_type -> cdrom.db.v1.GetJobRequest
-	54,  // 309: cdrom.db.v1.Database.ListJobs:input_type -> cdrom.db.v1.ListJobsRequest
-	56,  // 310: cdrom.db.v1.Database.ListRetriableJobs:input_type -> cdrom.db.v1.ListRetriableJobsRequest
-	57,  // 311: cdrom.db.v1.Database.UpdateJob:input_type -> cdrom.db.v1.UpdateJobRequest
-	109, // 312: cdrom.db.v1.Database.DeleteJob:input_type -> cdrom.db.v1.DeleteJobRequest
-	106, // 313: cdrom.db.v1.Database.ClaimJobRetry:input_type -> cdrom.db.v1.ClaimJobRetryRequest
-	107, // 314: cdrom.db.v1.Database.RerunJob:input_type -> cdrom.db.v1.RerunJobRequest
-	58,  // 315: cdrom.db.v1.Database.ReapJob:input_type -> cdrom.db.v1.ReapJobRequest
-	60,  // 316: cdrom.db.v1.Database.CancelJob:input_type -> cdrom.db.v1.CancelJobRequest
-	62,  // 317: cdrom.db.v1.Database.SkipJob:input_type -> cdrom.db.v1.SkipJobRequest
-	64,  // 318: cdrom.db.v1.Database.ClaimJob:input_type -> cdrom.db.v1.ClaimJobRequest
-	66,  // 319: cdrom.db.v1.Database.ListPendingByGroup:input_type -> cdrom.db.v1.ListPendingByGroupRequest
-	69,  // 320: cdrom.db.v1.Database.StartJobExecution:input_type -> cdrom.db.v1.StartJobExecutionRequest
-	71,  // 321: cdrom.db.v1.Database.ListJobExecutions:input_type -> cdrom.db.v1.ListJobExecutionsRequest
-	73,  // 322: cdrom.db.v1.Database.UpdateJobExecution:input_type -> cdrom.db.v1.UpdateJobExecutionRequest
-	74,  // 323: cdrom.db.v1.Database.AbandonAgentExecutions:input_type -> cdrom.db.v1.AbandonAgentExecutionsRequest
-	75,  // 324: cdrom.db.v1.Database.DiscoverAgentExecutions:input_type -> cdrom.db.v1.DiscoverAgentExecutionsRequest
-	77,  // 325: cdrom.db.v1.Database.FailOrphanExecution:input_type -> cdrom.db.v1.FailOrphanExecutionRequest
-	79,  // 326: cdrom.db.v1.Database.ParkExecution:input_type -> cdrom.db.v1.ParkExecutionRequest
-	81,  // 327: cdrom.db.v1.Database.ResumeExecution:input_type -> cdrom.db.v1.ResumeExecutionRequest
-	84,  // 328: cdrom.db.v1.Database.ReportStepCompletion:input_type -> cdrom.db.v1.ReportStepCompletionRequest
-	85,  // 329: cdrom.db.v1.Database.CheckStepBarrier:input_type -> cdrom.db.v1.CheckStepBarrierRequest
-	87,  // 330: cdrom.db.v1.Database.ResolveApproval:input_type -> cdrom.db.v1.ResolveApprovalRequest
-	89,  // 331: cdrom.db.v1.Database.SynthesizeLeadingEdgeGate:input_type -> cdrom.db.v1.SynthesizeLeadingEdgeGateRequest
-	92,  // 332: cdrom.db.v1.Database.PublishAssignment:input_type -> cdrom.db.v1.PublishAssignmentRequest
-	93,  // 333: cdrom.db.v1.Database.PublishCancel:input_type -> cdrom.db.v1.PublishCancelRequest
-	94,  // 334: cdrom.db.v1.Database.PublishJobStatus:input_type -> cdrom.db.v1.PublishJobStatusRequest
-	95,  // 335: cdrom.db.v1.Database.PublishRunStatus:input_type -> cdrom.db.v1.PublishRunStatusRequest
-	96,  // 336: cdrom.db.v1.Database.PublishAgentEvent:input_type -> cdrom.db.v1.PublishAgentEventRequest
-	97,  // 337: cdrom.db.v1.Database.PublishLogUpdated:input_type -> cdrom.db.v1.PublishLogUpdatedRequest
-	99,  // 338: cdrom.db.v1.Database.TailEvents:input_type -> cdrom.db.v1.TailEventsRequest
-	101, // 339: cdrom.db.v1.Database.AcquireLease:input_type -> cdrom.db.v1.AcquireLeaseRequest
-	103, // 340: cdrom.db.v1.Database.ReleaseLease:input_type -> cdrom.db.v1.ReleaseLeaseRequest
-	104, // 341: cdrom.db.v1.Database.GetLease:input_type -> cdrom.db.v1.GetLeaseRequest
-	111, // 342: cdrom.db.v1.Database.RegisterAgent:input_type -> cdrom.db.v1.RegisterAgentRequest
-	112, // 343: cdrom.db.v1.Database.GetAgent:input_type -> cdrom.db.v1.GetAgentRequest
-	113, // 344: cdrom.db.v1.Database.ListAgents:input_type -> cdrom.db.v1.ListAgentsRequest
-	115, // 345: cdrom.db.v1.Database.HeartbeatAgent:input_type -> cdrom.db.v1.HeartbeatAgentRequest
-	116, // 346: cdrom.db.v1.Database.DeleteAgent:input_type -> cdrom.db.v1.DeleteAgentRequest
-	142, // 347: cdrom.db.v1.Database.ListIDPSigningKeys:input_type -> cdrom.db.v1.ListIDPSigningKeysRequest
-	144, // 348: cdrom.db.v1.Database.SetIDPSigningKeys:input_type -> cdrom.db.v1.SetIDPSigningKeysRequest
-	146, // 349: cdrom.db.v1.Database.StoreIDPAuthCode:input_type -> cdrom.db.v1.StoreIDPAuthCodeRequest
-	147, // 350: cdrom.db.v1.Database.ConsumeIDPAuthCode:input_type -> cdrom.db.v1.ConsumeIDPAuthCodeRequest
-	148, // 351: cdrom.db.v1.Database.PruneIDPAuthCodes:input_type -> cdrom.db.v1.PruneIDPAuthCodesRequest
-	150, // 352: cdrom.db.v1.Database.CreateUser:input_type -> cdrom.db.v1.CreateIDPUserRequest
-	151, // 353: cdrom.db.v1.Database.GetIDPUser:input_type -> cdrom.db.v1.GetIDPUserRequest
-	152, // 354: cdrom.db.v1.Database.ListIDPUsers:input_type -> cdrom.db.v1.ListIDPUsersRequest
-	152, // 355: cdrom.db.v1.Database.CountIDPUsers:input_type -> cdrom.db.v1.ListIDPUsersRequest
-	154, // 356: cdrom.db.v1.Database.UpdateIDPUser:input_type -> cdrom.db.v1.UpdateIDPUserRequest
-	155, // 357: cdrom.db.v1.Database.ReplaceIDPUserProfile:input_type -> cdrom.db.v1.ReplaceIDPUserProfileRequest
-	156, // 358: cdrom.db.v1.Database.DeleteIDPUser:input_type -> cdrom.db.v1.DeleteIDPUserRequest
-	157, // 359: cdrom.db.v1.Database.ActivateIDPUser:input_type -> cdrom.db.v1.UserStateChangeRequest
-	157, // 360: cdrom.db.v1.Database.DeactivateIDPUser:input_type -> cdrom.db.v1.UserStateChangeRequest
-	157, // 361: cdrom.db.v1.Database.ReactivateIDPUser:input_type -> cdrom.db.v1.UserStateChangeRequest
-	158, // 362: cdrom.db.v1.Database.ExpireTemporaryPassword:input_type -> cdrom.db.v1.ExpireTemporaryPasswordRequest
-	160, // 363: cdrom.db.v1.Database.CreateAPIKey:input_type -> cdrom.db.v1.CreateIDPAPIKeyRequest
-	161, // 364: cdrom.db.v1.Database.GetAPIKey:input_type -> cdrom.db.v1.GetIDPAPIKeyRequest
-	162, // 365: cdrom.db.v1.Database.ListAPIKeys:input_type -> cdrom.db.v1.ListIDPAPIKeysRequest
-	164, // 366: cdrom.db.v1.Database.UpdateAPIKey:input_type -> cdrom.db.v1.UpdateIDPAPIKeyRequest
-	165, // 367: cdrom.db.v1.Database.RotateAPIKey:input_type -> cdrom.db.v1.RotateIDPAPIKeyRequest
-	166, // 368: cdrom.db.v1.Database.DeleteAPIKey:input_type -> cdrom.db.v1.DeleteIDPAPIKeyRequest
-	168, // 369: cdrom.db.v1.Database.CreateAgentCredential:input_type -> cdrom.db.v1.CreateAgentCredentialRequest
-	169, // 370: cdrom.db.v1.Database.GetAgentCredential:input_type -> cdrom.db.v1.GetAgentCredentialRequest
-	170, // 371: cdrom.db.v1.Database.ListAgentCredentials:input_type -> cdrom.db.v1.ListAgentCredentialsRequest
-	172, // 372: cdrom.db.v1.Database.ExtendAgentCredentialExpiration:input_type -> cdrom.db.v1.ExtendAgentCredentialExpirationRequest
-	173, // 373: cdrom.db.v1.Database.RetireAgentCredential:input_type -> cdrom.db.v1.RetireAgentCredentialRequest
-	174, // 374: cdrom.db.v1.Database.RevokeAgentCredential:input_type -> cdrom.db.v1.RevokeAgentCredentialRequest
-	175, // 375: cdrom.db.v1.Database.MarkAgentCredentialSeen:input_type -> cdrom.db.v1.MarkAgentCredentialSeenRequest
-	176, // 376: cdrom.db.v1.Database.AdjustAPIKeyLockout:input_type -> cdrom.db.v1.AdjustAPIKeyLockoutRequest
-	177, // 377: cdrom.db.v1.Database.ResetAPIKeyLockout:input_type -> cdrom.db.v1.ResetIDPAPIKeyLockoutRequest
-	217, // 378: cdrom.db.v1.Database.CreateGroup:input_type -> cdrom.db.v1.CreateGroupRequest
-	218, // 379: cdrom.db.v1.Database.GetGroup:input_type -> cdrom.db.v1.GetGroupRequest
-	219, // 380: cdrom.db.v1.Database.ListGroups:input_type -> cdrom.db.v1.ListGroupsRequest
-	221, // 381: cdrom.db.v1.Database.ReplaceGroup:input_type -> cdrom.db.v1.ReplaceGroupRequest
-	222, // 382: cdrom.db.v1.Database.PatchGroupMembers:input_type -> cdrom.db.v1.PatchGroupMembersRequest
-	223, // 383: cdrom.db.v1.Database.DeleteGroup:input_type -> cdrom.db.v1.DeleteGroupRequest
-	180, // 384: cdrom.db.v1.Database.CreateServiceAccount:input_type -> cdrom.db.v1.CreateServiceAccountRequest
-	181, // 385: cdrom.db.v1.Database.GetServiceAccount:input_type -> cdrom.db.v1.GetServiceAccountRequest
-	182, // 386: cdrom.db.v1.Database.ListServiceAccounts:input_type -> cdrom.db.v1.ListServiceAccountsRequest
-	184, // 387: cdrom.db.v1.Database.UpdateServiceAccount:input_type -> cdrom.db.v1.UpdateServiceAccountRequest
-	185, // 388: cdrom.db.v1.Database.RotateServiceAccountKey:input_type -> cdrom.db.v1.RotateServiceAccountKeyRequest
-	186, // 389: cdrom.db.v1.Database.DisableServiceAccount:input_type -> cdrom.db.v1.ServiceAccountStateRequest
-	186, // 390: cdrom.db.v1.Database.EnableServiceAccount:input_type -> cdrom.db.v1.ServiceAccountStateRequest
-	187, // 391: cdrom.db.v1.Database.DeleteServiceAccount:input_type -> cdrom.db.v1.DeleteServiceAccountRequest
-	188, // 392: cdrom.db.v1.Database.RecordServiceAccountKeyAttempt:input_type -> cdrom.db.v1.RecordServiceAccountKeyAttemptRequest
-	189, // 393: cdrom.db.v1.Database.ResetServiceAccountLockout:input_type -> cdrom.db.v1.ResetServiceAccountLockoutRequest
-	191, // 394: cdrom.db.v1.Database.CreateScimKey:input_type -> cdrom.db.v1.CreateScimKeyRequest
-	192, // 395: cdrom.db.v1.Database.GetScimKey:input_type -> cdrom.db.v1.GetScimKeyRequest
-	193, // 396: cdrom.db.v1.Database.ListScimKeys:input_type -> cdrom.db.v1.ListScimKeysRequest
-	195, // 397: cdrom.db.v1.Database.UpdateScimKey:input_type -> cdrom.db.v1.UpdateScimKeyRequest
-	196, // 398: cdrom.db.v1.Database.RevokeScimKey:input_type -> cdrom.db.v1.RevokeScimKeyRequest
-	197, // 399: cdrom.db.v1.Database.ReinstateScimKey:input_type -> cdrom.db.v1.ReinstateScimKeyRequest
-	198, // 400: cdrom.db.v1.Database.BundleScimKeys:input_type -> cdrom.db.v1.BundleScimKeysRequest
-	200, // 401: cdrom.db.v1.Database.MarkScimKeyUsed:input_type -> cdrom.db.v1.MarkScimKeyUsedRequest
-	201, // 402: cdrom.db.v1.Database.PruneScimKeys:input_type -> cdrom.db.v1.PruneScimKeysRequest
-	203, // 403: cdrom.db.v1.Database.NextSecretNonce:input_type -> cdrom.db.v1.NextSecretNonceRequest
-	205, // 404: cdrom.db.v1.Database.ClaimStepOnce:input_type -> cdrom.db.v1.ClaimStepOnceRequest
-	208, // 405: cdrom.db.v1.Database.CreateRole:input_type -> cdrom.db.v1.CreateRoleRequest
-	209, // 406: cdrom.db.v1.Database.GetRole:input_type -> cdrom.db.v1.GetRoleRequest
-	210, // 407: cdrom.db.v1.Database.ListRoles:input_type -> cdrom.db.v1.ListRolesRequest
-	212, // 408: cdrom.db.v1.Database.UpdateRole:input_type -> cdrom.db.v1.UpdateRoleRequest
-	213, // 409: cdrom.db.v1.Database.DeleteRole:input_type -> cdrom.db.v1.DeleteRoleRequest
-	215, // 410: cdrom.db.v1.Database.AddRoleBinding:input_type -> cdrom.db.v1.AddRoleBindingRequest
-	224, // 411: cdrom.db.v1.Database.ListRoleBindings:input_type -> cdrom.db.v1.ListRoleBindingsRequest
-	226, // 412: cdrom.db.v1.Database.DeleteRoleBinding:input_type -> cdrom.db.v1.DeleteRoleBindingRequest
-	227, // 413: cdrom.db.v1.Database.PublishRoleChange:input_type -> cdrom.db.v1.PublishRoleChangeRequest
-	229, // 414: cdrom.db.v1.Database.CreateApprovalGroup:input_type -> cdrom.db.v1.CreateApprovalGroupRequest
-	230, // 415: cdrom.db.v1.Database.GetApprovalGroup:input_type -> cdrom.db.v1.GetApprovalGroupRequest
-	231, // 416: cdrom.db.v1.Database.ListApprovalGroups:input_type -> cdrom.db.v1.ListApprovalGroupsRequest
-	233, // 417: cdrom.db.v1.Database.UpdateApprovalGroup:input_type -> cdrom.db.v1.UpdateApprovalGroupRequest
-	234, // 418: cdrom.db.v1.Database.DeleteApprovalGroup:input_type -> cdrom.db.v1.DeleteApprovalGroupRequest
-	235, // 419: cdrom.db.v1.Database.AddApprovalGroupMember:input_type -> cdrom.db.v1.AddApprovalGroupMemberRequest
-	236, // 420: cdrom.db.v1.Database.RemoveApprovalGroupMember:input_type -> cdrom.db.v1.RemoveApprovalGroupMemberRequest
-	237, // 421: cdrom.db.v1.Database.EffectiveApprovalGroupMembers:input_type -> cdrom.db.v1.EffectiveApprovalGroupMembersRequest
-	239, // 422: cdrom.db.v1.Database.RecordObservedClaim:input_type -> cdrom.db.v1.RecordObservedClaimRequest
-	240, // 423: cdrom.db.v1.Database.ObservedClaimsFor:input_type -> cdrom.db.v1.ObservedClaimsForRequest
-	242, // 424: cdrom.db.v1.Database.CastApprovalVote:input_type -> cdrom.db.v1.CastApprovalVoteRequest
-	245, // 425: cdrom.db.v1.Database.ListApprovalVotes:input_type -> cdrom.db.v1.ListApprovalVotesRequest
-	248, // 426: cdrom.db.v1.Database.AppendAuditEvent:input_type -> cdrom.db.v1.AppendAuditEventRequest
-	249, // 427: cdrom.db.v1.Database.ListAuditEvents:input_type -> cdrom.db.v1.ListAuditEventsRequest
-	251, // 428: cdrom.db.v1.Database.PruneAuditEvents:input_type -> cdrom.db.v1.PruneAuditEventsRequest
-	253, // 429: cdrom.db.v1.Database.AcquireJobSlots:input_type -> cdrom.db.v1.AcquireJobSlotsRequest
-	255, // 430: cdrom.db.v1.Database.ReleaseJobSlots:input_type -> cdrom.db.v1.ReleaseJobSlotsRequest
-	257, // 431: cdrom.db.v1.Database.GetQueueStatus:input_type -> cdrom.db.v1.GetQueueStatusRequest
-	258, // 432: cdrom.db.v1.Database.ReconcileConcurrency:input_type -> cdrom.db.v1.ReconcileConcurrencyRequest
-	265, // 433: cdrom.db.v1.Database.ListConcurrencyLimits:input_type -> cdrom.db.v1.ListConcurrencyLimitsRequest
-	267, // 434: cdrom.db.v1.Database.CreateConcurrencyLimit:input_type -> cdrom.db.v1.CreateConcurrencyLimitRequest
-	268, // 435: cdrom.db.v1.Database.UpdateConcurrencyLimit:input_type -> cdrom.db.v1.UpdateConcurrencyLimitRequest
-	269, // 436: cdrom.db.v1.Database.DeleteConcurrencyLimit:input_type -> cdrom.db.v1.DeleteConcurrencyLimitRequest
-	271, // 437: cdrom.db.v1.Database.ListSSHKnownHosts:input_type -> cdrom.db.v1.ListSSHKnownHostsRequest
-	273, // 438: cdrom.db.v1.Database.CreateSSHKnownHost:input_type -> cdrom.db.v1.CreateSSHKnownHostRequest
-	274, // 439: cdrom.db.v1.Database.DeleteSSHKnownHost:input_type -> cdrom.db.v1.DeleteSSHKnownHostRequest
-	277, // 440: cdrom.db.v1.Database.ListSourceCredentials:input_type -> cdrom.db.v1.ListSourceCredentialsRequest
-	279, // 441: cdrom.db.v1.Database.CreateSourceCredential:input_type -> cdrom.db.v1.CreateSourceCredentialRequest
-	280, // 442: cdrom.db.v1.Database.GetSourceCredential:input_type -> cdrom.db.v1.GetSourceCredentialRequest
-	281, // 443: cdrom.db.v1.Database.UpdateSourceCredential:input_type -> cdrom.db.v1.UpdateSourceCredentialRequest
-	282, // 444: cdrom.db.v1.Database.DeleteSourceCredential:input_type -> cdrom.db.v1.DeleteSourceCredentialRequest
-	285, // 445: cdrom.db.v1.Database.AttachPipelineSource:input_type -> cdrom.db.v1.AttachPipelineSourceRequest
-	286, // 446: cdrom.db.v1.Database.GetPipelineSource:input_type -> cdrom.db.v1.GetPipelineSourceRequest
-	287, // 447: cdrom.db.v1.Database.ListPipelineSources:input_type -> cdrom.db.v1.ListPipelineSourcesRequest
-	289, // 448: cdrom.db.v1.Database.CountSourcesByCredential:input_type -> cdrom.db.v1.CountSourcesByCredentialRequest
-	293, // 449: cdrom.db.v1.Database.SetPipelineSourceState:input_type -> cdrom.db.v1.SetPipelineSourceStateRequest
-	291, // 450: cdrom.db.v1.Database.GetPipelineSourceState:input_type -> cdrom.db.v1.GetPipelineSourceStateRequest
-	292, // 451: cdrom.db.v1.Database.DetachPipelineSource:input_type -> cdrom.db.v1.DetachPipelineSourceRequest
-	118, // 452: cdrom.db.v1.Database.CreateEnvironment:input_type -> cdrom.db.v1.CreateEnvironmentRequest
-	119, // 453: cdrom.db.v1.Database.GetEnvironment:input_type -> cdrom.db.v1.GetEnvironmentRequest
-	120, // 454: cdrom.db.v1.Database.ListEnvironments:input_type -> cdrom.db.v1.ListEnvironmentsRequest
-	129, // 455: cdrom.db.v1.Database.RestoreEnvironment:input_type -> cdrom.db.v1.RestoreEnvironmentRequest
-	130, // 456: cdrom.db.v1.Database.GetDeletedEnvironment:input_type -> cdrom.db.v1.GetDeletedEnvironmentRequest
-	122, // 457: cdrom.db.v1.Database.ReorderEnvironments:input_type -> cdrom.db.v1.ReorderEnvironmentsRequest
-	124, // 458: cdrom.db.v1.Database.Overview:input_type -> cdrom.db.v1.OverviewRequest
-	123, // 459: cdrom.db.v1.Database.UpdateEnvironment:input_type -> cdrom.db.v1.UpdateEnvironmentRequest
-	128, // 460: cdrom.db.v1.Database.DeleteEnvironment:input_type -> cdrom.db.v1.DeleteEnvironmentRequest
-	131, // 461: cdrom.db.v1.Database.ListAgentsByEnvironment:input_type -> cdrom.db.v1.ListAgentsByEnvironmentRequest
-	132, // 462: cdrom.db.v1.Database.ProceedJob:input_type -> cdrom.db.v1.ProceedJobRequest
-	135, // 463: cdrom.db.v1.Database.CreateAgentGroup:input_type -> cdrom.db.v1.CreateAgentGroupRequest
-	136, // 464: cdrom.db.v1.Database.GetAgentGroup:input_type -> cdrom.db.v1.GetAgentGroupRequest
-	137, // 465: cdrom.db.v1.Database.ListAgentGroups:input_type -> cdrom.db.v1.ListAgentGroupsRequest
-	139, // 466: cdrom.db.v1.Database.UpdateAgentGroup:input_type -> cdrom.db.v1.UpdateAgentGroupRequest
-	140, // 467: cdrom.db.v1.Database.DeleteAgentGroup:input_type -> cdrom.db.v1.DeleteAgentGroupRequest
-	295, // 468: cdrom.db.v1.Database.AllocateStorageObject:input_type -> cdrom.db.v1.AllocateStorageObjectRequest
-	296, // 469: cdrom.db.v1.Database.ConfirmStorageObject:input_type -> cdrom.db.v1.ConfirmStorageObjectRequest
-	297, // 470: cdrom.db.v1.Database.GetStorageObject:input_type -> cdrom.db.v1.GetStorageObjectRequest
-	298, // 471: cdrom.db.v1.Database.ListStorageObjects:input_type -> cdrom.db.v1.ListStorageObjectsRequest
-	300, // 472: cdrom.db.v1.Database.TouchStorageObject:input_type -> cdrom.db.v1.TouchStorageObjectRequest
-	301, // 473: cdrom.db.v1.Database.SyncLogSize:input_type -> cdrom.db.v1.SyncLogSizeRequest
-	302, // 474: cdrom.db.v1.Database.DeleteStorageObject:input_type -> cdrom.db.v1.DeleteStorageObjectRequest
-	303, // 475: cdrom.db.v1.Database.ResolvePackageReference:input_type -> cdrom.db.v1.ResolvePackageReferenceRequest
-	16,  // 476: cdrom.db.v1.Database.CreatePipeline:output_type -> cdrom.db.v1.Pipeline
-	16,  // 477: cdrom.db.v1.Database.GetPipeline:output_type -> cdrom.db.v1.Pipeline
-	21,  // 478: cdrom.db.v1.Database.ListPipelines:output_type -> cdrom.db.v1.ListPipelinesResponse
-	16,  // 479: cdrom.db.v1.Database.UpdatePipeline:output_type -> cdrom.db.v1.Pipeline
-	347, // 480: cdrom.db.v1.Database.DeletePipeline:output_type -> google.protobuf.Empty
-	16,  // 481: cdrom.db.v1.Database.RestorePipeline:output_type -> cdrom.db.v1.Pipeline
-	16,  // 482: cdrom.db.v1.Database.GetDeletedPipeline:output_type -> cdrom.db.v1.Pipeline
-	34,  // 483: cdrom.db.v1.Database.TriggerRun:output_type -> cdrom.db.v1.TriggerRunResponse
-	32,  // 484: cdrom.db.v1.Database.CreateRun:output_type -> cdrom.db.v1.CreateRunResponse
-	26,  // 485: cdrom.db.v1.Database.GetRun:output_type -> cdrom.db.v1.PipelineRun
-	37,  // 486: cdrom.db.v1.Database.ListRuns:output_type -> cdrom.db.v1.ListRunsResponse
-	26,  // 487: cdrom.db.v1.Database.PreviousSuccessfulRun:output_type -> cdrom.db.v1.PipelineRun
-	26,  // 488: cdrom.db.v1.Database.LatestRollbackRun:output_type -> cdrom.db.v1.PipelineRun
-	30,  // 489: cdrom.db.v1.Database.RestartRun:output_type -> cdrom.db.v1.RestartRunResponse
-	26,  // 490: cdrom.db.v1.Database.UpdateRun:output_type -> cdrom.db.v1.PipelineRun
-	41,  // 491: cdrom.db.v1.Database.ListPipelineVersions:output_type -> cdrom.db.v1.ListPipelineVersionsResponse
-	39,  // 492: cdrom.db.v1.Database.GetPipelineVersion:output_type -> cdrom.db.v1.PipelineVersion
-	50,  // 493: cdrom.db.v1.Database.CreateJob:output_type -> cdrom.db.v1.Job
-	50,  // 494: cdrom.db.v1.Database.GetJob:output_type -> cdrom.db.v1.Job
-	55,  // 495: cdrom.db.v1.Database.ListJobs:output_type -> cdrom.db.v1.ListJobsResponse
-	55,  // 496: cdrom.db.v1.Database.ListRetriableJobs:output_type -> cdrom.db.v1.ListJobsResponse
-	50,  // 497: cdrom.db.v1.Database.UpdateJob:output_type -> cdrom.db.v1.Job
-	347, // 498: cdrom.db.v1.Database.DeleteJob:output_type -> google.protobuf.Empty
-	108, // 499: cdrom.db.v1.Database.ClaimJobRetry:output_type -> cdrom.db.v1.ClaimJobRetryResponse
-	50,  // 500: cdrom.db.v1.Database.RerunJob:output_type -> cdrom.db.v1.Job
-	59,  // 501: cdrom.db.v1.Database.ReapJob:output_type -> cdrom.db.v1.ReapJobResponse
-	61,  // 502: cdrom.db.v1.Database.CancelJob:output_type -> cdrom.db.v1.CancelJobResponse
-	63,  // 503: cdrom.db.v1.Database.SkipJob:output_type -> cdrom.db.v1.SkipJobResponse
-	65,  // 504: cdrom.db.v1.Database.ClaimJob:output_type -> cdrom.db.v1.ClaimJobResponse
-	55,  // 505: cdrom.db.v1.Database.ListPendingByGroup:output_type -> cdrom.db.v1.ListJobsResponse
-	70,  // 506: cdrom.db.v1.Database.StartJobExecution:output_type -> cdrom.db.v1.StartJobExecutionResponse
-	72,  // 507: cdrom.db.v1.Database.ListJobExecutions:output_type -> cdrom.db.v1.ListJobExecutionsResponse
-	67,  // 508: cdrom.db.v1.Database.UpdateJobExecution:output_type -> cdrom.db.v1.JobExecution
-	347, // 509: cdrom.db.v1.Database.AbandonAgentExecutions:output_type -> google.protobuf.Empty
-	76,  // 510: cdrom.db.v1.Database.DiscoverAgentExecutions:output_type -> cdrom.db.v1.DiscoverAgentExecutionsResponse
-	78,  // 511: cdrom.db.v1.Database.FailOrphanExecution:output_type -> cdrom.db.v1.FailOrphanExecutionResponse
-	80,  // 512: cdrom.db.v1.Database.ParkExecution:output_type -> cdrom.db.v1.ParkExecutionResponse
-	82,  // 513: cdrom.db.v1.Database.ResumeExecution:output_type -> cdrom.db.v1.ResumeExecutionResponse
-	347, // 514: cdrom.db.v1.Database.ReportStepCompletion:output_type -> google.protobuf.Empty
-	86,  // 515: cdrom.db.v1.Database.CheckStepBarrier:output_type -> cdrom.db.v1.CheckStepBarrierResponse
-	88,  // 516: cdrom.db.v1.Database.ResolveApproval:output_type -> cdrom.db.v1.ResolveApprovalResponse
-	90,  // 517: cdrom.db.v1.Database.SynthesizeLeadingEdgeGate:output_type -> cdrom.db.v1.SynthesizeLeadingEdgeGateResponse
-	98,  // 518: cdrom.db.v1.Database.PublishAssignment:output_type -> cdrom.db.v1.PublishEventResponse
-	98,  // 519: cdrom.db.v1.Database.PublishCancel:output_type -> cdrom.db.v1.PublishEventResponse
-	98,  // 520: cdrom.db.v1.Database.PublishJobStatus:output_type -> cdrom.db.v1.PublishEventResponse
-	98,  // 521: cdrom.db.v1.Database.PublishRunStatus:output_type -> cdrom.db.v1.PublishEventResponse
-	98,  // 522: cdrom.db.v1.Database.PublishAgentEvent:output_type -> cdrom.db.v1.PublishEventResponse
-	98,  // 523: cdrom.db.v1.Database.PublishLogUpdated:output_type -> cdrom.db.v1.PublishEventResponse
-	100, // 524: cdrom.db.v1.Database.TailEvents:output_type -> cdrom.db.v1.TailEventsResponse
-	102, // 525: cdrom.db.v1.Database.AcquireLease:output_type -> cdrom.db.v1.AcquireLeaseResponse
-	347, // 526: cdrom.db.v1.Database.ReleaseLease:output_type -> google.protobuf.Empty
-	105, // 527: cdrom.db.v1.Database.GetLease:output_type -> cdrom.db.v1.Lease
-	110, // 528: cdrom.db.v1.Database.RegisterAgent:output_type -> cdrom.db.v1.Agent
-	110, // 529: cdrom.db.v1.Database.GetAgent:output_type -> cdrom.db.v1.Agent
-	114, // 530: cdrom.db.v1.Database.ListAgents:output_type -> cdrom.db.v1.ListAgentsResponse
-	110, // 531: cdrom.db.v1.Database.HeartbeatAgent:output_type -> cdrom.db.v1.Agent
-	347, // 532: cdrom.db.v1.Database.DeleteAgent:output_type -> google.protobuf.Empty
-	143, // 533: cdrom.db.v1.Database.ListIDPSigningKeys:output_type -> cdrom.db.v1.ListIDPSigningKeysResponse
-	347, // 534: cdrom.db.v1.Database.SetIDPSigningKeys:output_type -> google.protobuf.Empty
-	347, // 535: cdrom.db.v1.Database.StoreIDPAuthCode:output_type -> google.protobuf.Empty
-	145, // 536: cdrom.db.v1.Database.ConsumeIDPAuthCode:output_type -> cdrom.db.v1.IDPAuthCode
-	347, // 537: cdrom.db.v1.Database.PruneIDPAuthCodes:output_type -> google.protobuf.Empty
-	149, // 538: cdrom.db.v1.Database.CreateUser:output_type -> cdrom.db.v1.IDPUser
-	149, // 539: cdrom.db.v1.Database.GetIDPUser:output_type -> cdrom.db.v1.IDPUser
-	153, // 540: cdrom.db.v1.Database.ListIDPUsers:output_type -> cdrom.db.v1.ListIDPUsersResponse
-	153, // 541: cdrom.db.v1.Database.CountIDPUsers:output_type -> cdrom.db.v1.ListIDPUsersResponse
-	149, // 542: cdrom.db.v1.Database.UpdateIDPUser:output_type -> cdrom.db.v1.IDPUser
-	149, // 543: cdrom.db.v1.Database.ReplaceIDPUserProfile:output_type -> cdrom.db.v1.IDPUser
-	149, // 544: cdrom.db.v1.Database.DeleteIDPUser:output_type -> cdrom.db.v1.IDPUser
-	149, // 545: cdrom.db.v1.Database.ActivateIDPUser:output_type -> cdrom.db.v1.IDPUser
-	149, // 546: cdrom.db.v1.Database.DeactivateIDPUser:output_type -> cdrom.db.v1.IDPUser
-	149, // 547: cdrom.db.v1.Database.ReactivateIDPUser:output_type -> cdrom.db.v1.IDPUser
-	149, // 548: cdrom.db.v1.Database.ExpireTemporaryPassword:output_type -> cdrom.db.v1.IDPUser
-	159, // 549: cdrom.db.v1.Database.CreateAPIKey:output_type -> cdrom.db.v1.IDPAPIKey
-	159, // 550: cdrom.db.v1.Database.GetAPIKey:output_type -> cdrom.db.v1.IDPAPIKey
-	163, // 551: cdrom.db.v1.Database.ListAPIKeys:output_type -> cdrom.db.v1.ListIDPAPIKeysResponse
-	159, // 552: cdrom.db.v1.Database.UpdateAPIKey:output_type -> cdrom.db.v1.IDPAPIKey
-	159, // 553: cdrom.db.v1.Database.RotateAPIKey:output_type -> cdrom.db.v1.IDPAPIKey
-	347, // 554: cdrom.db.v1.Database.DeleteAPIKey:output_type -> google.protobuf.Empty
-	167, // 555: cdrom.db.v1.Database.CreateAgentCredential:output_type -> cdrom.db.v1.AgentCredential
-	167, // 556: cdrom.db.v1.Database.GetAgentCredential:output_type -> cdrom.db.v1.AgentCredential
-	171, // 557: cdrom.db.v1.Database.ListAgentCredentials:output_type -> cdrom.db.v1.ListAgentCredentialsResponse
-	167, // 558: cdrom.db.v1.Database.ExtendAgentCredentialExpiration:output_type -> cdrom.db.v1.AgentCredential
-	167, // 559: cdrom.db.v1.Database.RetireAgentCredential:output_type -> cdrom.db.v1.AgentCredential
-	167, // 560: cdrom.db.v1.Database.RevokeAgentCredential:output_type -> cdrom.db.v1.AgentCredential
-	347, // 561: cdrom.db.v1.Database.MarkAgentCredentialSeen:output_type -> google.protobuf.Empty
-	149, // 562: cdrom.db.v1.Database.AdjustAPIKeyLockout:output_type -> cdrom.db.v1.IDPUser
-	347, // 563: cdrom.db.v1.Database.ResetAPIKeyLockout:output_type -> google.protobuf.Empty
-	216, // 564: cdrom.db.v1.Database.CreateGroup:output_type -> cdrom.db.v1.IDPGroup
-	216, // 565: cdrom.db.v1.Database.GetGroup:output_type -> cdrom.db.v1.IDPGroup
-	220, // 566: cdrom.db.v1.Database.ListGroups:output_type -> cdrom.db.v1.ListGroupsResponse
-	216, // 567: cdrom.db.v1.Database.ReplaceGroup:output_type -> cdrom.db.v1.IDPGroup
-	216, // 568: cdrom.db.v1.Database.PatchGroupMembers:output_type -> cdrom.db.v1.IDPGroup
-	347, // 569: cdrom.db.v1.Database.DeleteGroup:output_type -> google.protobuf.Empty
-	179, // 570: cdrom.db.v1.Database.CreateServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
-	179, // 571: cdrom.db.v1.Database.GetServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
-	183, // 572: cdrom.db.v1.Database.ListServiceAccounts:output_type -> cdrom.db.v1.ListServiceAccountsResponse
-	179, // 573: cdrom.db.v1.Database.UpdateServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
-	179, // 574: cdrom.db.v1.Database.RotateServiceAccountKey:output_type -> cdrom.db.v1.ServiceAccount
-	179, // 575: cdrom.db.v1.Database.DisableServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
-	179, // 576: cdrom.db.v1.Database.EnableServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
-	179, // 577: cdrom.db.v1.Database.DeleteServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
-	179, // 578: cdrom.db.v1.Database.RecordServiceAccountKeyAttempt:output_type -> cdrom.db.v1.ServiceAccount
-	347, // 579: cdrom.db.v1.Database.ResetServiceAccountLockout:output_type -> google.protobuf.Empty
-	190, // 580: cdrom.db.v1.Database.CreateScimKey:output_type -> cdrom.db.v1.ScimKey
-	190, // 581: cdrom.db.v1.Database.GetScimKey:output_type -> cdrom.db.v1.ScimKey
-	194, // 582: cdrom.db.v1.Database.ListScimKeys:output_type -> cdrom.db.v1.ListScimKeysResponse
-	190, // 583: cdrom.db.v1.Database.UpdateScimKey:output_type -> cdrom.db.v1.ScimKey
-	190, // 584: cdrom.db.v1.Database.RevokeScimKey:output_type -> cdrom.db.v1.ScimKey
-	190, // 585: cdrom.db.v1.Database.ReinstateScimKey:output_type -> cdrom.db.v1.ScimKey
-	199, // 586: cdrom.db.v1.Database.BundleScimKeys:output_type -> cdrom.db.v1.BundleScimKeysResponse
-	347, // 587: cdrom.db.v1.Database.MarkScimKeyUsed:output_type -> google.protobuf.Empty
-	202, // 588: cdrom.db.v1.Database.PruneScimKeys:output_type -> cdrom.db.v1.PruneScimKeysResponse
-	204, // 589: cdrom.db.v1.Database.NextSecretNonce:output_type -> cdrom.db.v1.NextSecretNonceResponse
-	206, // 590: cdrom.db.v1.Database.ClaimStepOnce:output_type -> cdrom.db.v1.ClaimStepOnceResponse
-	207, // 591: cdrom.db.v1.Database.CreateRole:output_type -> cdrom.db.v1.Role
-	207, // 592: cdrom.db.v1.Database.GetRole:output_type -> cdrom.db.v1.Role
-	211, // 593: cdrom.db.v1.Database.ListRoles:output_type -> cdrom.db.v1.ListRolesResponse
-	207, // 594: cdrom.db.v1.Database.UpdateRole:output_type -> cdrom.db.v1.Role
-	347, // 595: cdrom.db.v1.Database.DeleteRole:output_type -> google.protobuf.Empty
-	214, // 596: cdrom.db.v1.Database.AddRoleBinding:output_type -> cdrom.db.v1.RoleBinding
-	225, // 597: cdrom.db.v1.Database.ListRoleBindings:output_type -> cdrom.db.v1.ListRoleBindingsResponse
-	347, // 598: cdrom.db.v1.Database.DeleteRoleBinding:output_type -> google.protobuf.Empty
-	98,  // 599: cdrom.db.v1.Database.PublishRoleChange:output_type -> cdrom.db.v1.PublishEventResponse
-	228, // 600: cdrom.db.v1.Database.CreateApprovalGroup:output_type -> cdrom.db.v1.ApprovalGroup
-	228, // 601: cdrom.db.v1.Database.GetApprovalGroup:output_type -> cdrom.db.v1.ApprovalGroup
-	232, // 602: cdrom.db.v1.Database.ListApprovalGroups:output_type -> cdrom.db.v1.ListApprovalGroupsResponse
-	228, // 603: cdrom.db.v1.Database.UpdateApprovalGroup:output_type -> cdrom.db.v1.ApprovalGroup
-	347, // 604: cdrom.db.v1.Database.DeleteApprovalGroup:output_type -> google.protobuf.Empty
-	228, // 605: cdrom.db.v1.Database.AddApprovalGroupMember:output_type -> cdrom.db.v1.ApprovalGroup
-	228, // 606: cdrom.db.v1.Database.RemoveApprovalGroupMember:output_type -> cdrom.db.v1.ApprovalGroup
-	238, // 607: cdrom.db.v1.Database.EffectiveApprovalGroupMembers:output_type -> cdrom.db.v1.EffectiveApprovalGroupMembersResponse
-	347, // 608: cdrom.db.v1.Database.RecordObservedClaim:output_type -> google.protobuf.Empty
-	241, // 609: cdrom.db.v1.Database.ObservedClaimsFor:output_type -> cdrom.db.v1.ObservedClaimsForResponse
-	244, // 610: cdrom.db.v1.Database.CastApprovalVote:output_type -> cdrom.db.v1.CastApprovalVoteResponse
-	246, // 611: cdrom.db.v1.Database.ListApprovalVotes:output_type -> cdrom.db.v1.ListApprovalVotesResponse
-	247, // 612: cdrom.db.v1.Database.AppendAuditEvent:output_type -> cdrom.db.v1.AuditEvent
-	250, // 613: cdrom.db.v1.Database.ListAuditEvents:output_type -> cdrom.db.v1.ListAuditEventsResponse
-	252, // 614: cdrom.db.v1.Database.PruneAuditEvents:output_type -> cdrom.db.v1.PruneAuditEventsResponse
-	254, // 615: cdrom.db.v1.Database.AcquireJobSlots:output_type -> cdrom.db.v1.AcquireJobSlotsResponse
-	256, // 616: cdrom.db.v1.Database.ReleaseJobSlots:output_type -> cdrom.db.v1.ReleaseJobSlotsResponse
-	263, // 617: cdrom.db.v1.Database.GetQueueStatus:output_type -> cdrom.db.v1.QueueStatus
-	259, // 618: cdrom.db.v1.Database.ReconcileConcurrency:output_type -> cdrom.db.v1.ReconcileConcurrencyResponse
-	266, // 619: cdrom.db.v1.Database.ListConcurrencyLimits:output_type -> cdrom.db.v1.ListConcurrencyLimitsResponse
-	264, // 620: cdrom.db.v1.Database.CreateConcurrencyLimit:output_type -> cdrom.db.v1.ConcurrencyLimit
-	264, // 621: cdrom.db.v1.Database.UpdateConcurrencyLimit:output_type -> cdrom.db.v1.ConcurrencyLimit
-	347, // 622: cdrom.db.v1.Database.DeleteConcurrencyLimit:output_type -> google.protobuf.Empty
-	272, // 623: cdrom.db.v1.Database.ListSSHKnownHosts:output_type -> cdrom.db.v1.ListSSHKnownHostsResponse
-	270, // 624: cdrom.db.v1.Database.CreateSSHKnownHost:output_type -> cdrom.db.v1.SSHKnownHost
-	347, // 625: cdrom.db.v1.Database.DeleteSSHKnownHost:output_type -> google.protobuf.Empty
-	278, // 626: cdrom.db.v1.Database.ListSourceCredentials:output_type -> cdrom.db.v1.ListSourceCredentialsResponse
-	276, // 627: cdrom.db.v1.Database.CreateSourceCredential:output_type -> cdrom.db.v1.SourceCredential
-	276, // 628: cdrom.db.v1.Database.GetSourceCredential:output_type -> cdrom.db.v1.SourceCredential
-	276, // 629: cdrom.db.v1.Database.UpdateSourceCredential:output_type -> cdrom.db.v1.SourceCredential
-	347, // 630: cdrom.db.v1.Database.DeleteSourceCredential:output_type -> google.protobuf.Empty
-	283, // 631: cdrom.db.v1.Database.AttachPipelineSource:output_type -> cdrom.db.v1.PipelineSource
-	283, // 632: cdrom.db.v1.Database.GetPipelineSource:output_type -> cdrom.db.v1.PipelineSource
-	288, // 633: cdrom.db.v1.Database.ListPipelineSources:output_type -> cdrom.db.v1.ListPipelineSourcesResponse
-	290, // 634: cdrom.db.v1.Database.CountSourcesByCredential:output_type -> cdrom.db.v1.CountSourcesByCredentialResponse
-	284, // 635: cdrom.db.v1.Database.SetPipelineSourceState:output_type -> cdrom.db.v1.PipelineSourceState
-	284, // 636: cdrom.db.v1.Database.GetPipelineSourceState:output_type -> cdrom.db.v1.PipelineSourceState
-	347, // 637: cdrom.db.v1.Database.DetachPipelineSource:output_type -> google.protobuf.Empty
-	117, // 638: cdrom.db.v1.Database.CreateEnvironment:output_type -> cdrom.db.v1.Environment
-	117, // 639: cdrom.db.v1.Database.GetEnvironment:output_type -> cdrom.db.v1.Environment
-	121, // 640: cdrom.db.v1.Database.ListEnvironments:output_type -> cdrom.db.v1.ListEnvironmentsResponse
-	117, // 641: cdrom.db.v1.Database.RestoreEnvironment:output_type -> cdrom.db.v1.Environment
-	117, // 642: cdrom.db.v1.Database.GetDeletedEnvironment:output_type -> cdrom.db.v1.Environment
-	121, // 643: cdrom.db.v1.Database.ReorderEnvironments:output_type -> cdrom.db.v1.ListEnvironmentsResponse
-	127, // 644: cdrom.db.v1.Database.Overview:output_type -> cdrom.db.v1.OverviewResponse
-	117, // 645: cdrom.db.v1.Database.UpdateEnvironment:output_type -> cdrom.db.v1.Environment
-	347, // 646: cdrom.db.v1.Database.DeleteEnvironment:output_type -> google.protobuf.Empty
-	114, // 647: cdrom.db.v1.Database.ListAgentsByEnvironment:output_type -> cdrom.db.v1.ListAgentsResponse
-	133, // 648: cdrom.db.v1.Database.ProceedJob:output_type -> cdrom.db.v1.ProceedJobResponse
-	134, // 649: cdrom.db.v1.Database.CreateAgentGroup:output_type -> cdrom.db.v1.AgentGroup
-	134, // 650: cdrom.db.v1.Database.GetAgentGroup:output_type -> cdrom.db.v1.AgentGroup
-	138, // 651: cdrom.db.v1.Database.ListAgentGroups:output_type -> cdrom.db.v1.ListAgentGroupsResponse
-	134, // 652: cdrom.db.v1.Database.UpdateAgentGroup:output_type -> cdrom.db.v1.AgentGroup
-	347, // 653: cdrom.db.v1.Database.DeleteAgentGroup:output_type -> google.protobuf.Empty
-	294, // 654: cdrom.db.v1.Database.AllocateStorageObject:output_type -> cdrom.db.v1.StorageObject
-	294, // 655: cdrom.db.v1.Database.ConfirmStorageObject:output_type -> cdrom.db.v1.StorageObject
-	294, // 656: cdrom.db.v1.Database.GetStorageObject:output_type -> cdrom.db.v1.StorageObject
-	299, // 657: cdrom.db.v1.Database.ListStorageObjects:output_type -> cdrom.db.v1.ListStorageObjectsResponse
-	294, // 658: cdrom.db.v1.Database.TouchStorageObject:output_type -> cdrom.db.v1.StorageObject
-	294, // 659: cdrom.db.v1.Database.SyncLogSize:output_type -> cdrom.db.v1.StorageObject
-	347, // 660: cdrom.db.v1.Database.DeleteStorageObject:output_type -> google.protobuf.Empty
-	294, // 661: cdrom.db.v1.Database.ResolvePackageReference:output_type -> cdrom.db.v1.StorageObject
-	476, // [476:662] is the sub-list for method output_type
-	290, // [290:476] is the sub-list for method input_type
-	290, // [290:290] is the sub-list for extension type_name
-	290, // [290:290] is the sub-list for extension extendee
-	0,   // [0:290] is the sub-list for field type_name
+	339, // 181: cdrom.db.v1.UpdateEnvironmentRequest.labels:type_name -> cdrom.db.v1.UpdateEnvironmentRequest.LabelsEntry
+	26,  // 182: cdrom.db.v1.OverviewCandidate.run:type_name -> cdrom.db.v1.PipelineRun
+	345, // 183: cdrom.db.v1.OverviewCandidate.job_started_at:type_name -> google.protobuf.Timestamp
+	345, // 184: cdrom.db.v1.OverviewCandidate.job_finished_at:type_name -> google.protobuf.Timestamp
+	26,  // 185: cdrom.db.v1.OverviewCell.run:type_name -> cdrom.db.v1.PipelineRun
+	125, // 186: cdrom.db.v1.OverviewCell.candidates:type_name -> cdrom.db.v1.OverviewCandidate
+	16,  // 187: cdrom.db.v1.OverviewRow.pipeline:type_name -> cdrom.db.v1.Pipeline
+	126, // 188: cdrom.db.v1.OverviewRow.cells:type_name -> cdrom.db.v1.OverviewCell
+	127, // 189: cdrom.db.v1.OverviewResponse.rows:type_name -> cdrom.db.v1.OverviewRow
+	340, // 190: cdrom.db.v1.AgentGroup.labels:type_name -> cdrom.db.v1.AgentGroup.LabelsEntry
+	345, // 191: cdrom.db.v1.AgentGroup.created_at:type_name -> google.protobuf.Timestamp
+	345, // 192: cdrom.db.v1.AgentGroup.updated_at:type_name -> google.protobuf.Timestamp
+	341, // 193: cdrom.db.v1.CreateAgentGroupRequest.labels:type_name -> cdrom.db.v1.CreateAgentGroupRequest.LabelsEntry
+	135, // 194: cdrom.db.v1.ListAgentGroupsResponse.groups:type_name -> cdrom.db.v1.AgentGroup
+	342, // 195: cdrom.db.v1.UpdateAgentGroupRequest.labels:type_name -> cdrom.db.v1.UpdateAgentGroupRequest.LabelsEntry
+	345, // 196: cdrom.db.v1.IDPSigningKey.not_before:type_name -> google.protobuf.Timestamp
+	345, // 197: cdrom.db.v1.IDPSigningKey.expires_at:type_name -> google.protobuf.Timestamp
+	142, // 198: cdrom.db.v1.ListIDPSigningKeysResponse.keys:type_name -> cdrom.db.v1.IDPSigningKey
+	142, // 199: cdrom.db.v1.SetIDPSigningKeysRequest.keys:type_name -> cdrom.db.v1.IDPSigningKey
+	345, // 200: cdrom.db.v1.IDPAuthCode.created_at:type_name -> google.protobuf.Timestamp
+	146, // 201: cdrom.db.v1.StoreIDPAuthCodeRequest.code:type_name -> cdrom.db.v1.IDPAuthCode
+	345, // 202: cdrom.db.v1.PruneIDPAuthCodesRequest.created_before:type_name -> google.protobuf.Timestamp
+	345, // 203: cdrom.db.v1.IDPUser.created_at:type_name -> google.protobuf.Timestamp
+	345, // 204: cdrom.db.v1.IDPUser.api_key_locked_until:type_name -> google.protobuf.Timestamp
+	345, // 205: cdrom.db.v1.IDPUser.deleted_at:type_name -> google.protobuf.Timestamp
+	345, // 206: cdrom.db.v1.IDPUser.temporary_password_valid_until:type_name -> google.protobuf.Timestamp
+	345, // 207: cdrom.db.v1.IDPUser.updated_at:type_name -> google.protobuf.Timestamp
+	150, // 208: cdrom.db.v1.CreateIDPUserRequest.user:type_name -> cdrom.db.v1.IDPUser
+	343, // 209: cdrom.db.v1.ListIDPUsersRequest.generic_predicate:type_name -> cdrom.db.v1.ListIDPUsersRequest.Predicate
+	150, // 210: cdrom.db.v1.ListIDPUsersResponse.users:type_name -> cdrom.db.v1.IDPUser
+	150, // 211: cdrom.db.v1.UpdateIDPUserRequest.user:type_name -> cdrom.db.v1.IDPUser
+	345, // 212: cdrom.db.v1.IDPAPIKey.expires_at:type_name -> google.protobuf.Timestamp
+	345, // 213: cdrom.db.v1.IDPAPIKey.created_at:type_name -> google.protobuf.Timestamp
+	345, // 214: cdrom.db.v1.IDPAPIKey.updated_at:type_name -> google.protobuf.Timestamp
+	160, // 215: cdrom.db.v1.CreateIDPAPIKeyRequest.key:type_name -> cdrom.db.v1.IDPAPIKey
+	160, // 216: cdrom.db.v1.ListIDPAPIKeysResponse.keys:type_name -> cdrom.db.v1.IDPAPIKey
+	160, // 217: cdrom.db.v1.UpdateIDPAPIKeyRequest.key:type_name -> cdrom.db.v1.IDPAPIKey
+	345, // 218: cdrom.db.v1.AgentCredential.expires_at:type_name -> google.protobuf.Timestamp
+	345, // 219: cdrom.db.v1.AgentCredential.revoked_at:type_name -> google.protobuf.Timestamp
+	345, // 220: cdrom.db.v1.AgentCredential.last_seen_at:type_name -> google.protobuf.Timestamp
+	345, // 221: cdrom.db.v1.AgentCredential.created_at:type_name -> google.protobuf.Timestamp
+	345, // 222: cdrom.db.v1.AgentCredential.updated_at:type_name -> google.protobuf.Timestamp
+	168, // 223: cdrom.db.v1.CreateAgentCredentialRequest.credential:type_name -> cdrom.db.v1.AgentCredential
+	168, // 224: cdrom.db.v1.ListAgentCredentialsResponse.credentials:type_name -> cdrom.db.v1.AgentCredential
+	345, // 225: cdrom.db.v1.ExtendAgentCredentialExpirationRequest.expires_at:type_name -> google.protobuf.Timestamp
+	345, // 226: cdrom.db.v1.AdjustAPIKeyLockoutRequest.lockout_until:type_name -> google.protobuf.Timestamp
+	345, // 227: cdrom.db.v1.ServiceAccountKey.rotated_at:type_name -> google.protobuf.Timestamp
+	345, // 228: cdrom.db.v1.ServiceAccount.deleted_at:type_name -> google.protobuf.Timestamp
+	179, // 229: cdrom.db.v1.ServiceAccount.keys:type_name -> cdrom.db.v1.ServiceAccountKey
+	345, // 230: cdrom.db.v1.ServiceAccount.created_at:type_name -> google.protobuf.Timestamp
+	345, // 231: cdrom.db.v1.ServiceAccount.updated_at:type_name -> google.protobuf.Timestamp
+	345, // 232: cdrom.db.v1.ServiceAccount.key_locked_until:type_name -> google.protobuf.Timestamp
+	180, // 233: cdrom.db.v1.CreateServiceAccountRequest.account:type_name -> cdrom.db.v1.ServiceAccount
+	179, // 234: cdrom.db.v1.CreateServiceAccountRequest.keys:type_name -> cdrom.db.v1.ServiceAccountKey
+	180, // 235: cdrom.db.v1.ListServiceAccountsResponse.accounts:type_name -> cdrom.db.v1.ServiceAccount
+	180, // 236: cdrom.db.v1.UpdateServiceAccountRequest.account:type_name -> cdrom.db.v1.ServiceAccount
+	347, // 237: cdrom.db.v1.RecordServiceAccountKeyAttemptRequest.lockout_duration:type_name -> google.protobuf.Duration
+	345, // 238: cdrom.db.v1.ScimKey.expires_at:type_name -> google.protobuf.Timestamp
+	345, // 239: cdrom.db.v1.ScimKey.last_used_at:type_name -> google.protobuf.Timestamp
+	345, // 240: cdrom.db.v1.ScimKey.revoked_at:type_name -> google.protobuf.Timestamp
+	345, // 241: cdrom.db.v1.ScimKey.created_at:type_name -> google.protobuf.Timestamp
+	345, // 242: cdrom.db.v1.ScimKey.updated_at:type_name -> google.protobuf.Timestamp
+	191, // 243: cdrom.db.v1.CreateScimKeyRequest.key:type_name -> cdrom.db.v1.ScimKey
+	191, // 244: cdrom.db.v1.ListScimKeysResponse.keys:type_name -> cdrom.db.v1.ScimKey
+	345, // 245: cdrom.db.v1.UpdateScimKeyRequest.expires_at:type_name -> google.protobuf.Timestamp
+	191, // 246: cdrom.db.v1.BundleScimKeysResponse.keys:type_name -> cdrom.db.v1.ScimKey
+	347, // 247: cdrom.db.v1.MarkScimKeyUsedRequest.throttle:type_name -> google.protobuf.Duration
+	347, // 248: cdrom.db.v1.PruneScimKeysRequest.cutoff:type_name -> google.protobuf.Duration
+	345, // 249: cdrom.db.v1.Role.created_at:type_name -> google.protobuf.Timestamp
+	345, // 250: cdrom.db.v1.Role.updated_at:type_name -> google.protobuf.Timestamp
+	208, // 251: cdrom.db.v1.ListRolesResponse.roles:type_name -> cdrom.db.v1.Role
+	345, // 252: cdrom.db.v1.RoleBinding.created_at:type_name -> google.protobuf.Timestamp
+	345, // 253: cdrom.db.v1.IDPGroup.created_at:type_name -> google.protobuf.Timestamp
+	345, // 254: cdrom.db.v1.IDPGroup.updated_at:type_name -> google.protobuf.Timestamp
+	344, // 255: cdrom.db.v1.ListGroupsRequest.generic_predicate:type_name -> cdrom.db.v1.ListGroupsRequest.Predicate
+	217, // 256: cdrom.db.v1.ListGroupsResponse.groups:type_name -> cdrom.db.v1.IDPGroup
+	215, // 257: cdrom.db.v1.ListRoleBindingsResponse.bindings:type_name -> cdrom.db.v1.RoleBinding
+	345, // 258: cdrom.db.v1.ApprovalGroup.created_at:type_name -> google.protobuf.Timestamp
+	345, // 259: cdrom.db.v1.ApprovalGroup.updated_at:type_name -> google.protobuf.Timestamp
+	229, // 260: cdrom.db.v1.ListApprovalGroupsResponse.groups:type_name -> cdrom.db.v1.ApprovalGroup
+	345, // 261: cdrom.db.v1.ApprovalVote.at:type_name -> google.protobuf.Timestamp
+	244, // 262: cdrom.db.v1.CastApprovalVoteResponse.votes:type_name -> cdrom.db.v1.ApprovalVote
+	244, // 263: cdrom.db.v1.ListApprovalVotesResponse.votes:type_name -> cdrom.db.v1.ApprovalVote
+	345, // 264: cdrom.db.v1.AuditEvent.created_at:type_name -> google.protobuf.Timestamp
+	345, // 265: cdrom.db.v1.ListAuditEventsRequest.from:type_name -> google.protobuf.Timestamp
+	345, // 266: cdrom.db.v1.ListAuditEventsRequest.to:type_name -> google.protobuf.Timestamp
+	248, // 267: cdrom.db.v1.ListAuditEventsResponse.events:type_name -> cdrom.db.v1.AuditEvent
+	345, // 268: cdrom.db.v1.PruneAuditEventsRequest.created_before:type_name -> google.protobuf.Timestamp
+	345, // 269: cdrom.db.v1.QueuePendingJob.created_at:type_name -> google.protobuf.Timestamp
+	261, // 270: cdrom.db.v1.QueueStatus.pending:type_name -> cdrom.db.v1.QueuePendingJob
+	262, // 271: cdrom.db.v1.QueueStatus.groups:type_name -> cdrom.db.v1.QueueGroupLoad
+	263, // 272: cdrom.db.v1.QueueStatus.keys:type_name -> cdrom.db.v1.QueueKeyLoad
+	345, // 273: cdrom.db.v1.ConcurrencyLimit.created_at:type_name -> google.protobuf.Timestamp
+	345, // 274: cdrom.db.v1.ConcurrencyLimit.updated_at:type_name -> google.protobuf.Timestamp
+	265, // 275: cdrom.db.v1.ListConcurrencyLimitsResponse.limits:type_name -> cdrom.db.v1.ConcurrencyLimit
+	345, // 276: cdrom.db.v1.SSHKnownHost.created_at:type_name -> google.protobuf.Timestamp
+	345, // 277: cdrom.db.v1.SSHKnownHost.updated_at:type_name -> google.protobuf.Timestamp
+	271, // 278: cdrom.db.v1.ListSSHKnownHostsResponse.hosts:type_name -> cdrom.db.v1.SSHKnownHost
+	276, // 279: cdrom.db.v1.SourceCredential.headers:type_name -> cdrom.db.v1.HTTPHeader
+	345, // 280: cdrom.db.v1.SourceCredential.created_at:type_name -> google.protobuf.Timestamp
+	345, // 281: cdrom.db.v1.SourceCredential.updated_at:type_name -> google.protobuf.Timestamp
+	277, // 282: cdrom.db.v1.ListSourceCredentialsResponse.credentials:type_name -> cdrom.db.v1.SourceCredential
+	276, // 283: cdrom.db.v1.CreateSourceCredentialRequest.headers:type_name -> cdrom.db.v1.HTTPHeader
+	276, // 284: cdrom.db.v1.UpdateSourceCredentialRequest.headers:type_name -> cdrom.db.v1.HTTPHeader
+	345, // 285: cdrom.db.v1.PipelineSource.created_at:type_name -> google.protobuf.Timestamp
+	345, // 286: cdrom.db.v1.PipelineSource.updated_at:type_name -> google.protobuf.Timestamp
+	345, // 287: cdrom.db.v1.PipelineSourceState.last_synced_at:type_name -> google.protobuf.Timestamp
+	284, // 288: cdrom.db.v1.ListPipelineSourcesResponse.sources:type_name -> cdrom.db.v1.PipelineSource
+	345, // 289: cdrom.db.v1.SetPipelineSourceStateRequest.last_synced_at:type_name -> google.protobuf.Timestamp
+	345, // 290: cdrom.db.v1.StorageObject.created_at:type_name -> google.protobuf.Timestamp
+	345, // 291: cdrom.db.v1.StorageObject.last_downloaded_at:type_name -> google.protobuf.Timestamp
+	295, // 292: cdrom.db.v1.ListStorageObjectsResponse.objects:type_name -> cdrom.db.v1.StorageObject
+	46,  // 293: cdrom.db.v1.JobStep.ParamsEntry.value:type_name -> cdrom.db.v1.ParamValue
+	18,  // 294: cdrom.db.v1.Database.CreatePipeline:input_type -> cdrom.db.v1.CreatePipelineRequest
+	19,  // 295: cdrom.db.v1.Database.GetPipeline:input_type -> cdrom.db.v1.GetPipelineRequest
+	20,  // 296: cdrom.db.v1.Database.ListPipelines:input_type -> cdrom.db.v1.ListPipelinesRequest
+	22,  // 297: cdrom.db.v1.Database.UpdatePipeline:input_type -> cdrom.db.v1.UpdatePipelineRequest
+	23,  // 298: cdrom.db.v1.Database.DeletePipeline:input_type -> cdrom.db.v1.DeletePipelineRequest
+	24,  // 299: cdrom.db.v1.Database.RestorePipeline:input_type -> cdrom.db.v1.RestorePipelineRequest
+	25,  // 300: cdrom.db.v1.Database.GetDeletedPipeline:input_type -> cdrom.db.v1.GetDeletedPipelineRequest
+	33,  // 301: cdrom.db.v1.Database.TriggerRun:input_type -> cdrom.db.v1.TriggerRunRequest
+	31,  // 302: cdrom.db.v1.Database.CreateRun:input_type -> cdrom.db.v1.CreateRunRequest
+	35,  // 303: cdrom.db.v1.Database.GetRun:input_type -> cdrom.db.v1.GetRunRequest
+	36,  // 304: cdrom.db.v1.Database.ListRuns:input_type -> cdrom.db.v1.ListRunsRequest
+	27,  // 305: cdrom.db.v1.Database.PreviousSuccessfulRun:input_type -> cdrom.db.v1.PreviousSuccessfulRunRequest
+	28,  // 306: cdrom.db.v1.Database.LatestRollbackRun:input_type -> cdrom.db.v1.LatestRollbackRunRequest
+	29,  // 307: cdrom.db.v1.Database.RestartRun:input_type -> cdrom.db.v1.RestartRunRequest
+	38,  // 308: cdrom.db.v1.Database.UpdateRun:input_type -> cdrom.db.v1.UpdateRunRequest
+	40,  // 309: cdrom.db.v1.Database.ListPipelineVersions:input_type -> cdrom.db.v1.ListPipelineVersionsRequest
+	42,  // 310: cdrom.db.v1.Database.GetPipelineVersion:input_type -> cdrom.db.v1.GetPipelineVersionRequest
+	52,  // 311: cdrom.db.v1.Database.CreateJob:input_type -> cdrom.db.v1.CreateJobRequest
+	53,  // 312: cdrom.db.v1.Database.GetJob:input_type -> cdrom.db.v1.GetJobRequest
+	54,  // 313: cdrom.db.v1.Database.ListJobs:input_type -> cdrom.db.v1.ListJobsRequest
+	56,  // 314: cdrom.db.v1.Database.ListRetriableJobs:input_type -> cdrom.db.v1.ListRetriableJobsRequest
+	57,  // 315: cdrom.db.v1.Database.UpdateJob:input_type -> cdrom.db.v1.UpdateJobRequest
+	109, // 316: cdrom.db.v1.Database.DeleteJob:input_type -> cdrom.db.v1.DeleteJobRequest
+	106, // 317: cdrom.db.v1.Database.ClaimJobRetry:input_type -> cdrom.db.v1.ClaimJobRetryRequest
+	107, // 318: cdrom.db.v1.Database.RerunJob:input_type -> cdrom.db.v1.RerunJobRequest
+	58,  // 319: cdrom.db.v1.Database.ReapJob:input_type -> cdrom.db.v1.ReapJobRequest
+	60,  // 320: cdrom.db.v1.Database.CancelJob:input_type -> cdrom.db.v1.CancelJobRequest
+	62,  // 321: cdrom.db.v1.Database.SkipJob:input_type -> cdrom.db.v1.SkipJobRequest
+	64,  // 322: cdrom.db.v1.Database.ClaimJob:input_type -> cdrom.db.v1.ClaimJobRequest
+	66,  // 323: cdrom.db.v1.Database.ListPendingByGroup:input_type -> cdrom.db.v1.ListPendingByGroupRequest
+	69,  // 324: cdrom.db.v1.Database.StartJobExecution:input_type -> cdrom.db.v1.StartJobExecutionRequest
+	71,  // 325: cdrom.db.v1.Database.ListJobExecutions:input_type -> cdrom.db.v1.ListJobExecutionsRequest
+	73,  // 326: cdrom.db.v1.Database.UpdateJobExecution:input_type -> cdrom.db.v1.UpdateJobExecutionRequest
+	74,  // 327: cdrom.db.v1.Database.AbandonAgentExecutions:input_type -> cdrom.db.v1.AbandonAgentExecutionsRequest
+	75,  // 328: cdrom.db.v1.Database.DiscoverAgentExecutions:input_type -> cdrom.db.v1.DiscoverAgentExecutionsRequest
+	77,  // 329: cdrom.db.v1.Database.FailOrphanExecution:input_type -> cdrom.db.v1.FailOrphanExecutionRequest
+	79,  // 330: cdrom.db.v1.Database.ParkExecution:input_type -> cdrom.db.v1.ParkExecutionRequest
+	81,  // 331: cdrom.db.v1.Database.ResumeExecution:input_type -> cdrom.db.v1.ResumeExecutionRequest
+	84,  // 332: cdrom.db.v1.Database.ReportStepCompletion:input_type -> cdrom.db.v1.ReportStepCompletionRequest
+	85,  // 333: cdrom.db.v1.Database.CheckStepBarrier:input_type -> cdrom.db.v1.CheckStepBarrierRequest
+	87,  // 334: cdrom.db.v1.Database.ResolveApproval:input_type -> cdrom.db.v1.ResolveApprovalRequest
+	89,  // 335: cdrom.db.v1.Database.SynthesizeLeadingEdgeGate:input_type -> cdrom.db.v1.SynthesizeLeadingEdgeGateRequest
+	92,  // 336: cdrom.db.v1.Database.PublishAssignment:input_type -> cdrom.db.v1.PublishAssignmentRequest
+	93,  // 337: cdrom.db.v1.Database.PublishCancel:input_type -> cdrom.db.v1.PublishCancelRequest
+	94,  // 338: cdrom.db.v1.Database.PublishJobStatus:input_type -> cdrom.db.v1.PublishJobStatusRequest
+	95,  // 339: cdrom.db.v1.Database.PublishRunStatus:input_type -> cdrom.db.v1.PublishRunStatusRequest
+	96,  // 340: cdrom.db.v1.Database.PublishAgentEvent:input_type -> cdrom.db.v1.PublishAgentEventRequest
+	97,  // 341: cdrom.db.v1.Database.PublishLogUpdated:input_type -> cdrom.db.v1.PublishLogUpdatedRequest
+	99,  // 342: cdrom.db.v1.Database.TailEvents:input_type -> cdrom.db.v1.TailEventsRequest
+	101, // 343: cdrom.db.v1.Database.AcquireLease:input_type -> cdrom.db.v1.AcquireLeaseRequest
+	103, // 344: cdrom.db.v1.Database.ReleaseLease:input_type -> cdrom.db.v1.ReleaseLeaseRequest
+	104, // 345: cdrom.db.v1.Database.GetLease:input_type -> cdrom.db.v1.GetLeaseRequest
+	111, // 346: cdrom.db.v1.Database.RegisterAgent:input_type -> cdrom.db.v1.RegisterAgentRequest
+	112, // 347: cdrom.db.v1.Database.GetAgent:input_type -> cdrom.db.v1.GetAgentRequest
+	113, // 348: cdrom.db.v1.Database.ListAgents:input_type -> cdrom.db.v1.ListAgentsRequest
+	115, // 349: cdrom.db.v1.Database.HeartbeatAgent:input_type -> cdrom.db.v1.HeartbeatAgentRequest
+	116, // 350: cdrom.db.v1.Database.DeleteAgent:input_type -> cdrom.db.v1.DeleteAgentRequest
+	143, // 351: cdrom.db.v1.Database.ListIDPSigningKeys:input_type -> cdrom.db.v1.ListIDPSigningKeysRequest
+	145, // 352: cdrom.db.v1.Database.SetIDPSigningKeys:input_type -> cdrom.db.v1.SetIDPSigningKeysRequest
+	147, // 353: cdrom.db.v1.Database.StoreIDPAuthCode:input_type -> cdrom.db.v1.StoreIDPAuthCodeRequest
+	148, // 354: cdrom.db.v1.Database.ConsumeIDPAuthCode:input_type -> cdrom.db.v1.ConsumeIDPAuthCodeRequest
+	149, // 355: cdrom.db.v1.Database.PruneIDPAuthCodes:input_type -> cdrom.db.v1.PruneIDPAuthCodesRequest
+	151, // 356: cdrom.db.v1.Database.CreateUser:input_type -> cdrom.db.v1.CreateIDPUserRequest
+	152, // 357: cdrom.db.v1.Database.GetIDPUser:input_type -> cdrom.db.v1.GetIDPUserRequest
+	153, // 358: cdrom.db.v1.Database.ListIDPUsers:input_type -> cdrom.db.v1.ListIDPUsersRequest
+	153, // 359: cdrom.db.v1.Database.CountIDPUsers:input_type -> cdrom.db.v1.ListIDPUsersRequest
+	155, // 360: cdrom.db.v1.Database.UpdateIDPUser:input_type -> cdrom.db.v1.UpdateIDPUserRequest
+	156, // 361: cdrom.db.v1.Database.ReplaceIDPUserProfile:input_type -> cdrom.db.v1.ReplaceIDPUserProfileRequest
+	157, // 362: cdrom.db.v1.Database.DeleteIDPUser:input_type -> cdrom.db.v1.DeleteIDPUserRequest
+	158, // 363: cdrom.db.v1.Database.ActivateIDPUser:input_type -> cdrom.db.v1.UserStateChangeRequest
+	158, // 364: cdrom.db.v1.Database.DeactivateIDPUser:input_type -> cdrom.db.v1.UserStateChangeRequest
+	158, // 365: cdrom.db.v1.Database.ReactivateIDPUser:input_type -> cdrom.db.v1.UserStateChangeRequest
+	159, // 366: cdrom.db.v1.Database.ExpireTemporaryPassword:input_type -> cdrom.db.v1.ExpireTemporaryPasswordRequest
+	161, // 367: cdrom.db.v1.Database.CreateAPIKey:input_type -> cdrom.db.v1.CreateIDPAPIKeyRequest
+	162, // 368: cdrom.db.v1.Database.GetAPIKey:input_type -> cdrom.db.v1.GetIDPAPIKeyRequest
+	163, // 369: cdrom.db.v1.Database.ListAPIKeys:input_type -> cdrom.db.v1.ListIDPAPIKeysRequest
+	165, // 370: cdrom.db.v1.Database.UpdateAPIKey:input_type -> cdrom.db.v1.UpdateIDPAPIKeyRequest
+	166, // 371: cdrom.db.v1.Database.RotateAPIKey:input_type -> cdrom.db.v1.RotateIDPAPIKeyRequest
+	167, // 372: cdrom.db.v1.Database.DeleteAPIKey:input_type -> cdrom.db.v1.DeleteIDPAPIKeyRequest
+	169, // 373: cdrom.db.v1.Database.CreateAgentCredential:input_type -> cdrom.db.v1.CreateAgentCredentialRequest
+	170, // 374: cdrom.db.v1.Database.GetAgentCredential:input_type -> cdrom.db.v1.GetAgentCredentialRequest
+	171, // 375: cdrom.db.v1.Database.ListAgentCredentials:input_type -> cdrom.db.v1.ListAgentCredentialsRequest
+	173, // 376: cdrom.db.v1.Database.ExtendAgentCredentialExpiration:input_type -> cdrom.db.v1.ExtendAgentCredentialExpirationRequest
+	174, // 377: cdrom.db.v1.Database.RetireAgentCredential:input_type -> cdrom.db.v1.RetireAgentCredentialRequest
+	175, // 378: cdrom.db.v1.Database.RevokeAgentCredential:input_type -> cdrom.db.v1.RevokeAgentCredentialRequest
+	176, // 379: cdrom.db.v1.Database.MarkAgentCredentialSeen:input_type -> cdrom.db.v1.MarkAgentCredentialSeenRequest
+	177, // 380: cdrom.db.v1.Database.AdjustAPIKeyLockout:input_type -> cdrom.db.v1.AdjustAPIKeyLockoutRequest
+	178, // 381: cdrom.db.v1.Database.ResetAPIKeyLockout:input_type -> cdrom.db.v1.ResetIDPAPIKeyLockoutRequest
+	218, // 382: cdrom.db.v1.Database.CreateGroup:input_type -> cdrom.db.v1.CreateGroupRequest
+	219, // 383: cdrom.db.v1.Database.GetGroup:input_type -> cdrom.db.v1.GetGroupRequest
+	220, // 384: cdrom.db.v1.Database.ListGroups:input_type -> cdrom.db.v1.ListGroupsRequest
+	222, // 385: cdrom.db.v1.Database.ReplaceGroup:input_type -> cdrom.db.v1.ReplaceGroupRequest
+	223, // 386: cdrom.db.v1.Database.PatchGroupMembers:input_type -> cdrom.db.v1.PatchGroupMembersRequest
+	224, // 387: cdrom.db.v1.Database.DeleteGroup:input_type -> cdrom.db.v1.DeleteGroupRequest
+	181, // 388: cdrom.db.v1.Database.CreateServiceAccount:input_type -> cdrom.db.v1.CreateServiceAccountRequest
+	182, // 389: cdrom.db.v1.Database.GetServiceAccount:input_type -> cdrom.db.v1.GetServiceAccountRequest
+	183, // 390: cdrom.db.v1.Database.ListServiceAccounts:input_type -> cdrom.db.v1.ListServiceAccountsRequest
+	185, // 391: cdrom.db.v1.Database.UpdateServiceAccount:input_type -> cdrom.db.v1.UpdateServiceAccountRequest
+	186, // 392: cdrom.db.v1.Database.RotateServiceAccountKey:input_type -> cdrom.db.v1.RotateServiceAccountKeyRequest
+	187, // 393: cdrom.db.v1.Database.DisableServiceAccount:input_type -> cdrom.db.v1.ServiceAccountStateRequest
+	187, // 394: cdrom.db.v1.Database.EnableServiceAccount:input_type -> cdrom.db.v1.ServiceAccountStateRequest
+	188, // 395: cdrom.db.v1.Database.DeleteServiceAccount:input_type -> cdrom.db.v1.DeleteServiceAccountRequest
+	189, // 396: cdrom.db.v1.Database.RecordServiceAccountKeyAttempt:input_type -> cdrom.db.v1.RecordServiceAccountKeyAttemptRequest
+	190, // 397: cdrom.db.v1.Database.ResetServiceAccountLockout:input_type -> cdrom.db.v1.ResetServiceAccountLockoutRequest
+	192, // 398: cdrom.db.v1.Database.CreateScimKey:input_type -> cdrom.db.v1.CreateScimKeyRequest
+	193, // 399: cdrom.db.v1.Database.GetScimKey:input_type -> cdrom.db.v1.GetScimKeyRequest
+	194, // 400: cdrom.db.v1.Database.ListScimKeys:input_type -> cdrom.db.v1.ListScimKeysRequest
+	196, // 401: cdrom.db.v1.Database.UpdateScimKey:input_type -> cdrom.db.v1.UpdateScimKeyRequest
+	197, // 402: cdrom.db.v1.Database.RevokeScimKey:input_type -> cdrom.db.v1.RevokeScimKeyRequest
+	198, // 403: cdrom.db.v1.Database.ReinstateScimKey:input_type -> cdrom.db.v1.ReinstateScimKeyRequest
+	199, // 404: cdrom.db.v1.Database.BundleScimKeys:input_type -> cdrom.db.v1.BundleScimKeysRequest
+	201, // 405: cdrom.db.v1.Database.MarkScimKeyUsed:input_type -> cdrom.db.v1.MarkScimKeyUsedRequest
+	202, // 406: cdrom.db.v1.Database.PruneScimKeys:input_type -> cdrom.db.v1.PruneScimKeysRequest
+	204, // 407: cdrom.db.v1.Database.NextSecretNonce:input_type -> cdrom.db.v1.NextSecretNonceRequest
+	206, // 408: cdrom.db.v1.Database.ClaimStepOnce:input_type -> cdrom.db.v1.ClaimStepOnceRequest
+	209, // 409: cdrom.db.v1.Database.CreateRole:input_type -> cdrom.db.v1.CreateRoleRequest
+	210, // 410: cdrom.db.v1.Database.GetRole:input_type -> cdrom.db.v1.GetRoleRequest
+	211, // 411: cdrom.db.v1.Database.ListRoles:input_type -> cdrom.db.v1.ListRolesRequest
+	213, // 412: cdrom.db.v1.Database.UpdateRole:input_type -> cdrom.db.v1.UpdateRoleRequest
+	214, // 413: cdrom.db.v1.Database.DeleteRole:input_type -> cdrom.db.v1.DeleteRoleRequest
+	216, // 414: cdrom.db.v1.Database.AddRoleBinding:input_type -> cdrom.db.v1.AddRoleBindingRequest
+	225, // 415: cdrom.db.v1.Database.ListRoleBindings:input_type -> cdrom.db.v1.ListRoleBindingsRequest
+	227, // 416: cdrom.db.v1.Database.DeleteRoleBinding:input_type -> cdrom.db.v1.DeleteRoleBindingRequest
+	228, // 417: cdrom.db.v1.Database.PublishRoleChange:input_type -> cdrom.db.v1.PublishRoleChangeRequest
+	230, // 418: cdrom.db.v1.Database.CreateApprovalGroup:input_type -> cdrom.db.v1.CreateApprovalGroupRequest
+	231, // 419: cdrom.db.v1.Database.GetApprovalGroup:input_type -> cdrom.db.v1.GetApprovalGroupRequest
+	232, // 420: cdrom.db.v1.Database.ListApprovalGroups:input_type -> cdrom.db.v1.ListApprovalGroupsRequest
+	234, // 421: cdrom.db.v1.Database.UpdateApprovalGroup:input_type -> cdrom.db.v1.UpdateApprovalGroupRequest
+	235, // 422: cdrom.db.v1.Database.DeleteApprovalGroup:input_type -> cdrom.db.v1.DeleteApprovalGroupRequest
+	236, // 423: cdrom.db.v1.Database.AddApprovalGroupMember:input_type -> cdrom.db.v1.AddApprovalGroupMemberRequest
+	237, // 424: cdrom.db.v1.Database.RemoveApprovalGroupMember:input_type -> cdrom.db.v1.RemoveApprovalGroupMemberRequest
+	238, // 425: cdrom.db.v1.Database.EffectiveApprovalGroupMembers:input_type -> cdrom.db.v1.EffectiveApprovalGroupMembersRequest
+	240, // 426: cdrom.db.v1.Database.RecordObservedClaim:input_type -> cdrom.db.v1.RecordObservedClaimRequest
+	241, // 427: cdrom.db.v1.Database.ObservedClaimsFor:input_type -> cdrom.db.v1.ObservedClaimsForRequest
+	243, // 428: cdrom.db.v1.Database.CastApprovalVote:input_type -> cdrom.db.v1.CastApprovalVoteRequest
+	246, // 429: cdrom.db.v1.Database.ListApprovalVotes:input_type -> cdrom.db.v1.ListApprovalVotesRequest
+	249, // 430: cdrom.db.v1.Database.AppendAuditEvent:input_type -> cdrom.db.v1.AppendAuditEventRequest
+	250, // 431: cdrom.db.v1.Database.ListAuditEvents:input_type -> cdrom.db.v1.ListAuditEventsRequest
+	252, // 432: cdrom.db.v1.Database.PruneAuditEvents:input_type -> cdrom.db.v1.PruneAuditEventsRequest
+	254, // 433: cdrom.db.v1.Database.AcquireJobSlots:input_type -> cdrom.db.v1.AcquireJobSlotsRequest
+	256, // 434: cdrom.db.v1.Database.ReleaseJobSlots:input_type -> cdrom.db.v1.ReleaseJobSlotsRequest
+	258, // 435: cdrom.db.v1.Database.GetQueueStatus:input_type -> cdrom.db.v1.GetQueueStatusRequest
+	259, // 436: cdrom.db.v1.Database.ReconcileConcurrency:input_type -> cdrom.db.v1.ReconcileConcurrencyRequest
+	266, // 437: cdrom.db.v1.Database.ListConcurrencyLimits:input_type -> cdrom.db.v1.ListConcurrencyLimitsRequest
+	268, // 438: cdrom.db.v1.Database.CreateConcurrencyLimit:input_type -> cdrom.db.v1.CreateConcurrencyLimitRequest
+	269, // 439: cdrom.db.v1.Database.UpdateConcurrencyLimit:input_type -> cdrom.db.v1.UpdateConcurrencyLimitRequest
+	270, // 440: cdrom.db.v1.Database.DeleteConcurrencyLimit:input_type -> cdrom.db.v1.DeleteConcurrencyLimitRequest
+	272, // 441: cdrom.db.v1.Database.ListSSHKnownHosts:input_type -> cdrom.db.v1.ListSSHKnownHostsRequest
+	274, // 442: cdrom.db.v1.Database.CreateSSHKnownHost:input_type -> cdrom.db.v1.CreateSSHKnownHostRequest
+	275, // 443: cdrom.db.v1.Database.DeleteSSHKnownHost:input_type -> cdrom.db.v1.DeleteSSHKnownHostRequest
+	278, // 444: cdrom.db.v1.Database.ListSourceCredentials:input_type -> cdrom.db.v1.ListSourceCredentialsRequest
+	280, // 445: cdrom.db.v1.Database.CreateSourceCredential:input_type -> cdrom.db.v1.CreateSourceCredentialRequest
+	281, // 446: cdrom.db.v1.Database.GetSourceCredential:input_type -> cdrom.db.v1.GetSourceCredentialRequest
+	282, // 447: cdrom.db.v1.Database.UpdateSourceCredential:input_type -> cdrom.db.v1.UpdateSourceCredentialRequest
+	283, // 448: cdrom.db.v1.Database.DeleteSourceCredential:input_type -> cdrom.db.v1.DeleteSourceCredentialRequest
+	286, // 449: cdrom.db.v1.Database.AttachPipelineSource:input_type -> cdrom.db.v1.AttachPipelineSourceRequest
+	287, // 450: cdrom.db.v1.Database.GetPipelineSource:input_type -> cdrom.db.v1.GetPipelineSourceRequest
+	288, // 451: cdrom.db.v1.Database.ListPipelineSources:input_type -> cdrom.db.v1.ListPipelineSourcesRequest
+	290, // 452: cdrom.db.v1.Database.CountSourcesByCredential:input_type -> cdrom.db.v1.CountSourcesByCredentialRequest
+	294, // 453: cdrom.db.v1.Database.SetPipelineSourceState:input_type -> cdrom.db.v1.SetPipelineSourceStateRequest
+	292, // 454: cdrom.db.v1.Database.GetPipelineSourceState:input_type -> cdrom.db.v1.GetPipelineSourceStateRequest
+	293, // 455: cdrom.db.v1.Database.DetachPipelineSource:input_type -> cdrom.db.v1.DetachPipelineSourceRequest
+	118, // 456: cdrom.db.v1.Database.CreateEnvironment:input_type -> cdrom.db.v1.CreateEnvironmentRequest
+	119, // 457: cdrom.db.v1.Database.GetEnvironment:input_type -> cdrom.db.v1.GetEnvironmentRequest
+	120, // 458: cdrom.db.v1.Database.ListEnvironments:input_type -> cdrom.db.v1.ListEnvironmentsRequest
+	130, // 459: cdrom.db.v1.Database.RestoreEnvironment:input_type -> cdrom.db.v1.RestoreEnvironmentRequest
+	131, // 460: cdrom.db.v1.Database.GetDeletedEnvironment:input_type -> cdrom.db.v1.GetDeletedEnvironmentRequest
+	122, // 461: cdrom.db.v1.Database.ReorderEnvironments:input_type -> cdrom.db.v1.ReorderEnvironmentsRequest
+	124, // 462: cdrom.db.v1.Database.Overview:input_type -> cdrom.db.v1.OverviewRequest
+	123, // 463: cdrom.db.v1.Database.UpdateEnvironment:input_type -> cdrom.db.v1.UpdateEnvironmentRequest
+	129, // 464: cdrom.db.v1.Database.DeleteEnvironment:input_type -> cdrom.db.v1.DeleteEnvironmentRequest
+	132, // 465: cdrom.db.v1.Database.ListAgentsByEnvironment:input_type -> cdrom.db.v1.ListAgentsByEnvironmentRequest
+	133, // 466: cdrom.db.v1.Database.ProceedJob:input_type -> cdrom.db.v1.ProceedJobRequest
+	136, // 467: cdrom.db.v1.Database.CreateAgentGroup:input_type -> cdrom.db.v1.CreateAgentGroupRequest
+	137, // 468: cdrom.db.v1.Database.GetAgentGroup:input_type -> cdrom.db.v1.GetAgentGroupRequest
+	138, // 469: cdrom.db.v1.Database.ListAgentGroups:input_type -> cdrom.db.v1.ListAgentGroupsRequest
+	140, // 470: cdrom.db.v1.Database.UpdateAgentGroup:input_type -> cdrom.db.v1.UpdateAgentGroupRequest
+	141, // 471: cdrom.db.v1.Database.DeleteAgentGroup:input_type -> cdrom.db.v1.DeleteAgentGroupRequest
+	296, // 472: cdrom.db.v1.Database.AllocateStorageObject:input_type -> cdrom.db.v1.AllocateStorageObjectRequest
+	297, // 473: cdrom.db.v1.Database.ConfirmStorageObject:input_type -> cdrom.db.v1.ConfirmStorageObjectRequest
+	298, // 474: cdrom.db.v1.Database.GetStorageObject:input_type -> cdrom.db.v1.GetStorageObjectRequest
+	299, // 475: cdrom.db.v1.Database.ListStorageObjects:input_type -> cdrom.db.v1.ListStorageObjectsRequest
+	301, // 476: cdrom.db.v1.Database.TouchStorageObject:input_type -> cdrom.db.v1.TouchStorageObjectRequest
+	302, // 477: cdrom.db.v1.Database.SyncLogSize:input_type -> cdrom.db.v1.SyncLogSizeRequest
+	303, // 478: cdrom.db.v1.Database.DeleteStorageObject:input_type -> cdrom.db.v1.DeleteStorageObjectRequest
+	304, // 479: cdrom.db.v1.Database.ResolvePackageReference:input_type -> cdrom.db.v1.ResolvePackageReferenceRequest
+	16,  // 480: cdrom.db.v1.Database.CreatePipeline:output_type -> cdrom.db.v1.Pipeline
+	16,  // 481: cdrom.db.v1.Database.GetPipeline:output_type -> cdrom.db.v1.Pipeline
+	21,  // 482: cdrom.db.v1.Database.ListPipelines:output_type -> cdrom.db.v1.ListPipelinesResponse
+	16,  // 483: cdrom.db.v1.Database.UpdatePipeline:output_type -> cdrom.db.v1.Pipeline
+	348, // 484: cdrom.db.v1.Database.DeletePipeline:output_type -> google.protobuf.Empty
+	16,  // 485: cdrom.db.v1.Database.RestorePipeline:output_type -> cdrom.db.v1.Pipeline
+	16,  // 486: cdrom.db.v1.Database.GetDeletedPipeline:output_type -> cdrom.db.v1.Pipeline
+	34,  // 487: cdrom.db.v1.Database.TriggerRun:output_type -> cdrom.db.v1.TriggerRunResponse
+	32,  // 488: cdrom.db.v1.Database.CreateRun:output_type -> cdrom.db.v1.CreateRunResponse
+	26,  // 489: cdrom.db.v1.Database.GetRun:output_type -> cdrom.db.v1.PipelineRun
+	37,  // 490: cdrom.db.v1.Database.ListRuns:output_type -> cdrom.db.v1.ListRunsResponse
+	26,  // 491: cdrom.db.v1.Database.PreviousSuccessfulRun:output_type -> cdrom.db.v1.PipelineRun
+	26,  // 492: cdrom.db.v1.Database.LatestRollbackRun:output_type -> cdrom.db.v1.PipelineRun
+	30,  // 493: cdrom.db.v1.Database.RestartRun:output_type -> cdrom.db.v1.RestartRunResponse
+	26,  // 494: cdrom.db.v1.Database.UpdateRun:output_type -> cdrom.db.v1.PipelineRun
+	41,  // 495: cdrom.db.v1.Database.ListPipelineVersions:output_type -> cdrom.db.v1.ListPipelineVersionsResponse
+	39,  // 496: cdrom.db.v1.Database.GetPipelineVersion:output_type -> cdrom.db.v1.PipelineVersion
+	50,  // 497: cdrom.db.v1.Database.CreateJob:output_type -> cdrom.db.v1.Job
+	50,  // 498: cdrom.db.v1.Database.GetJob:output_type -> cdrom.db.v1.Job
+	55,  // 499: cdrom.db.v1.Database.ListJobs:output_type -> cdrom.db.v1.ListJobsResponse
+	55,  // 500: cdrom.db.v1.Database.ListRetriableJobs:output_type -> cdrom.db.v1.ListJobsResponse
+	50,  // 501: cdrom.db.v1.Database.UpdateJob:output_type -> cdrom.db.v1.Job
+	348, // 502: cdrom.db.v1.Database.DeleteJob:output_type -> google.protobuf.Empty
+	108, // 503: cdrom.db.v1.Database.ClaimJobRetry:output_type -> cdrom.db.v1.ClaimJobRetryResponse
+	50,  // 504: cdrom.db.v1.Database.RerunJob:output_type -> cdrom.db.v1.Job
+	59,  // 505: cdrom.db.v1.Database.ReapJob:output_type -> cdrom.db.v1.ReapJobResponse
+	61,  // 506: cdrom.db.v1.Database.CancelJob:output_type -> cdrom.db.v1.CancelJobResponse
+	63,  // 507: cdrom.db.v1.Database.SkipJob:output_type -> cdrom.db.v1.SkipJobResponse
+	65,  // 508: cdrom.db.v1.Database.ClaimJob:output_type -> cdrom.db.v1.ClaimJobResponse
+	55,  // 509: cdrom.db.v1.Database.ListPendingByGroup:output_type -> cdrom.db.v1.ListJobsResponse
+	70,  // 510: cdrom.db.v1.Database.StartJobExecution:output_type -> cdrom.db.v1.StartJobExecutionResponse
+	72,  // 511: cdrom.db.v1.Database.ListJobExecutions:output_type -> cdrom.db.v1.ListJobExecutionsResponse
+	67,  // 512: cdrom.db.v1.Database.UpdateJobExecution:output_type -> cdrom.db.v1.JobExecution
+	348, // 513: cdrom.db.v1.Database.AbandonAgentExecutions:output_type -> google.protobuf.Empty
+	76,  // 514: cdrom.db.v1.Database.DiscoverAgentExecutions:output_type -> cdrom.db.v1.DiscoverAgentExecutionsResponse
+	78,  // 515: cdrom.db.v1.Database.FailOrphanExecution:output_type -> cdrom.db.v1.FailOrphanExecutionResponse
+	80,  // 516: cdrom.db.v1.Database.ParkExecution:output_type -> cdrom.db.v1.ParkExecutionResponse
+	82,  // 517: cdrom.db.v1.Database.ResumeExecution:output_type -> cdrom.db.v1.ResumeExecutionResponse
+	348, // 518: cdrom.db.v1.Database.ReportStepCompletion:output_type -> google.protobuf.Empty
+	86,  // 519: cdrom.db.v1.Database.CheckStepBarrier:output_type -> cdrom.db.v1.CheckStepBarrierResponse
+	88,  // 520: cdrom.db.v1.Database.ResolveApproval:output_type -> cdrom.db.v1.ResolveApprovalResponse
+	90,  // 521: cdrom.db.v1.Database.SynthesizeLeadingEdgeGate:output_type -> cdrom.db.v1.SynthesizeLeadingEdgeGateResponse
+	98,  // 522: cdrom.db.v1.Database.PublishAssignment:output_type -> cdrom.db.v1.PublishEventResponse
+	98,  // 523: cdrom.db.v1.Database.PublishCancel:output_type -> cdrom.db.v1.PublishEventResponse
+	98,  // 524: cdrom.db.v1.Database.PublishJobStatus:output_type -> cdrom.db.v1.PublishEventResponse
+	98,  // 525: cdrom.db.v1.Database.PublishRunStatus:output_type -> cdrom.db.v1.PublishEventResponse
+	98,  // 526: cdrom.db.v1.Database.PublishAgentEvent:output_type -> cdrom.db.v1.PublishEventResponse
+	98,  // 527: cdrom.db.v1.Database.PublishLogUpdated:output_type -> cdrom.db.v1.PublishEventResponse
+	100, // 528: cdrom.db.v1.Database.TailEvents:output_type -> cdrom.db.v1.TailEventsResponse
+	102, // 529: cdrom.db.v1.Database.AcquireLease:output_type -> cdrom.db.v1.AcquireLeaseResponse
+	348, // 530: cdrom.db.v1.Database.ReleaseLease:output_type -> google.protobuf.Empty
+	105, // 531: cdrom.db.v1.Database.GetLease:output_type -> cdrom.db.v1.Lease
+	110, // 532: cdrom.db.v1.Database.RegisterAgent:output_type -> cdrom.db.v1.Agent
+	110, // 533: cdrom.db.v1.Database.GetAgent:output_type -> cdrom.db.v1.Agent
+	114, // 534: cdrom.db.v1.Database.ListAgents:output_type -> cdrom.db.v1.ListAgentsResponse
+	110, // 535: cdrom.db.v1.Database.HeartbeatAgent:output_type -> cdrom.db.v1.Agent
+	348, // 536: cdrom.db.v1.Database.DeleteAgent:output_type -> google.protobuf.Empty
+	144, // 537: cdrom.db.v1.Database.ListIDPSigningKeys:output_type -> cdrom.db.v1.ListIDPSigningKeysResponse
+	348, // 538: cdrom.db.v1.Database.SetIDPSigningKeys:output_type -> google.protobuf.Empty
+	348, // 539: cdrom.db.v1.Database.StoreIDPAuthCode:output_type -> google.protobuf.Empty
+	146, // 540: cdrom.db.v1.Database.ConsumeIDPAuthCode:output_type -> cdrom.db.v1.IDPAuthCode
+	348, // 541: cdrom.db.v1.Database.PruneIDPAuthCodes:output_type -> google.protobuf.Empty
+	150, // 542: cdrom.db.v1.Database.CreateUser:output_type -> cdrom.db.v1.IDPUser
+	150, // 543: cdrom.db.v1.Database.GetIDPUser:output_type -> cdrom.db.v1.IDPUser
+	154, // 544: cdrom.db.v1.Database.ListIDPUsers:output_type -> cdrom.db.v1.ListIDPUsersResponse
+	154, // 545: cdrom.db.v1.Database.CountIDPUsers:output_type -> cdrom.db.v1.ListIDPUsersResponse
+	150, // 546: cdrom.db.v1.Database.UpdateIDPUser:output_type -> cdrom.db.v1.IDPUser
+	150, // 547: cdrom.db.v1.Database.ReplaceIDPUserProfile:output_type -> cdrom.db.v1.IDPUser
+	150, // 548: cdrom.db.v1.Database.DeleteIDPUser:output_type -> cdrom.db.v1.IDPUser
+	150, // 549: cdrom.db.v1.Database.ActivateIDPUser:output_type -> cdrom.db.v1.IDPUser
+	150, // 550: cdrom.db.v1.Database.DeactivateIDPUser:output_type -> cdrom.db.v1.IDPUser
+	150, // 551: cdrom.db.v1.Database.ReactivateIDPUser:output_type -> cdrom.db.v1.IDPUser
+	150, // 552: cdrom.db.v1.Database.ExpireTemporaryPassword:output_type -> cdrom.db.v1.IDPUser
+	160, // 553: cdrom.db.v1.Database.CreateAPIKey:output_type -> cdrom.db.v1.IDPAPIKey
+	160, // 554: cdrom.db.v1.Database.GetAPIKey:output_type -> cdrom.db.v1.IDPAPIKey
+	164, // 555: cdrom.db.v1.Database.ListAPIKeys:output_type -> cdrom.db.v1.ListIDPAPIKeysResponse
+	160, // 556: cdrom.db.v1.Database.UpdateAPIKey:output_type -> cdrom.db.v1.IDPAPIKey
+	160, // 557: cdrom.db.v1.Database.RotateAPIKey:output_type -> cdrom.db.v1.IDPAPIKey
+	348, // 558: cdrom.db.v1.Database.DeleteAPIKey:output_type -> google.protobuf.Empty
+	168, // 559: cdrom.db.v1.Database.CreateAgentCredential:output_type -> cdrom.db.v1.AgentCredential
+	168, // 560: cdrom.db.v1.Database.GetAgentCredential:output_type -> cdrom.db.v1.AgentCredential
+	172, // 561: cdrom.db.v1.Database.ListAgentCredentials:output_type -> cdrom.db.v1.ListAgentCredentialsResponse
+	168, // 562: cdrom.db.v1.Database.ExtendAgentCredentialExpiration:output_type -> cdrom.db.v1.AgentCredential
+	168, // 563: cdrom.db.v1.Database.RetireAgentCredential:output_type -> cdrom.db.v1.AgentCredential
+	168, // 564: cdrom.db.v1.Database.RevokeAgentCredential:output_type -> cdrom.db.v1.AgentCredential
+	348, // 565: cdrom.db.v1.Database.MarkAgentCredentialSeen:output_type -> google.protobuf.Empty
+	150, // 566: cdrom.db.v1.Database.AdjustAPIKeyLockout:output_type -> cdrom.db.v1.IDPUser
+	348, // 567: cdrom.db.v1.Database.ResetAPIKeyLockout:output_type -> google.protobuf.Empty
+	217, // 568: cdrom.db.v1.Database.CreateGroup:output_type -> cdrom.db.v1.IDPGroup
+	217, // 569: cdrom.db.v1.Database.GetGroup:output_type -> cdrom.db.v1.IDPGroup
+	221, // 570: cdrom.db.v1.Database.ListGroups:output_type -> cdrom.db.v1.ListGroupsResponse
+	217, // 571: cdrom.db.v1.Database.ReplaceGroup:output_type -> cdrom.db.v1.IDPGroup
+	217, // 572: cdrom.db.v1.Database.PatchGroupMembers:output_type -> cdrom.db.v1.IDPGroup
+	348, // 573: cdrom.db.v1.Database.DeleteGroup:output_type -> google.protobuf.Empty
+	180, // 574: cdrom.db.v1.Database.CreateServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
+	180, // 575: cdrom.db.v1.Database.GetServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
+	184, // 576: cdrom.db.v1.Database.ListServiceAccounts:output_type -> cdrom.db.v1.ListServiceAccountsResponse
+	180, // 577: cdrom.db.v1.Database.UpdateServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
+	180, // 578: cdrom.db.v1.Database.RotateServiceAccountKey:output_type -> cdrom.db.v1.ServiceAccount
+	180, // 579: cdrom.db.v1.Database.DisableServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
+	180, // 580: cdrom.db.v1.Database.EnableServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
+	180, // 581: cdrom.db.v1.Database.DeleteServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
+	180, // 582: cdrom.db.v1.Database.RecordServiceAccountKeyAttempt:output_type -> cdrom.db.v1.ServiceAccount
+	348, // 583: cdrom.db.v1.Database.ResetServiceAccountLockout:output_type -> google.protobuf.Empty
+	191, // 584: cdrom.db.v1.Database.CreateScimKey:output_type -> cdrom.db.v1.ScimKey
+	191, // 585: cdrom.db.v1.Database.GetScimKey:output_type -> cdrom.db.v1.ScimKey
+	195, // 586: cdrom.db.v1.Database.ListScimKeys:output_type -> cdrom.db.v1.ListScimKeysResponse
+	191, // 587: cdrom.db.v1.Database.UpdateScimKey:output_type -> cdrom.db.v1.ScimKey
+	191, // 588: cdrom.db.v1.Database.RevokeScimKey:output_type -> cdrom.db.v1.ScimKey
+	191, // 589: cdrom.db.v1.Database.ReinstateScimKey:output_type -> cdrom.db.v1.ScimKey
+	200, // 590: cdrom.db.v1.Database.BundleScimKeys:output_type -> cdrom.db.v1.BundleScimKeysResponse
+	348, // 591: cdrom.db.v1.Database.MarkScimKeyUsed:output_type -> google.protobuf.Empty
+	203, // 592: cdrom.db.v1.Database.PruneScimKeys:output_type -> cdrom.db.v1.PruneScimKeysResponse
+	205, // 593: cdrom.db.v1.Database.NextSecretNonce:output_type -> cdrom.db.v1.NextSecretNonceResponse
+	207, // 594: cdrom.db.v1.Database.ClaimStepOnce:output_type -> cdrom.db.v1.ClaimStepOnceResponse
+	208, // 595: cdrom.db.v1.Database.CreateRole:output_type -> cdrom.db.v1.Role
+	208, // 596: cdrom.db.v1.Database.GetRole:output_type -> cdrom.db.v1.Role
+	212, // 597: cdrom.db.v1.Database.ListRoles:output_type -> cdrom.db.v1.ListRolesResponse
+	208, // 598: cdrom.db.v1.Database.UpdateRole:output_type -> cdrom.db.v1.Role
+	348, // 599: cdrom.db.v1.Database.DeleteRole:output_type -> google.protobuf.Empty
+	215, // 600: cdrom.db.v1.Database.AddRoleBinding:output_type -> cdrom.db.v1.RoleBinding
+	226, // 601: cdrom.db.v1.Database.ListRoleBindings:output_type -> cdrom.db.v1.ListRoleBindingsResponse
+	348, // 602: cdrom.db.v1.Database.DeleteRoleBinding:output_type -> google.protobuf.Empty
+	98,  // 603: cdrom.db.v1.Database.PublishRoleChange:output_type -> cdrom.db.v1.PublishEventResponse
+	229, // 604: cdrom.db.v1.Database.CreateApprovalGroup:output_type -> cdrom.db.v1.ApprovalGroup
+	229, // 605: cdrom.db.v1.Database.GetApprovalGroup:output_type -> cdrom.db.v1.ApprovalGroup
+	233, // 606: cdrom.db.v1.Database.ListApprovalGroups:output_type -> cdrom.db.v1.ListApprovalGroupsResponse
+	229, // 607: cdrom.db.v1.Database.UpdateApprovalGroup:output_type -> cdrom.db.v1.ApprovalGroup
+	348, // 608: cdrom.db.v1.Database.DeleteApprovalGroup:output_type -> google.protobuf.Empty
+	229, // 609: cdrom.db.v1.Database.AddApprovalGroupMember:output_type -> cdrom.db.v1.ApprovalGroup
+	229, // 610: cdrom.db.v1.Database.RemoveApprovalGroupMember:output_type -> cdrom.db.v1.ApprovalGroup
+	239, // 611: cdrom.db.v1.Database.EffectiveApprovalGroupMembers:output_type -> cdrom.db.v1.EffectiveApprovalGroupMembersResponse
+	348, // 612: cdrom.db.v1.Database.RecordObservedClaim:output_type -> google.protobuf.Empty
+	242, // 613: cdrom.db.v1.Database.ObservedClaimsFor:output_type -> cdrom.db.v1.ObservedClaimsForResponse
+	245, // 614: cdrom.db.v1.Database.CastApprovalVote:output_type -> cdrom.db.v1.CastApprovalVoteResponse
+	247, // 615: cdrom.db.v1.Database.ListApprovalVotes:output_type -> cdrom.db.v1.ListApprovalVotesResponse
+	248, // 616: cdrom.db.v1.Database.AppendAuditEvent:output_type -> cdrom.db.v1.AuditEvent
+	251, // 617: cdrom.db.v1.Database.ListAuditEvents:output_type -> cdrom.db.v1.ListAuditEventsResponse
+	253, // 618: cdrom.db.v1.Database.PruneAuditEvents:output_type -> cdrom.db.v1.PruneAuditEventsResponse
+	255, // 619: cdrom.db.v1.Database.AcquireJobSlots:output_type -> cdrom.db.v1.AcquireJobSlotsResponse
+	257, // 620: cdrom.db.v1.Database.ReleaseJobSlots:output_type -> cdrom.db.v1.ReleaseJobSlotsResponse
+	264, // 621: cdrom.db.v1.Database.GetQueueStatus:output_type -> cdrom.db.v1.QueueStatus
+	260, // 622: cdrom.db.v1.Database.ReconcileConcurrency:output_type -> cdrom.db.v1.ReconcileConcurrencyResponse
+	267, // 623: cdrom.db.v1.Database.ListConcurrencyLimits:output_type -> cdrom.db.v1.ListConcurrencyLimitsResponse
+	265, // 624: cdrom.db.v1.Database.CreateConcurrencyLimit:output_type -> cdrom.db.v1.ConcurrencyLimit
+	265, // 625: cdrom.db.v1.Database.UpdateConcurrencyLimit:output_type -> cdrom.db.v1.ConcurrencyLimit
+	348, // 626: cdrom.db.v1.Database.DeleteConcurrencyLimit:output_type -> google.protobuf.Empty
+	273, // 627: cdrom.db.v1.Database.ListSSHKnownHosts:output_type -> cdrom.db.v1.ListSSHKnownHostsResponse
+	271, // 628: cdrom.db.v1.Database.CreateSSHKnownHost:output_type -> cdrom.db.v1.SSHKnownHost
+	348, // 629: cdrom.db.v1.Database.DeleteSSHKnownHost:output_type -> google.protobuf.Empty
+	279, // 630: cdrom.db.v1.Database.ListSourceCredentials:output_type -> cdrom.db.v1.ListSourceCredentialsResponse
+	277, // 631: cdrom.db.v1.Database.CreateSourceCredential:output_type -> cdrom.db.v1.SourceCredential
+	277, // 632: cdrom.db.v1.Database.GetSourceCredential:output_type -> cdrom.db.v1.SourceCredential
+	277, // 633: cdrom.db.v1.Database.UpdateSourceCredential:output_type -> cdrom.db.v1.SourceCredential
+	348, // 634: cdrom.db.v1.Database.DeleteSourceCredential:output_type -> google.protobuf.Empty
+	284, // 635: cdrom.db.v1.Database.AttachPipelineSource:output_type -> cdrom.db.v1.PipelineSource
+	284, // 636: cdrom.db.v1.Database.GetPipelineSource:output_type -> cdrom.db.v1.PipelineSource
+	289, // 637: cdrom.db.v1.Database.ListPipelineSources:output_type -> cdrom.db.v1.ListPipelineSourcesResponse
+	291, // 638: cdrom.db.v1.Database.CountSourcesByCredential:output_type -> cdrom.db.v1.CountSourcesByCredentialResponse
+	285, // 639: cdrom.db.v1.Database.SetPipelineSourceState:output_type -> cdrom.db.v1.PipelineSourceState
+	285, // 640: cdrom.db.v1.Database.GetPipelineSourceState:output_type -> cdrom.db.v1.PipelineSourceState
+	348, // 641: cdrom.db.v1.Database.DetachPipelineSource:output_type -> google.protobuf.Empty
+	117, // 642: cdrom.db.v1.Database.CreateEnvironment:output_type -> cdrom.db.v1.Environment
+	117, // 643: cdrom.db.v1.Database.GetEnvironment:output_type -> cdrom.db.v1.Environment
+	121, // 644: cdrom.db.v1.Database.ListEnvironments:output_type -> cdrom.db.v1.ListEnvironmentsResponse
+	117, // 645: cdrom.db.v1.Database.RestoreEnvironment:output_type -> cdrom.db.v1.Environment
+	117, // 646: cdrom.db.v1.Database.GetDeletedEnvironment:output_type -> cdrom.db.v1.Environment
+	121, // 647: cdrom.db.v1.Database.ReorderEnvironments:output_type -> cdrom.db.v1.ListEnvironmentsResponse
+	128, // 648: cdrom.db.v1.Database.Overview:output_type -> cdrom.db.v1.OverviewResponse
+	117, // 649: cdrom.db.v1.Database.UpdateEnvironment:output_type -> cdrom.db.v1.Environment
+	348, // 650: cdrom.db.v1.Database.DeleteEnvironment:output_type -> google.protobuf.Empty
+	114, // 651: cdrom.db.v1.Database.ListAgentsByEnvironment:output_type -> cdrom.db.v1.ListAgentsResponse
+	134, // 652: cdrom.db.v1.Database.ProceedJob:output_type -> cdrom.db.v1.ProceedJobResponse
+	135, // 653: cdrom.db.v1.Database.CreateAgentGroup:output_type -> cdrom.db.v1.AgentGroup
+	135, // 654: cdrom.db.v1.Database.GetAgentGroup:output_type -> cdrom.db.v1.AgentGroup
+	139, // 655: cdrom.db.v1.Database.ListAgentGroups:output_type -> cdrom.db.v1.ListAgentGroupsResponse
+	135, // 656: cdrom.db.v1.Database.UpdateAgentGroup:output_type -> cdrom.db.v1.AgentGroup
+	348, // 657: cdrom.db.v1.Database.DeleteAgentGroup:output_type -> google.protobuf.Empty
+	295, // 658: cdrom.db.v1.Database.AllocateStorageObject:output_type -> cdrom.db.v1.StorageObject
+	295, // 659: cdrom.db.v1.Database.ConfirmStorageObject:output_type -> cdrom.db.v1.StorageObject
+	295, // 660: cdrom.db.v1.Database.GetStorageObject:output_type -> cdrom.db.v1.StorageObject
+	300, // 661: cdrom.db.v1.Database.ListStorageObjects:output_type -> cdrom.db.v1.ListStorageObjectsResponse
+	295, // 662: cdrom.db.v1.Database.TouchStorageObject:output_type -> cdrom.db.v1.StorageObject
+	295, // 663: cdrom.db.v1.Database.SyncLogSize:output_type -> cdrom.db.v1.StorageObject
+	348, // 664: cdrom.db.v1.Database.DeleteStorageObject:output_type -> google.protobuf.Empty
+	295, // 665: cdrom.db.v1.Database.ResolvePackageReference:output_type -> cdrom.db.v1.StorageObject
+	480, // [480:666] is the sub-list for method output_type
+	294, // [294:480] is the sub-list for method input_type
+	294, // [294:294] is the sub-list for extension type_name
+	294, // [294:294] is the sub-list for extension extendee
+	0,   // [0:294] is the sub-list for field type_name
 }
 
 func init() { file_cdrom_db_v1_db_proto_init() }
@@ -24846,15 +24952,15 @@ func file_cdrom_db_v1_db_proto_init() {
 	if File_cdrom_db_v1_db_proto != nil {
 		return
 	}
-	file_cdrom_db_v1_db_proto_msgTypes[147].OneofWrappers = []any{}
-	file_cdrom_db_v1_db_proto_msgTypes[260].OneofWrappers = []any{}
+	file_cdrom_db_v1_db_proto_msgTypes[148].OneofWrappers = []any{}
+	file_cdrom_db_v1_db_proto_msgTypes[261].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cdrom_db_v1_db_proto_rawDesc), len(file_cdrom_db_v1_db_proto_rawDesc)),
 			NumEnums:      8,
-			NumMessages:   336,
+			NumMessages:   337,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

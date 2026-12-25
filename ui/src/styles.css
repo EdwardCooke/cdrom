@@ -291,10 +291,9 @@ h2 { font-size: 16px; margin: 0; }
    that run's logs. */
 .overview-controls { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
 .overview-controls .list-search { max-width: 320px; }
-.overview-modes { display: flex; gap: 4px; margin-inline-start: auto; }
-.overview-mode { padding: 5px 12px; border: 1px solid var(--app-border); border-radius: 16px; background: transparent; color: var(--app-text-muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
-.overview-mode:hover { background: var(--app-chip-bg); color: var(--app-text); }
-.overview-mode.active { background: var(--app-accent-bg); border-color: var(--app-accent); color: var(--app-accent-strong); }
+.overview-dropdowns { display: flex; gap: 16px; margin-inline-start: auto; flex-wrap: wrap; }
+.overview-control-label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--app-text-muted); }
+.overview-control-label .select-picker-anchor { min-width: 180px; }
 .overview-table-wrap { overflow-x: auto; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-surface); }
 .overview-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .overview-table th, .overview-table td { padding: 10px 14px; border-bottom: 1px solid var(--app-border); text-align: left; vertical-align: middle; }
@@ -303,10 +302,32 @@ h2 { font-size: 16px; margin: 0; }
 .overview-table tbody th { font-weight: 600; white-space: nowrap; }
 .overview-table tbody th a { color: var(--app-text); text-decoration: none; }
 .overview-table tbody th a:hover { color: var(--app-accent-strong); text-decoration: underline; }
-.overview-cell { min-width: 160px; }
-.overview-cell-button { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--app-text); font: inherit; text-align: left; cursor: pointer; }
-.overview-cell-button:hover .overview-release { color: var(--app-accent-strong); text-decoration: underline; }
-.overview-release { font-size: 12px; color: var(--app-text-muted); overflow-wrap: anywhere; }
+.overview-cell { min-width: 170px; }
+/* A state-tinted TILE per cell: background encodes the state (matching the
+   status-chips palette), stacking state text, release name, and completion
+   time. Clicking navigates to the run's logs. */
+.overview-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 8px 10px; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-chip-bg); color: var(--app-text); font: inherit; text-align: left; cursor: pointer; }
+.overview-tile-static { cursor: default; }
+.overview-tile:hover:not(.overview-tile-static) { border-color: var(--app-accent); }
+.overview-tile:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 1px; }
+.overview-tile-state { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+.overview-tile-release { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.overview-tile-time { font-size: 11px; color: var(--app-text-muted); }
+.overview-tile-running { background: #fff8c5; border-color: #d29922; }
+.overview-tile-running .overview-tile-state { color: #9a6700; }
+[data-component='ThemeProvider'][data-color-mode='dark'] .overview-tile-running { background: rgba(210, 153, 34, 0.16); }
+[data-component='ThemeProvider'][data-color-mode='dark'] .overview-tile-running .overview-tile-state { color: #d29922; }
+@media (prefers-color-scheme: dark) {
+  [data-component='ThemeProvider'][data-color-mode='auto'] .overview-tile-running { background: rgba(210, 153, 34, 0.16); }
+  [data-component='ThemeProvider'][data-color-mode='auto'] .overview-tile-running .overview-tile-state { color: #d29922; }
+}
+.overview-tile-deployed { background: var(--app-accent-bg); border-color: var(--app-accent); }
+.overview-tile-deployed .overview-tile-state { color: var(--app-accent-strong); }
+.overview-tile-failed { background: var(--app-error-bg); border-color: var(--app-error); }
+.overview-tile-failed .overview-tile-state { color: var(--app-error-strong); }
+.overview-tile-gated { background: var(--app-gate-bg); border-color: var(--app-gate); }
+.overview-tile-gated .overview-tile-state { color: var(--app-gate); }
+.overview-tile-idle { background: transparent; border-color: transparent; color: var(--app-text-faint); }
 /* The pipeline view's description line, under the name: muted body text with
    the same quiet pencil affordance; the placeholder keeps the line present
    (and editable) when no description is set. */

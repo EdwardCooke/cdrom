@@ -7,6 +7,7 @@ import (
 
 	dbpb "cdrom/internal/gen/cdrom/db/v1"
 	"cdrom/internal/models"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // Overview builds the deployment board in one shot: every environment
@@ -17,7 +18,7 @@ import (
 //
 // Classification mirrors the board's long-standing rule: walk a column's
 // runs newest-first (by started_at) and take the first DECISIVE one —
-// running → deploying, gated (awaiting_approval / awaiting_proceed /
+// running → running, gated (awaiting_approval / awaiting_proceed /
 // parked) → gated, failed / timed_out → failed, succeeded → deployed.
 // Pending, cancelled, and skipped runs are walked past (an older deployed
 // release still stands); no decisive run → idle. Columns are the real
@@ -109,11 +110,15 @@ func overviewColumns(environments []models.Environment, jobs []models.Job) []str
 }
 
 // overviewClassify classifies one pipeline's jobs in one column into a cell
-// state, walking the column's runs newest-first until a decisive one.
+// state, walking the column's runs newest-first and collecting EVERY decisive
+// run (newest first). The first decisive run is the headline (state/run);
+// the rest ride along as candidates, so the UI can surface a lower-priority
+// state (e.g. the last deployed release under a gate) without re-fetching.
 func overviewClassify(column string, pipelineJobs []models.Job, runsByID map[uint]*models.PipelineRun) *dbpb.OverviewCell {
 	type runBucket struct {
 		run      *models.PipelineRun
 		statuses []models.JobStatus
+		jobs     []models.Job
 	}
 	buckets := make(map[uint]*runBucket)
 	for _, job := range pipelineJobs {
@@ -132,6 +137,7 @@ func overviewClassify(column string, pipelineJobs []models.Job, runsByID map[uin
 			buckets[*job.RunID] = bucket
 		}
 		bucket.statuses = append(bucket.statuses, job.Status)
+		bucket.jobs = append(bucket.jobs, job)
 	}
 	ordered := make([]*runBucket, 0, len(buckets))
 	for _, bucket := range buckets {
@@ -140,11 +146,12 @@ func overviewClassify(column string, pipelineJobs []models.Job, runsByID map[uin
 	sort.SliceStable(ordered, func(i, j int) bool {
 		return overviewRunStartedAt(ordered[i].run).After(overviewRunStartedAt(ordered[j].run))
 	})
+	candidates := make([]*dbpb.OverviewCandidate, 0, len(ordered))
 	for _, bucket := range ordered {
 		state := ""
 		switch {
 		case overviewAnyStatus(bucket.statuses, models.JobStatusRunning):
-			state = "deploying"
+			state = "running"
 		case overviewAnyStatus(bucket.statuses, models.JobStatusAwaitingApproval, models.JobStatusAwaitingProceed, models.JobStatusParked):
 			state = "gated"
 		case overviewAnyStatus(bucket.statuses, models.JobStatusFailed, models.JobStatusTimedOut):
@@ -153,11 +160,29 @@ func overviewClassify(column string, pipelineJobs []models.Job, runsByID map[uin
 			state = "deployed"
 		}
 		if state != "" {
-			return &dbpb.OverviewCell{Environment: column, State: state, Run: toProtoRun(bucket.run)}
+			candidate := &dbpb.OverviewCandidate{State: state, Run: toProtoRun(bucket.run)}
+			if rep := overviewRepresentativeJob(bucket.jobs, overviewStateJobs[state]...); rep != nil {
+				if rep.StartedAt != nil {
+					candidate.JobStartedAt = timestamppb.New(*rep.StartedAt)
+				}
+				if rep.FinishedAt != nil {
+					candidate.JobFinishedAt = timestamppb.New(*rep.FinishedAt)
+				}
+			}
+			candidates = append(candidates, candidate)
 		}
 		// pending / cancelled / skipped: keep looking at older runs.
 	}
-	return &dbpb.OverviewCell{Environment: column, State: "idle"}
+	if len(candidates) == 0 {
+		return &dbpb.OverviewCell{Environment: column, State: "idle"}
+	}
+	headline := candidates[0]
+	return &dbpb.OverviewCell{
+		Environment: column,
+		State:       headline.State,
+		Run:         headline.Run,
+		Candidates:  candidates,
+	}
 }
 
 // overviewRunStartedAt returns a run's start time for ordering (zero when
@@ -180,6 +205,48 @@ func overviewAnyStatus(statuses []models.JobStatus, wanted ...models.JobStatus) 
 		}
 	}
 	return false
+}
+
+// overviewStateJobs maps a cell state to the job statuses that produce it —
+// the families overviewClassify tests with overviewAnyStatus.
+var overviewStateJobs = map[string][]models.JobStatus{
+	"running":  {models.JobStatusRunning},
+	"gated":    {models.JobStatusAwaitingApproval, models.JobStatusAwaitingProceed, models.JobStatusParked},
+	"failed":   {models.JobStatusFailed, models.JobStatusTimedOut},
+	"deployed": {models.JobStatusSucceeded},
+}
+
+// overviewRepresentativeJob picks the job whose times represent a state for
+// a run in a column: among jobs in the state's family, the one with the
+// LATEST activity (finished_at, else started_at, else zero). Fan-out jobs
+// can put several jobs in one family; the latest-finishing one is the
+// closest thing to "when this landed". Nil when no job matches.
+func overviewRepresentativeJob(jobs []models.Job, wanted ...models.JobStatus) *models.Job {
+	var best *models.Job
+	bestActivity := time.Time{}
+	for i := range jobs {
+		job := &jobs[i]
+		matched := false
+		for _, want := range wanted {
+			if job.Status == want {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		activity := time.Time{}
+		if job.FinishedAt != nil {
+			activity = *job.FinishedAt
+		} else if job.StartedAt != nil {
+			activity = *job.StartedAt
+		}
+		if best == nil || activity.After(bestActivity) {
+			best, bestActivity = job, activity
+		}
+	}
+	return best
 }
 
 // slimOverviewPipeline projects a pipeline onto the board's slim shape: id,

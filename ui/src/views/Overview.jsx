@@ -3,56 +3,110 @@ import {Button} from '@primer/react';
 import {SyncIcon} from '@primer/octicons-react';
 import {navigate} from '../lib/router';
 import {ListSearch, filterItems} from '../components/ListControls';
+import {SelectPicker} from '../components/SelectPicker';
 import {field} from '../lib/log-utils';
 import {pipelineId, pipelineName, pipelineDescription, pipelineLabels} from '../lib/pipeline';
 
 // The OVERVIEW page (/overview): every pipeline × every environment, showing
-// what release is DEPLOYED or DEPLOYING to each environment. One aggregated
+// what release is DEPLOYED or RUNNING in each environment. One aggregated
 // request (GET /api/overview) returns the whole board: the environment
-// columns plus, per pipeline, one pre-classified cell per column. A cell is
-// classified server-side from the NEWEST run that touched the environment,
-// walking backwards until a decisive state:
-//   running (2)            → deploying (yellow)
+// columns plus, per pipeline, one cell per column carrying EVERY decisive
+// run newest-first (candidates[0] is the headline). A cell is classified
+// server-side from the newest run that touched the environment, walking
+// backwards until a decisive state:
+//   running (2)            → running (yellow)
 //   gated (8/9/10)         → gated (blue)
 //   failed / timed out     → failed (red)
 //   succeeded (3)          → deployed (green)
 // pending / cancelled / skipped runs are skipped over (an older deployed
 // release still stands). No qualifying run → idle ("—").
 //
-// The MODE selector narrows the board: "Currently" shows every cell (idle
-// included); Gated / Failed / Completed show only cells in that state
-// (pipelines with no matching cell drop out). The search filter matches
-// pipeline name, description, and labels — the same accessors as the
-// pipelines list.
+// TWO CONTROLS shape the board:
+//   • SHOW (multi-select dropdown): which states appear at all — Running,
+//     Failed, Gated, Completed (deployed), Idle. A cell shows only when its
+//     chosen display candidate is in the set; pipelines with no visible
+//     cell drop out. Default: all five.
+//   • DISPLAY (single-select dropdown): which candidate a cell displays
+//     when several are checked — the first checked state in priority order
+//     running → failed → current (deployed) → gated → idle. So with
+//     Gated + Completed checked, a gated cell shows its last deployed
+//     release instead of the gate. Default: running (the headline).
+// The search filter matches pipeline name, description, and labels — the
+// same accessors as the pipelines list.
 
-const CELL_MODES = [
-  {value: 'currently', label: 'Currently'},
-  {value: 'gated', label: 'Gated'},
+const STATE_FILTERS = [
+  {value: 'running', label: 'Running'},
   {value: 'failed', label: 'Failed'},
-  {value: 'completed', label: 'Completed'},
+  {value: 'gated', label: 'Gated'},
+  {value: 'deployed', label: 'Completed'},
+  {value: 'idle', label: 'Idle'},
 ];
 
-const CELL_META = {
-  deploying: {label: 'deploying', tone: 'running'},
-  gated: {label: 'gated', tone: 'gate'},
-  failed: {label: 'failed', tone: 'danger'},
-  deployed: {label: 'deployed', tone: 'success'},
-  idle: {label: '—', tone: 'muted'},
+// Display priority, highest first: the first checked state in this order
+// wins when a cell has candidates in several checked states.
+const DISPLAY_PRIORITY = ['running', 'failed', 'deployed', 'gated', 'idle'];
+
+const CELL_LABELS = {
+  running: 'running',
+  gated: 'gated',
+  failed: 'failed',
+  deployed: 'deployed',
+  idle: '—',
 };
 
-const MODE_STATES = {
-  currently: null, // all states
-  gated: ['gated'],
-  failed: ['failed'],
-  completed: ['deployed'],
-};
+// Relative age for a protobuf Timestamp ("2m ago", "3h ago", "2d ago");
+// falls back to a short date for anything older than a month. Future
+// stamps (clock skew) clamp to "just now".
+function formatRelativeTime(timestamp) {
+  const seconds = timestamp ? field(timestamp, 'seconds', 'Seconds') : undefined;
+  if (typeof seconds !== 'number') return '—';
+  const ageSeconds = Math.max(0, Date.now() / 1000 - seconds);
+  if (ageSeconds < 60) return 'just now';
+  if (ageSeconds < 3600) return `${Math.floor(ageSeconds / 60)}m ago`;
+  if (ageSeconds < 86400) return `${Math.floor(ageSeconds / 3600)}h ago`;
+  if (ageSeconds < 2592000) return `${Math.floor(ageSeconds / 86400)}d ago`;
+  return new Date(seconds * 1000).toLocaleDateString();
+}
+
+// Full localized datetime for the tile's tooltip ("Finished Dec 25, 2026,
+// 1:34:12 PM" / "Started …").
+function describeTimestamp(timestamp, kind) {
+  const seconds = timestamp ? field(timestamp, 'seconds', 'Seconds') : undefined;
+  if (typeof seconds !== 'number') return '';
+  return `${kind} ${new Date(seconds * 1000).toLocaleString()}`;
+}
+
+// Which candidate a cell displays under the current controls: the first
+// checked state in DISPLAY_PRIORITY order that has a candidate; idle only
+// when the cell has no candidates at all. Returns null when the cell has
+// no candidate in the checked set (the cell hides).
+function pickDisplayCandidate(cell, shownStates, displayPreference) {
+  const candidates = Array.isArray(field(cell, 'candidates', 'Candidates'))
+    ? field(cell, 'candidates', 'Candidates')
+    : [];
+  const ordered = DISPLAY_PRIORITY.filter(state => shownStates.includes(state));
+  // The display preference leads when checked; the rest follow in priority
+  // order, so an unchecked preference never forces an unseen state.
+  const preferenceFirst = displayPreference && shownStates.includes(displayPreference)
+    ? [displayPreference, ...ordered.filter(state => state !== displayPreference)]
+    : ordered;
+  for (const state of preferenceFirst) {
+    const candidate = candidates.find(entry => field(entry, 'state', 'State') === state);
+    if (candidate) return {state, run: field(candidate, 'run', 'Run'), candidate};
+  }
+  if (shownStates.includes('idle') && candidates.length === 0) {
+    return {state: 'idle', run: null};
+  }
+  return null;
+}
 
 export default function Overview() {
   const [board, setBoard] = useState(null);
   const [status, setStatus] = useState('loading');
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
-  const [mode, setMode] = useState('currently');
+  const [shownStates, setShownStates] = useState(STATE_FILTERS.map(filter => filter.value));
+  const [displayPreference, setDisplayPreference] = useState('running');
   const [tick, setTick] = useState(0);
 
   const refresh = useCallback(() => {
@@ -81,7 +135,7 @@ export default function Overview() {
   useEffect(() => refresh(), [refresh, tick]);
 
   // Live updates: any job/run status change re-fetches (debounced), so a
-  // deploying cell flips to deployed/gated without a manual refresh.
+  // running cell flips to deployed/gated without a manual refresh.
   const bumpTimer = useRef(null);
   const bump = useCallback(() => {
     clearTimeout(bumpTimer.current);
@@ -115,17 +169,18 @@ export default function Overview() {
 
   const visibleRows = useMemo(() => {
     if (!board) return [];
-    const allowedStates = MODE_STATES[mode];
-    const filtered = board.rows.filter(row => {
-      if (allowedStates && !(row.cells || []).some(cell => allowedStates.includes(field(cell, 'state', 'State')))) return false;
-      return true;
-    });
-    return filterItems(filtered, query, [
-      row => pipelineName(field(row, 'pipeline', 'Pipeline')),
-      row => pipelineDescription(field(row, 'pipeline', 'Pipeline')),
-      row => Object.entries(pipelineLabels(field(row, 'pipeline', 'Pipeline'))).flatMap(([key, value]) => [key, value, `${key}=${value}`]),
+    const rows = board.rows.map(row => {
+      const cells = Array.isArray(field(row, 'cells', 'Cells')) ? field(row, 'cells', 'Cells') : [];
+      // Keep every column aligned: hidden cells render as empty placeholders.
+      const displayCells = cells.map(cell => ({cell, display: pickDisplayCandidate(cell, shownStates, displayPreference)}));
+      return {row, displayCells};
+    }).filter(entry => entry.displayCells.some(slot => slot.display !== null));
+    return filterItems(rows, query, [
+      entry => pipelineName(field(entry.row, 'pipeline', 'Pipeline')),
+      entry => pipelineDescription(field(entry.row, 'pipeline', 'Pipeline')),
+      entry => Object.entries(pipelineLabels(field(entry.row, 'pipeline', 'Pipeline'))).flatMap(([key, value]) => [key, value, `${key}=${value}`]),
     ]);
-  }, [board, query, mode]);
+  }, [board, query, shownStates, displayPreference]);
 
   return (
     <>
@@ -133,7 +188,7 @@ export default function Overview() {
         <div>
           <div className="eyebrow">WORKSPACE / OVERVIEW</div>
           <h1>Pipeline overview</h1>
-          <p className="subtitle">What release is deployed or deploying to each environment.</p>
+          <p className="subtitle">What release is deployed or running in each environment.</p>
         </div>
         <div className="heading-actions">
           <Button leadingVisual={SyncIcon} onClick={() => setTick(value => value + 1)} disabled={status === 'loading'}>
@@ -144,19 +199,30 @@ export default function Overview() {
       {status === 'ready' && (
         <div className="overview-controls">
           <ListSearch query={query} onQueryChange={setQuery} />
-          <div className="overview-modes" role="tablist" aria-label="State filter">
-            {CELL_MODES.map(option => (
-              <button
-                key={option.value}
-                type="button"
-                role="tab"
-                aria-selected={mode === option.value}
-                className={`overview-mode${mode === option.value ? ' active' : ''}`}
-                onClick={() => setMode(option.value)}
-              >
-                {option.label}
-              </button>
-            ))}
+          <div className="overview-dropdowns">
+            <label className="overview-control-label" htmlFor="overview-show-states">
+              Show states
+              <SelectPicker
+                id="overview-show-states"
+                multiple
+                value={shownStates}
+                onChange={event => setShownStates(Array.isArray(event.target.value) ? event.target.value : [])}
+                options={STATE_FILTERS}
+                placeholder="No states selected"
+              />
+            </label>
+            <label className="overview-control-label" htmlFor="overview-display-preference">
+              Display
+              <SelectPicker
+                id="overview-display-preference"
+                value={displayPreference}
+                onChange={event => setDisplayPreference(event.target.value)}
+                options={DISPLAY_PRIORITY.map(state => ({
+                  value: state,
+                  label: state === 'deployed' ? 'Current' : state.charAt(0).toUpperCase() + state.slice(1),
+                }))}
+              />
+            </label>
           </div>
         </div>
       )}
@@ -182,10 +248,9 @@ export default function Overview() {
               </tr>
             </thead>
             <tbody>
-              {visibleRows.map(row => {
+              {visibleRows.map(({row, displayCells}) => {
                 const pipeline = field(row, 'pipeline', 'Pipeline');
                 const id = String(pipelineId(pipeline) ?? '');
-                const cells = Array.isArray(field(row, 'cells', 'Cells')) ? field(row, 'cells', 'Cells') : [];
                 return (
                   <tr key={id}>
                     <th scope="row">
@@ -200,29 +265,48 @@ export default function Overview() {
                         {pipelineName(pipeline) || `Pipeline ${id}`}
                       </a>
                     </th>
-                    {cells.map(cell => {
-                      const state = field(cell, 'state', 'State');
-                      const meta = CELL_META[state] || CELL_META.idle;
-                      const run = field(cell, 'run', 'Run');
-                      const releaseName = run
-                        ? (field(run, 'release_name', 'ReleaseName') || `Run ${field(run, 'id', 'Id')}`)
+                    {displayCells.map(({cell, display}) => {
+                      if (!display) {
+                        return <td key={field(cell, 'environment', 'Environment')} className="overview-cell overview-cell-hidden" />;
+                      }
+                      const label = CELL_LABELS[display.state] || '—';
+                      const releaseName = display.run
+                        ? (field(display.run, 'release_name', 'ReleaseName') || `Run ${field(display.run, 'id', 'Id')}`)
                         : null;
+                      // Times come from the JOB in this environment, not
+                      // the run: a run can classify as deployed here while
+                      // still gated elsewhere (run finished_at unset).
+                      // In-flight states (running/gated) show when the job
+                      // started; settled states show when it finished,
+                      // falling back to the job's start (then the run's
+                      // times) when the job has no finish yet.
+                      const inFlight = display.state === 'running' || display.state === 'gated';
+                      const jobFinishedAt = display.candidate ? field(display.candidate, 'job_finished_at', 'JobFinishedAt') : null;
+                      const jobStartedAt = display.candidate ? field(display.candidate, 'job_started_at', 'JobStartedAt') : null;
+                      const runFinishedAt = display.run ? field(display.run, 'finished_at', 'FinishedAt') : null;
+                      const runStartedAt = display.run ? field(display.run, 'started_at', 'StartedAt') : null;
+                      const stamp = inFlight
+                        ? (jobStartedAt || runStartedAt)
+                        : (jobFinishedAt || jobStartedAt || runFinishedAt || runStartedAt);
+                      const stampKind = stamp === jobStartedAt || stamp === runStartedAt ? 'Started' : 'Finished';
                       return (
-                        <td key={field(cell, 'environment', 'Environment')} className={`overview-cell overview-cell-${state}`}>
-                          {run ? (
+                        <td key={field(cell, 'environment', 'Environment')} className={`overview-cell overview-cell-${display.state}`}>
+                          {display.run ? (
                             <button
                               type="button"
-                              className="overview-cell-button"
+                              className={`overview-tile overview-tile-${display.state}`}
+                              title={`${describeTimestamp(stamp, stampKind)} — ${releaseName}`}
                               onClick={() => navigate({
                                 page: 'pipelines', view: 'run', id: String(id),
-                                runId: String(field(run, 'id', 'Id')),
+                                runId: String(field(display.run, 'id', 'Id')),
                               })}
                             >
-                              <span className={`kind-chip job-status-${meta.tone}`}>{meta.label}</span>
-                              <span className="overview-release">{releaseName}</span>
+                              <span className="overview-tile-state">{label}</span>
+                              <span className="overview-tile-release">{releaseName}</span>
+                              <span className="overview-tile-time">{stampKind === 'Finished' ? 'Completed' : 'Started'} {formatRelativeTime(stamp)}</span>
                             </button>
                           ) : (
-                            <span className={`kind-chip job-status-${meta.tone}`}>{meta.label}</span>
+                            <span className="overview-tile overview-tile-idle overview-tile-static">{label}</span>
                           )}
                         </td>
                       );

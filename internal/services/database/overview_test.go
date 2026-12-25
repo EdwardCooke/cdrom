@@ -87,8 +87,23 @@ func TestOverviewClassifiesCells(t *testing.T) {
 			t.Fatalf("seed job: %v", err)
 		}
 	}
+	addJobTimed := func(pipelineID, runID uint, status models.JobStatus, environment string, startedMinute, finishedMinute int) {
+		job := models.Job{
+			PipelineID:  uid(pipelineID),
+			RunID:       uid(runID),
+			Status:      status,
+			Environment: environment,
+			StartedAt:   started(startedMinute),
+		}
+		if finishedMinute >= 0 {
+			job.FinishedAt = started(finishedMinute)
+		}
+		if err := db.Create(&job).Error; err != nil {
+			t.Fatalf("seed timed job: %v", err)
+		}
+	}
 
-	// alpha: prod older succeeded, newer running → deploying (newest wins).
+	// alpha: prod older succeeded, newer running → running (newest wins).
 	oldAlpha := newRun(byName["alpha"], models.RunStatusSucceeded, 1, "alpha-old")
 	newAlpha := newRun(byName["alpha"], models.RunStatusRunning, 2, "alpha-new")
 	addJob(byName["alpha"], oldAlpha, models.JobStatusSucceeded, "prod")
@@ -96,11 +111,14 @@ func TestOverviewClassifiesCells(t *testing.T) {
 	// alpha also has a general (environment-less) succeeded job → general deployed.
 	addJob(byName["alpha"], oldAlpha, models.JobStatusSucceeded, "")
 
-	// mid: prod older succeeded, newer gated → gated.
+	// mid: prod older succeeded, newer gated → gated. Jobs carry their own
+	// times: the deployed candidate's job finished at minute 3 while the
+	// gated job only started (minute 2, unfinished) — the run itself has
+	// no finished_at, so the tile must use the JOB's times.
 	oldMid := newRun(byName["mid"], models.RunStatusSucceeded, 1, "mid-old")
 	newMid := newRun(byName["mid"], models.RunStatusWaitingGate, 2, "mid-gated")
-	addJob(byName["mid"], oldMid, models.JobStatusSucceeded, "prod")
-	addJob(byName["mid"], newMid, models.JobStatusAwaitingApproval, "prod")
+	addJobTimed(byName["mid"], oldMid, models.JobStatusSucceeded, "prod", 1, 3)
+	addJobTimed(byName["mid"], newMid, models.JobStatusAwaitingApproval, "prod", 2, -1)
 
 	// bad: prod older succeeded, newer failed → failed.
 	oldBad := newRun(byName["bad"], models.RunStatusSucceeded, 1, "bad-old")
@@ -162,8 +180,8 @@ func TestOverviewClassifiesCells(t *testing.T) {
 	}
 
 	alphaRow := findRow("alpha")
-	if got := cell(alphaRow, "prod").GetState(); got != "deploying" {
-		t.Errorf("alpha/prod = %q, want deploying", got)
+	if got := cell(alphaRow, "prod").GetState(); got != "running" {
+		t.Errorf("alpha/prod = %q, want running", got)
 	}
 	if got := cell(alphaRow, "prod").GetRun().GetId(); got != int64(newAlpha) {
 		t.Errorf("alpha/prod run = %d, want newest run %d", got, newAlpha)
@@ -180,6 +198,29 @@ func TestOverviewClassifiesCells(t *testing.T) {
 
 	if got := cell(findRow("mid"), "prod").GetState(); got != "gated" {
 		t.Errorf("mid/prod = %q, want gated", got)
+	}
+	// Candidates carry the full decisive history newest-first: the gated
+	// headline, then the older deployed release underneath it.
+	midCandidates := cell(findRow("mid"), "prod").GetCandidates()
+	if len(midCandidates) != 2 || midCandidates[0].GetState() != "gated" || midCandidates[1].GetState() != "deployed" {
+		t.Errorf("mid/prod candidates = %v, want [gated, deployed]", midCandidates)
+	}
+	if len(midCandidates) == 2 && midCandidates[1].GetRun().GetId() != int64(oldMid) {
+		t.Errorf("mid/prod second candidate run = %d, want older run %d", midCandidates[1].GetRun().GetId(), oldMid)
+	}
+	// Candidate job times come from the representative JOB, not the run:
+	// the deployed candidate finished at minute 3; the gated candidate
+	// only started at minute 2 and has no finish yet.
+	if len(midCandidates) == 2 {
+		if got := midCandidates[1].GetJobFinishedAt().AsTime(); !got.Equal(*started(3)) {
+			t.Errorf("mid/prod deployed candidate job_finished_at = %v, want %v", got, *started(3))
+		}
+		if got := midCandidates[0].GetJobStartedAt().AsTime(); !got.Equal(*started(2)) {
+			t.Errorf("mid/prod gated candidate job_started_at = %v, want %v", got, *started(2))
+		}
+		if got := midCandidates[0].GetJobFinishedAt(); got != nil {
+			t.Errorf("mid/prod gated candidate job_finished_at = %v, want nil", got)
+		}
 	}
 	if got := cell(findRow("bad"), "prod").GetState(); got != "failed" {
 		t.Errorf("bad/prod = %q, want failed", got)
