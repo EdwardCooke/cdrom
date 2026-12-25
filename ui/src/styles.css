@@ -70,6 +70,11 @@ body { margin: 0; }
 .brand-divider { height: 24px; width: 1px; background: var(--app-border); margin: 0 4px; }
 .brand-subtitle { font-size: 13px; font-weight: 500; color: var(--app-text-muted); }
 .topbar-actions { display: flex; align-items: center; gap: 12px; }
+/* The mobile nav toggle + dimming backdrop: hidden on desktop, where the
+   sidebar is a permanent column. Below the breakpoint the sidebar becomes
+   a slide-in drawer (see the responsive block at the end of this file). */
+.nav-toggle { display: none; }
+.nav-backdrop { display: none; }
 .sidebar-heading, .eyebrow { color: var(--app-text-faint); font-size: 11px; font-weight: 700; }
 .workspace { min-height: calc(100vh - 64px); display: grid; grid-template-columns: 220px minmax(0, 1fr); }
 .sidebar { padding: 36px 16px; border-right: 1px solid var(--app-border); background: var(--app-surface); }
@@ -468,7 +473,6 @@ h2 { font-size: 16px; margin: 0; }
    list — on short screens the rail's content (job rows + the steps floor)
    drives the row, on large screens the rail's viewport min-height does. */
 .run-logs-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; align-items: stretch; }
-@media (max-width: 860px) { .run-logs-layout { grid-template-columns: 1fr; } }
 /* The job rail: a bordered list sharing .pipeline-list's chrome; the
    selected item wears the accent rail + wash, gated items the attention
    tone so decision points pop out of the list. */
@@ -795,4 +799,83 @@ h2 { font-size: 16px; margin: 0; }
 .source-cadence-cron-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .source-form { padding: 16px 20px; background: var(--app-bg); border-top: 1px dashed var(--app-border); display: flex; flex-direction: column; gap: 12px; }
 .source-form-heading { display: flex; align-items: center; justify-content: space-between; }
-@media (max-width: 700px) { .topbar { padding: 0 16px; } .brand-divider, .brand-subtitle, .sidebar-heading { display: none; } .workspace { grid-template-columns: 1fr; } .sidebar { padding: 12px 16px; border-right: 0; border-bottom: 1px solid var(--app-border); } .nav-current { width: fit-content; } .main { padding: 32px 20px; } .page-heading { align-items: flex-start; margin-bottom: 40px; } h1 { font-size: 26px; } }
+/* ---- Responsive: phones and tablets -------------------------------------
+   Breakpoint ladder (desktop is the base):
+     ≤1100px — the dense grids (admin lists, runs, environments) get their
+       own horizontal scroll INSIDE the bordered list instead of squeezing
+       columns into overlap; the overview board scrolls horizontally too.
+     ≤860px — the logs page stacks rail-over-viewer (was already here);
+       forms go single-column; misc flex cards wrap.
+     ≤700px — the sidebar becomes a hamburger drawer; main padding shrinks;
+       headings stack; search bars reclaim full width. */
+@media (max-width: 1100px) {
+  /* Horizontal scroll INSIDE the list card: the grid keeps its designed
+     column widths and scrolls sideways, so columns never squeeze or
+     overlap. Header and rows scroll together (they're siblings in the
+     same scroller). */
+  .pipeline-list { overflow-x: auto; min-width: 0; }
+  /* Rows that are plain flex (pipelines list, source credentials) keep
+     their natural width; the grid rows below carry the minimum. */
+  .user-row, .role-row, .binding-row, .sa-row, .run-row, .run-header-row,
+  .env-row, .env-header-row, .list-header-row { min-width: 760px; }
+  .run-row, .run-header-row { min-width: 680px; }
+  .env-row, .env-header-row { min-width: 840px; }
+  /* The overview board scrolls sideways as a unit (tiles keep their
+     width); the table wrapper already clips, this guarantees the
+     horizontal affordance on narrow boards. */
+  .overview-table-wrap { overflow-x: auto; }
+  .overview-table { min-width: 720px; }
+  /* Dense flex strips wrap instead of overflowing. */
+  .danger-zone-card { flex-wrap: wrap; }
+  .role-transfer { grid-template-columns: 1fr; }
+}
+@media (max-width: 860px) {
+  /* Forms: side-by-side field pairs stack. */
+  .field-row { grid-template-columns: 1fr; }
+  /* The logs page: rail above viewer, both full width. The rail stops
+     being sticky (it would pin over the viewer) and the steps floor
+     relaxes so a short job list doesn't reserve 547px of dead space. */
+  .run-logs-layout { grid-template-columns: minmax(0, 1fr); }
+  .run-logs-rail { position: static; }
+  .run-logs-steps { flex: 0 1 auto; min-height: 0; max-height: 480px; }
+  /* The viewer keeps a usable pane height without the rail stretching it. */
+  .run-logs-viewer { height: auto; }
+  .run-logs-body { min-height: 320px; }
+  /* Stamp gutter shrinks so log text keeps room on narrow panes. */
+  .run-logs-line-stamp { min-width: 0; }
+  /* Pickers wrap; the timestamps toggle drops to its own row. */
+  .run-logs-picker-timestamps { margin-inline-start: 0; }
+  /* Headings: actions wrap under the title instead of crowding it. */
+  .page-heading { flex-wrap: wrap; }
+  .heading-actions { flex-wrap: wrap; }
+  /* Toolbar: search takes the full row, pager follows. */
+  .list-toolbar { flex-wrap: wrap; }
+  .list-search { max-width: none; flex: 1 1 100%; }
+  .list-pager { margin-left: 0; }
+  /* Overview controls: dropdowns reclaim full width. */
+  .overview-dropdowns { margin-inline-start: 0; width: 100%; }
+  .overview-control-label { flex: 1 1 160px; }
+  .overview-control-label .select-picker-anchor { min-width: 0; width: 100%; }
+  /* Release panel: version picker goes full width. */
+  .release-panel .field { min-width: 0; max-width: none; }
+}
+@media (max-width: 700px) {
+  .topbar { padding: 0 12px; gap: 8px; }
+  .brand-divider, .brand-subtitle { display: none; }
+  .brand { font-size: 16px; }
+  /* Hamburger drawer: the sidebar leaves the grid and slides in from the
+     left over a dimming backdrop; the workspace becomes single-column. */
+  .nav-toggle { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; padding: 0; border: 1px solid var(--app-border); border-radius: 6px; background: var(--app-surface); color: var(--app-text); cursor: pointer; flex: none; }
+  .nav-backdrop { display: block; position: fixed; inset: 0; z-index: 90; background: rgba(0, 0, 0, 0.45); }
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { position: fixed; top: 0; left: 0; bottom: 0; z-index: 100; width: min(300px, 85vw); padding: 20px 16px; border-right: 1px solid var(--app-border); transform: translateX(-105%); transition: transform 0.2s ease; overflow-y: auto; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.18); }
+  .sidebar.nav-open { transform: translateX(0); }
+  .nav-item { padding: 12px; font-size: 15px; }
+  .main { padding: 24px 16px; }
+  .page-heading { align-items: flex-start; margin-bottom: 32px; gap: 12px; }
+  h1 { font-size: 26px; }
+  .message { padding: 24px 16px; }
+  /* Touch targets: list rows breathe a little more. */
+  .pipeline-row { padding: 16px; }
+  .run-logs-rail-item { padding: 12px 14px; }
+}

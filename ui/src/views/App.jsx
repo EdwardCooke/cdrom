@@ -1,7 +1,7 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {BaseStyles, Button, ThemeProvider} from '@primer/react';
 import {SelectPicker} from '../components/SelectPicker';
-import {DashboardIcon, GitBranchIcon, KeyIcon, LockIcon, OrganizationIcon, PackageIcon, PersonIcon, PlusIcon, RocketIcon, ShieldIcon, ShieldLockIcon, SyncIcon} from '@primer/octicons-react';
+import {DashboardIcon, GitBranchIcon, KeyIcon, LockIcon, OrganizationIcon, PackageIcon, PersonIcon, PlusIcon, RocketIcon, ShieldIcon, ShieldLockIcon, SyncIcon, ThreeBarsIcon, XIcon} from '@primer/octicons-react';
 import Auth from './Auth';
 import CreatePipeline from './CreatePipeline';
 import Environments from './Environments';
@@ -43,12 +43,29 @@ export default function App() {
   // The route (page / sub-view / expanded pipeline) lives in the URL pathname
   // (clean URLs) so a refresh or a copied URL returns to the same place.
   const [route, setRoute] = useState(() => parseLocation());
+  // The mobile nav drawer: the sidebar slides in from the left under a
+  // backdrop below the desktop breakpoint; tapping a nav item closes it.
+  const [navOpen, setNavOpen] = useState(false);
   // The system info (GET /api/system/info): the pipeline-source refresh policy
   // (the admin gate + the system default), read once on load to decide what
   // the cadence editor may offer. Null while loading / on failure.
   const [systemInfo, setSystemInfo] = useState(null);
 
   useEffect(() => onRouteChange(setRoute), []);
+  // Route changes close the drawer (tap-anywhere navigation included).
+  useEffect(() => setNavOpen(false), [route]);
+  // Escape closes the drawer; body scroll locks while it is open.
+  useEffect(() => {
+    if (!navOpen) return undefined;
+    const onKeyDown = event => { if (event.key === 'Escape') setNavOpen(false); };
+    document.addEventListener('keydown', onKeyDown);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [navOpen]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -121,6 +138,16 @@ export default function App() {
       <BaseStyles>
         <div className="app-shell">
           <header className="topbar">
+            <button
+              type="button"
+              className="nav-toggle"
+              aria-label={navOpen ? 'Close navigation' : 'Open navigation'}
+              aria-expanded={navOpen}
+              aria-controls="app-sidebar"
+              onClick={() => setNavOpen(open => !open)}
+            >
+              {navOpen ? <XIcon size={20} /> : <ThreeBarsIcon size={20} />}
+            </button>
             <div className="brand"><span className="brand-mark"><PackageIcon size={20} /></span><span>cdrom</span><span className="brand-divider" /><span className="brand-subtitle">Delivery console</span></div>
             <div className="topbar-actions">
               <SelectPicker
@@ -136,7 +163,12 @@ export default function App() {
             </div>
           </header>
           <div className="workspace">
-            <aside className="sidebar" aria-label="Navigation">
+            {navOpen && <div className="nav-backdrop" onClick={() => setNavOpen(false)} />}
+            <aside
+              id="app-sidebar"
+              className={`sidebar${navOpen ? ' nav-open' : ''}`}
+              aria-label="Navigation"
+            >
               <span className="sidebar-heading">WORKSPACE</span>
               <nav className="nav-list">
                 <button
