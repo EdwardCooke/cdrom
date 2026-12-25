@@ -191,6 +191,104 @@ func TestSourceCredentialCRUD(t *testing.T) {
 	}
 }
 
+// TestSourceCredentialNameLifecycle covers the name identity rules: names
+// are case-insensitive, a deleted credential's name is free again (fresh
+// create, not a revive), and a rename re-points sources naming the old name.
+func TestSourceCredentialNameLifecycle(t *testing.T) {
+	client := startSourceCredentialServer(t)
+	ctx := context.Background()
+
+	create := func(name, kind string) {
+		t.Helper()
+		if _, err := client.CreateSourceCredential(ctx, &dbpb.CreateSourceCredentialRequest{
+			Name: name, Kind: kind, Prefix: "https://example.com/", Token: "tok",
+		}); err != nil {
+			t.Fatalf("create %q: %v", name, err)
+		}
+	}
+
+	// "Test" and "test" are the same credential.
+	create("Test", "git-https")
+	if _, err := client.CreateSourceCredential(ctx, &dbpb.CreateSourceCredentialRequest{
+		Name: "test", Kind: "git-https", Prefix: "https://other.example.com/",
+	}); err == nil {
+		t.Fatal("case-variant duplicate should be rejected")
+	} else if st, ok := status.FromError(err); !ok || st.Code() != codes.AlreadyExists {
+		t.Fatalf("case-variant duplicate should be AlreadyExists, got: %v", err)
+	}
+	// Lookup is case-insensitive too.
+	if got, err := client.GetSourceCredential(ctx, &dbpb.GetSourceCredentialRequest{Name: "TEST"}); err != nil || got.GetName() != "Test" {
+		t.Fatalf("case-insensitive get = %+v, %v", got, err)
+	}
+
+	// Delete, then create the same name again: a FRESH credential (new id,
+	// new kind), not a revival of the deleted row.
+	if _, err := client.DeleteSourceCredential(ctx, &dbpb.DeleteSourceCredentialRequest{Name: "tEsT"}); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	recreated, err := client.CreateSourceCredential(ctx, &dbpb.CreateSourceCredentialRequest{
+		Name: "test", Kind: "http", Prefix: "https://example.com/",
+	})
+	if err != nil {
+		t.Fatalf("recreate after delete: %v", err)
+	}
+	if recreated.GetKind() != "http" {
+		t.Fatalf("recreated kind = %q, want http (fresh, not revived)", recreated.GetKind())
+	}
+
+	// Rename: the credential adopts the new name; a clash with another live
+	// credential (any casing) is rejected.
+	create("other", "git-https")
+	renamed, err := client.UpdateSourceCredential(ctx, &dbpb.UpdateSourceCredentialRequest{
+		Name: "test", NewName: "renamed", Prefix: "https://example.com/",
+	})
+	if err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	if renamed.GetName() != "renamed" {
+		t.Fatalf("renamed name = %q, want renamed", renamed.GetName())
+	}
+	if _, err := client.UpdateSourceCredential(ctx, &dbpb.UpdateSourceCredentialRequest{
+		Name: "renamed", NewName: "OTHER", Prefix: "https://example.com/",
+	}); err == nil {
+		t.Fatal("rename onto existing name should be rejected")
+	} else if st, ok := status.FromError(err); !ok || st.Code() != codes.AlreadyExists {
+		t.Fatalf("rename clash should be AlreadyExists, got: %v", err)
+	}
+	// The old name is gone; the new name resolves.
+	if _, err := client.GetSourceCredential(ctx, &dbpb.GetSourceCredentialRequest{Name: "test"}); err == nil {
+		t.Fatal("old name should be NotFound after rename")
+	}
+
+	// Rename re-points sources naming the old name (any casing).
+	pipe, err := client.CreatePipeline(ctx, &dbpb.CreatePipelineRequest{Name: "rename-target"})
+	if err != nil {
+		t.Fatalf("create pipeline: %v", err)
+	}
+	if _, err := client.AttachPipelineSource(ctx, &dbpb.AttachPipelineSourceRequest{
+		PipelineId: pipe.GetId(), Kind: "http",
+		Reference: "http:https://example.com/file.yaml", Credential: "RENAMED",
+	}); err != nil {
+		t.Fatalf("attach source: %v", err)
+	}
+	if _, err := client.UpdateSourceCredential(ctx, &dbpb.UpdateSourceCredentialRequest{
+		Name: "renamed", NewName: "final", Prefix: "https://example.com/",
+	}); err != nil {
+		t.Fatalf("second rename: %v", err)
+	}
+	// Simulate the API's sweep (the DB service does not do it implicitly).
+	if _, err := client.RenameSourcesCredential(ctx, &dbpb.RenameSourcesCredentialRequest{OldName: "renamed", NewName: "final"}); err != nil {
+		t.Fatalf("RenameSourcesCredential: %v", err)
+	}
+	src, err := client.GetPipelineSource(ctx, &dbpb.GetPipelineSourceRequest{PipelineId: pipe.GetId()})
+	if err != nil {
+		t.Fatalf("get source: %v", err)
+	}
+	if src.GetCredential() != "final" {
+		t.Fatalf("source credential = %q, want final", src.GetCredential())
+	}
+}
+
 // TestPipelineSourceCRUD exercises the minimal pipeline-source slice (F-21.5.1,
 // for F-21.3): attach, get, count-by-credential, and the source-state
 // upsert/get.

@@ -179,6 +179,7 @@ const (
 	Database_GetPipelineSource_FullMethodName               = "/cdrom.db.v1.Database/GetPipelineSource"
 	Database_ListPipelineSources_FullMethodName             = "/cdrom.db.v1.Database/ListPipelineSources"
 	Database_CountSourcesByCredential_FullMethodName        = "/cdrom.db.v1.Database/CountSourcesByCredential"
+	Database_RenameSourcesCredential_FullMethodName         = "/cdrom.db.v1.Database/RenameSourcesCredential"
 	Database_SetPipelineSourceState_FullMethodName          = "/cdrom.db.v1.Database/SetPipelineSourceState"
 	Database_GetPipelineSourceState_FullMethodName          = "/cdrom.db.v1.Database/GetPipelineSourceState"
 	Database_DetachPipelineSource_FullMethodName            = "/cdrom.db.v1.Database/DetachPipelineSource"
@@ -987,6 +988,9 @@ type DatabaseClient interface {
 	// CountSourcesByCredential counts the sources that reference the named
 	// credential (F-21.3.3's delete guard).
 	CountSourcesByCredential(ctx context.Context, in *CountSourcesByCredentialRequest, opts ...grpc.CallOption) (*CountSourcesByCredentialResponse, error)
+	// RenameSourcesCredential re-points every source naming `old_name` (any
+	// casing) at `new_name`, so a credential rename keeps its sources wired.
+	RenameSourcesCredential(ctx context.Context, in *RenameSourcesCredentialRequest, opts ...grpc.CallOption) (*RenameSourcesCredentialResponse, error)
 	// SetPipelineSourceState records the last sync's bookkeeping for a
 	// pipeline's source (F-21.5.1 / F-21.5.2): last_synced_at, last_version,
 	// file_hash, and last_error (set on a sync failure, cleared on success).
@@ -2725,6 +2729,16 @@ func (c *databaseClient) CountSourcesByCredential(ctx context.Context, in *Count
 	return out, nil
 }
 
+func (c *databaseClient) RenameSourcesCredential(ctx context.Context, in *RenameSourcesCredentialRequest, opts ...grpc.CallOption) (*RenameSourcesCredentialResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RenameSourcesCredentialResponse)
+	err := c.cc.Invoke(ctx, Database_RenameSourcesCredential_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *databaseClient) SetPipelineSourceState(ctx context.Context, in *SetPipelineSourceStateRequest, opts ...grpc.CallOption) (*PipelineSourceState, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(PipelineSourceState)
@@ -3774,6 +3788,9 @@ type DatabaseServer interface {
 	// CountSourcesByCredential counts the sources that reference the named
 	// credential (F-21.3.3's delete guard).
 	CountSourcesByCredential(context.Context, *CountSourcesByCredentialRequest) (*CountSourcesByCredentialResponse, error)
+	// RenameSourcesCredential re-points every source naming `old_name` (any
+	// casing) at `new_name`, so a credential rename keeps its sources wired.
+	RenameSourcesCredential(context.Context, *RenameSourcesCredentialRequest) (*RenameSourcesCredentialResponse, error)
 	// SetPipelineSourceState records the last sync's bookkeeping for a
 	// pipeline's source (F-21.5.1 / F-21.5.2): last_synced_at, last_version,
 	// file_hash, and last_error (set on a sync failure, cleared on success).
@@ -4398,6 +4415,9 @@ func (UnimplementedDatabaseServer) ListPipelineSources(context.Context, *ListPip
 }
 func (UnimplementedDatabaseServer) CountSourcesByCredential(context.Context, *CountSourcesByCredentialRequest) (*CountSourcesByCredentialResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CountSourcesByCredential not implemented")
+}
+func (UnimplementedDatabaseServer) RenameSourcesCredential(context.Context, *RenameSourcesCredentialRequest) (*RenameSourcesCredentialResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RenameSourcesCredential not implemented")
 }
 func (UnimplementedDatabaseServer) SetPipelineSourceState(context.Context, *SetPipelineSourceStateRequest) (*PipelineSourceState, error) {
 	return nil, status.Error(codes.Unimplemented, "method SetPipelineSourceState not implemented")
@@ -7363,6 +7383,24 @@ func _Database_CountSourcesByCredential_Handler(srv interface{}, ctx context.Con
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Database_RenameSourcesCredential_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RenameSourcesCredentialRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DatabaseServer).RenameSourcesCredential(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Database_RenameSourcesCredential_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DatabaseServer).RenameSourcesCredential(ctx, req.(*RenameSourcesCredentialRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Database_SetPipelineSourceState_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SetPipelineSourceStateRequest)
 	if err := dec(in); err != nil {
@@ -8491,6 +8529,10 @@ var Database_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CountSourcesByCredential",
 			Handler:    _Database_CountSourcesByCredential_Handler,
+		},
+		{
+			MethodName: "RenameSourcesCredential",
+			Handler:    _Database_RenameSourcesCredential_Handler,
 		},
 		{
 			MethodName: "SetPipelineSourceState",

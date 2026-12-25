@@ -807,6 +807,9 @@ service Database {
   // CountSourcesByCredential counts the sources that reference the named
   // credential (F-21.3.3's delete guard).
   rpc CountSourcesByCredential(CountSourcesByCredentialRequest) returns (CountSourcesByCredentialResponse);
+  // RenameSourcesCredential re-points every source naming `old_name` (any
+  // casing) at `new_name`, so a credential rename keeps its sources wired.
+  rpc RenameSourcesCredential(RenameSourcesCredentialRequest) returns (RenameSourcesCredentialResponse);
   // SetPipelineSourceState records the last sync's bookkeeping for a
   // pipeline's source (F-21.5.1 / F-21.5.2): last_synced_at, last_version,
   // file_hash, and last_error (set on a sync failure, cleared on success).
@@ -5301,8 +5304,12 @@ message GetSourceCredentialRequest {
 
 // UpdateSourceCredentialRequest is the request to edit a source credential.
 message UpdateSourceCredentialRequest {
-  // name is the credential to edit.
+  // name is the credential to edit (looked up case-insensitively).
   string name = 1;
+  // new_name renames the credential when set (non-empty); empty keeps the
+  // current name. A rename onto another live credential's name (any casing)
+  // is rejected with AlreadyExists.
+  string new_name = 9;
   // prefix is the new string prefix (replaces the existing one).
   string prefix = 2;
   // description is the new description (replaces the existing one).
@@ -5329,6 +5336,20 @@ message UpdateSourceCredentialRequest {
 message DeleteSourceCredentialRequest {
   // name is the credential to delete.
   string name = 1;
+}
+
+// RenameSourcesCredentialRequest re-points sources from one credential name
+// to another (called after a credential rename).
+message RenameSourcesCredentialRequest {
+  // old_name is the credential's previous name (any casing).
+  string old_name = 1;
+  // new_name is the credential's new name.
+  string new_name = 2;
+}
+
+// RenameSourcesCredentialResponse reports how many sources were re-pointed.
+message RenameSourcesCredentialResponse {
+  int32 count = 1;
 }
 
 // PipelineSource is WHERE a pipeline is pulled from (F-21.5.1): a kind

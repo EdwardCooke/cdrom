@@ -149,6 +149,12 @@ func Migrate(db *gorm.DB, logger *slog.Logger) error {
 	if err := dropLegacyPipelineNameIndex(db); err != nil {
 		return fmt.Errorf("database: migrate: %w", err)
 	}
+	if err := backfillSourceCredentialNameKeys(db); err != nil {
+		return fmt.Errorf("database: migrate: %w", err)
+	}
+	if err := dropLegacySourceCredentialNameIndex(db); err != nil {
+		return fmt.Errorf("database: migrate: %w", err)
+	}
 	if err := EnsureIndexes(db, logger); err != nil {
 		return fmt.Errorf("database: migrate: %w", err)
 	}
@@ -182,6 +188,34 @@ func backfillPipelineNameKeys(db *gorm.DB) error {
 // Idempotent: DROP INDEX IF EXISTS on both backends.
 func dropLegacyPipelineNameIndex(db *gorm.DB) error {
 	return db.Exec("DROP INDEX IF EXISTS idx_pipelines_name").Error
+}
+
+// backfillSourceCredentialNameKeys derives name_key from name for rows that
+// predate the column (added with a ” default so SQLite could ALTER it in).
+// Idempotent: only rows whose key is empty or stale are touched.
+func backfillSourceCredentialNameKeys(db *gorm.DB) error {
+	var creds []models.SourceCredential
+	if err := db.Select("id", "name", "name_key").Find(&creds).Error; err != nil {
+		return err
+	}
+	for _, cred := range creds {
+		if want := models.NormalizeSourceCredentialName(cred.Name); cred.NameKey != want {
+			if err := db.Model(&models.SourceCredential{}).Where("id = ?", cred.ID).Update("name_key", want).Error; err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// dropLegacySourceCredentialNameIndex removes the pre-name_key UNIQUE index
+// on source_credentials.name (idx_source_credentials_name, from the old
+// `uniqueIndex` tag on Name). AutoMigrate never drops indexes that disappear
+// from the struct, so without this the soft-deleted rows keep blocking a
+// fresh create of the same display name — the live-name index on name_key is
+// the authority now. Idempotent: DROP INDEX IF EXISTS on both backends.
+func dropLegacySourceCredentialNameIndex(db *gorm.DB) error {
+	return db.Exec("DROP INDEX IF EXISTS idx_source_credentials_name").Error
 }
 
 // Close closes the underlying database connection pool.

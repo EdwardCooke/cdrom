@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Banner, Button, TextInput, Textarea} from '@primer/react';
 import {SelectPicker} from '../components/SelectPicker';
+import SourceCredentialDeleteCard from '../components/SourceCredentialDeleteCard';
 import {KeyIcon, PlusIcon, SyncIcon, TrashIcon, UploadIcon} from '@primer/octicons-react';
 import {navigate, onRouteChange, parsePath} from '../lib/router';
 
@@ -8,7 +9,7 @@ import {navigate, onRouteChange, parsePath} from '../lib/router';
 // a private source. The API surface: GET /api/source-credentials (list, secret
 // material redacted), POST /api/source-credentials (create),
 // PUT /api/source-credentials/{name} (update — a full replacement; the kind
-// and name are immutable), DELETE /api/source-credentials/{name} (delete;
+// is immutable, the name can be renamed), DELETE /api/source-credentials/{name} (delete;
 // refused while a source still names the credential).
 
 const KINDS = [
@@ -199,7 +200,7 @@ function CredentialForm({existing, onSaved, onCancel}) {
         {
           method: existing ? 'PUT' : 'POST',
           headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify(existing ? body : {...body, name: trimmedName}),
+          body: JSON.stringify({...body, name: trimmedName}),
         },
       );
       if (!response.ok) {
@@ -214,6 +215,7 @@ function CredentialForm({existing, onSaved, onCancel}) {
   }
 
   return (
+    <>
     <form className="create-form" onSubmit={submit}>
       <div className="page-heading">
         <div>
@@ -238,10 +240,9 @@ function CredentialForm({existing, onSaved, onCancel}) {
           value={name}
           onChange={event => setName(event.target.value)}
           placeholder="e.g. github-readonly"
-          disabled={Boolean(existing)}
           required
         />
-        {existing && <span className="field-hint">The name is immutable; delete and recreate to change it.</span>}
+        {existing && <span className="field-hint">Names are case-insensitive; renaming re-points sources that name it.</span>}
       </div>
 
       <div className="field">
@@ -392,6 +393,19 @@ function CredentialForm({existing, onSaved, onCancel}) {
         </Button>
       </div>
     </form>
+    {/* The DANGER ZONE, at the bottom like the pipeline settings page: the
+        destructive delete lives apart from the routine configuration above.
+        Rendered OUTSIDE the form (the delete card carries its own dialog). */}
+    {existing && (
+      <div className="danger-zone">
+        <h2 className="danger-zone-heading">Danger</h2>
+        <SourceCredentialDeleteCard
+          name={existingName}
+          onDeleted={() => onSaved()}
+        />
+      </div>
+    )}
+    </>
   );
 }
 
@@ -400,8 +414,6 @@ function SourceCredentials() {
   const [status, setStatus] = useState('loading');
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
-  const [deleting, setDeleting] = useState('');
-  const [actionError, setActionError] = useState('');
   // The sub-view (list / new / edit) lives in the URL pathname (clean URLs)
   // so a refresh or a copied URL returns to the same place.
   const [route, setRoute] = useState(() => parsePath(window.location.pathname));
@@ -428,24 +440,6 @@ function SourceCredentials() {
       });
     return () => controller.abort();
   }, [revision]);
-
-  async function remove(cred) {
-    const name = credName(cred);
-    setDeleting(name);
-    setActionError('');
-    try {
-      const response = await fetch(`/api/source-credentials/${encodeURIComponent(name)}`, {method: 'DELETE'});
-      if (!response.ok) {
-        const detail = await response.json().catch(() => null);
-        throw new Error(detail?.error || `Request failed (${response.status})`);
-      }
-      setRevision(value => value + 1);
-    } catch (reason) {
-      setActionError(reason.message);
-    } finally {
-      setDeleting('');
-    }
-  }
 
   if (view) {
     // For an edit, pass the credential from the loaded list when present;
@@ -478,8 +472,6 @@ function SourceCredentials() {
         </div>
       </div>
 
-      {actionError && <Banner variant="critical" title={actionError} onDismiss={() => setActionError('')}/>}
-
       <div className="section-heading"><h2>All credentials</h2>{status === 'ready' && <span className="count">{credentials.length}</span>}</div>
       <section className="pipeline-list" aria-live="polite">
         {status === 'loading' && <div className="message">Loading credentials...</div>}
@@ -496,23 +488,32 @@ function SourceCredentials() {
           const kind = credKind(cred);
           const headers = credHeaders(cred);
           return (
-            <div className="pipeline-row credential-row" key={name}>
+            <div className="pipeline-row credential-row row-linked" key={name}>
               <span className="pipeline-icon"><KeyIcon size={16} /></span>
               <div className="credential-main">
-                <strong>{name}</strong>
+                {/* STRETCHED LINK (the pipelines-list pattern): the NAME is a
+                    real anchor (modifier-clicks / middle-click work), stretched
+                    over the WHOLE ROW by ::after — the pointer target is the
+                    entire row. Plain left-clicks are intercepted for SPA-speed
+                    navigation. */}
+                <a
+                  className="stretch-link"
+                  href={`/credentials/${encodeURIComponent(name)}`}
+                  onClick={event => {
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    navigate({page: 'credentials', view: 'edit', name});
+                  }}
+                >
+                  <strong>{name}</strong>
+                </a>
                 <div className="source-meta">
-                  <span className={`kind-chip kind-${kind}`}>{KIND_LABELS[kind] || kind}</span>
+                  <span className="kind-chip">{KIND_LABELS[kind] || kind}</span>
                   {credPrefix(cred) && <span className="source-credential">prefix: {credPrefix(cred)}</span>}
                   {credUsername(cred) && <span className="source-credential">user: {credUsername(cred)}</span>}
                   {kind === 'http' && headers.length > 0 && <span className="source-credential">{headers.length} header(s)</span>}
                   {credDescription(cred) && <span className="source-credential">{credDescription(cred)}</span>}
                 </div>
-              </div>
-              <div className="source-actions">
-                <Button size="small" onClick={() => navigate({page: 'credentials', view: 'edit', name})}>Edit</Button>
-                <Button size="small" variant="danger" leadingVisual={TrashIcon} disabled={deleting === name} onClick={() => remove(cred)}>
-                  {deleting === name ? 'Deleting…' : 'Delete'}
-                </Button>
               </div>
             </div>
           );

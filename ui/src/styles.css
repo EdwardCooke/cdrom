@@ -777,12 +777,15 @@ h2 { font-size: 16px; margin: 0; }
 .source-panel-main { min-width: 0; flex: 1; }
 .source-reference { color: var(--app-text-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
 .source-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 12px; }
-/* Base chip chrome. Bare .kind-chip usages get the neutral chip colours;
-   the toned variants (.job-status-*, .run-status-*, .kind-*) set their own
-   background/color — the :not() keeps this rule from overriding them
-   regardless of source order. */
+/* Base chip chrome. Bare .kind-chip usages get the neutral GREY chip
+   colours (--app-chip-bg / --app-text-muted); the toned variants
+   (.job-status-*, .run-status-*) set their own background/color — the
+   :not() keeps this rule from overriding them regardless of source order.
+   NB: the attribute selectors must match the SUFFIX (e.g. ".kind-git"),
+   not the bare "kind-" prefix — that would match "kind-chip" itself and
+   exclude every chip. */
 .kind-chip { padding: 1px 8px; border-radius: 12px; font-weight: 600; text-transform: uppercase; font-size: 10px; letter-spacing: 0.04em; }
-.kind-chip:not(.job-status-success):not(.job-status-danger):not(.job-status-running):not(.job-status-accent):not(.job-status-gate):not(.job-status-muted):not([class*='run-status-']):not([class*='kind-']) { background: var(--app-chip-bg); color: var(--app-text-muted); }
+.kind-chip:not(.job-status-success):not(.job-status-danger):not(.job-status-running):not(.job-status-accent):not(.job-status-gate):not(.job-status-muted):not([class*='run-status-']):not([class~='kind-git']):not([class~='kind-http']):not([class~='kind-file']) { background: var(--app-chip-bg); color: var(--app-text-muted); }
 .source-credential { color: var(--app-text-faint); }
 .source-synced { color: var(--app-text-faint); }
 .source-error { color: var(--app-error); }

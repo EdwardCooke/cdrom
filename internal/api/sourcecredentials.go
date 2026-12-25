@@ -194,7 +194,8 @@ func (s *Server) createSourceCredential(w http.ResponseWriter, r *http.Request) 
 }
 
 // updateSourceCredential edits a source credential's prefix, description, and
-// secret material (F-21.3). The body carries the new plaintext secret material,
+// secret material (F-21.3), and renames it when the body carries a new name
+// (sources naming the old name are re-pointed). The body carries the new plaintext secret material,
 // which the API re-encrypts before storing (a full replacement). It requires
 // source-credentials.can-manage. On success it records an audit event and
 // publishes a source_credential event.
@@ -251,6 +252,7 @@ func (s *Server) updateSourceCredential(w http.ResponseWriter, r *http.Request) 
 	}
 	cred, err := s.clients.Database.UpdateSourceCredential(r.Context(), &dbpb.UpdateSourceCredentialRequest{
 		Name:        name,
+		NewName:     req.Name,
 		Prefix:      req.Prefix,
 		Description: req.Description,
 		Username:    req.Username,
@@ -263,11 +265,19 @@ func (s *Server) updateSourceCredential(w http.ResponseWriter, r *http.Request) 
 		grpcError(w, err)
 		return
 	}
+	// A rename re-points every source that named the old credential, so
+	// fetches keep finding it (best effort: the credential itself is saved).
+	if cred.GetName() != name {
+		_, _ = s.clients.Database.RenameSourcesCredential(r.Context(), &dbpb.RenameSourcesCredentialRequest{
+			OldName: name,
+			NewName: cred.GetName(),
+		})
+	}
 	s.recordAudit(r, audit.Event{
 		Action:     audit.ActionSourceCredentialUpdate,
 		TargetKind: audit.TargetSourceCredential,
-		TargetID:   name,
-		TargetName: name,
+		TargetID:   cred.GetName(),
+		TargetName: cred.GetName(),
 		Outcome:    audit.OutcomeSuccess,
 	})
 	s.publishSourceCredentialChange()

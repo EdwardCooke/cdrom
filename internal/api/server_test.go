@@ -963,12 +963,17 @@ func (f *fakeDatabase) CreateSourceCredential(ctx context.Context, in *dbpb.Crea
 }
 
 // UpdateSourceCredential records the update request and returns a canned
-// credential (F-21.3) for the /api/source-credentials handler tests.
+// credential (F-21.3) for the /api/source-credentials handler tests. A
+// new_name renames the returned credential (mirroring the real service).
 func (f *fakeDatabase) UpdateSourceCredential(ctx context.Context, in *dbpb.UpdateSourceCredentialRequest, opts ...grpc.CallOption) (*dbpb.SourceCredential, error) {
 	f.updatedSourceCred = in
+	name := in.GetName()
+	if in.GetNewName() != "" {
+		name = in.GetNewName()
+	}
 	return &dbpb.SourceCredential{
 		Id:          1,
-		Name:        in.GetName(),
+		Name:        name,
 		Kind:        "git-https",
 		Prefix:      in.GetPrefix(),
 		Description: in.GetDescription(),
@@ -976,6 +981,12 @@ func (f *fakeDatabase) UpdateSourceCredential(ctx context.Context, in *dbpb.Upda
 		Token:       in.GetToken(),
 		Headers:     in.GetHeaders(),
 	}, nil
+}
+
+// RenameSourcesCredential records nothing (the fake has no sources) and
+// reports one re-pointed source for the handler tests.
+func (f *fakeDatabase) RenameSourcesCredential(ctx context.Context, in *dbpb.RenameSourcesCredentialRequest, opts ...grpc.CallOption) (*dbpb.RenameSourcesCredentialResponse, error) {
+	return &dbpb.RenameSourcesCredentialResponse{Count: 1}, nil
 }
 
 // DeleteSourceCredential records the deleted name (F-21.3) for the

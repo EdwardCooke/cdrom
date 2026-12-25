@@ -30,6 +30,15 @@ func NormalizePipelineName(name string) string {
 	return strings.ToLower(strings.TrimSpace(name))
 }
 
+// NormalizeSourceCredentialName canonicalizes a source-credential name for
+// IDENTITY: credential names are CASE-INSENSITIVE ("GitHub" and "github"
+// are the same credential), while the display Name keeps the casing the user
+// specified. NameKey is the lowercase, trimmed form used for uniqueness and
+// name-based references (a source's explicit credential). Empty stays empty.
+func NormalizeSourceCredentialName(name string) string {
+	return strings.ToLower(strings.TrimSpace(name))
+}
+
 // Parameter is a named, typed input a pipeline declares (F-10): a name, an
 // optional default value, and an optional description. A run supplies
 // concrete values for the pipeline's parameters (e.g. at trigger time or via
@@ -1571,10 +1580,16 @@ type HTTPHeader struct {
 // chosen credential for a single fetch and hands the plaintext to the fetcher.
 type SourceCredential struct {
 	gorm.Model
-	// Name is the unique credential name. It is the value a
-	// PipelineSource.credential references (an explicit override of the
-	// prefix match).
-	Name string `gorm:"size:128;not null;uniqueIndex" json:"name"`
+	// Name is the DISPLAY name, kept in the casing the user specified. It is
+	// the value a PipelineSource.credential references (an explicit override
+	// of the prefix match).
+	Name string `gorm:"size:128;not null" json:"name"`
+	// NameKey is the canonical identity: the display name lowercased and
+	// trimmed (NormalizeSourceCredentialName). Unique among LIVE
+	// credentials only (the supplemental live-name index), so a deleted
+	// credential never blocks a fresh create of the same name (any casing)
+	// and a rename onto another live credential's name is rejected.
+	NameKey string `gorm:"column:name_key;not null;default:'';index" json:"name_key"`
 	// Kind is the credential kind: "git-ssh", "git-https", or "http".
 	Kind string `gorm:"size:16;not null;index" json:"kind"`
 	// Prefix is a string prefix matched against a source's reference (the
@@ -1606,6 +1621,14 @@ type SourceCredential struct {
 	// masked on read); otherwise it is stored in plaintext and returned as-is.
 	// Stored as a JSON column (the list is a value, not a separate table).
 	Headers []HTTPHeader `gorm:"type:text;serializer:json" json:"headers,omitempty"`
+}
+
+// BeforeSave derives NameKey from Name on every write, so the canonical
+// identity can never drift from the display name (including direct model
+// inserts in tests).
+func (c *SourceCredential) BeforeSave(_ *gorm.DB) error {
+	c.NameKey = NormalizeSourceCredentialName(c.Name)
+	return nil
 }
 
 // StepCompletion records that one agent completed one step of a job's

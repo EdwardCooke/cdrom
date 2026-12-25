@@ -117,12 +117,13 @@ func (s *Server) ListSourceCredentials(ctx context.Context, req *dbpb.ListSource
 	return resp, nil
 }
 
-// CreateSourceCredential adds a credential (F-21.3). It rejects an empty name,
-// an unknown kind, and a duplicate name. The secret material fields carry the
-// API-encrypted ciphertext (or plaintext when not marked sensitive); the
-// Database service stores them opaquely.
+// CreateSourceCredential adds a credential (F-21.3). It rejects an empty
+// name, an unknown kind, and a duplicate name (case-insensitive, among live
+// credentials only — a deleted credential's name is free again). The secret
+// material fields carry the API-encrypted ciphertext (or plaintext when not
+// marked sensitive); the Database service stores them opaquely.
 func (s *Server) CreateSourceCredential(ctx context.Context, req *dbpb.CreateSourceCredentialRequest) (*dbpb.SourceCredential, error) {
-	name := req.GetName()
+	name := strings.TrimSpace(req.GetName())
 	kind := req.GetKind()
 	if name == "" {
 		return nil, status.Error(codes.InvalidArgument, "name is required")
@@ -134,7 +135,7 @@ func (s *Server) CreateSourceCredential(ctx context.Context, req *dbpb.CreateSou
 		return nil, status.Errorf(codes.InvalidArgument, "invalid headers: %v", err)
 	}
 	var existing models.SourceCredential
-	if err := s.db.WithContext(ctx).Where("name = ?", name).First(&existing).Error; err == nil {
+	if err := s.db.WithContext(ctx).Where("name_key = ?", models.NormalizeSourceCredentialName(name)).First(&existing).Error; err == nil {
 		return nil, status.Errorf(codes.AlreadyExists, "a source credential named %q already exists", name)
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, grpcErr(err)
@@ -151,23 +152,28 @@ func (s *Server) CreateSourceCredential(ctx context.Context, req *dbpb.CreateSou
 		Headers:     fromProtoHeaders(req.GetHeaders()),
 	}
 	if err := s.db.WithContext(ctx).Create(cred).Error; err != nil {
+		if isUniqueViolation(err) {
+			return nil, status.Errorf(codes.AlreadyExists, "a source credential named %q already exists", name)
+		}
 		return nil, grpcErr(err)
 	}
 	return toProtoSourceCredential(cred), nil
 }
 
-// GetSourceCredential returns the named credential (F-21.3). A missing
-// credential returns NotFound.
+// GetSourceCredential returns the named credential (F-21.3), looked up
+// case-insensitively. A missing credential returns NotFound.
 func (s *Server) GetSourceCredential(ctx context.Context, req *dbpb.GetSourceCredentialRequest) (*dbpb.SourceCredential, error) {
 	var cred models.SourceCredential
-	if err := s.db.WithContext(ctx).Where("name = ?", req.GetName()).First(&cred).Error; err != nil {
+	if err := s.db.WithContext(ctx).Where("name_key = ?", models.NormalizeSourceCredentialName(req.GetName())).First(&cred).Error; err != nil {
 		return nil, grpcErr(err)
 	}
 	return toProtoSourceCredential(&cred), nil
 }
 
 // UpdateSourceCredential edits a credential's prefix, description, and secret
-// material (F-21.3). The kind and name are immutable. A missing credential
+// material (F-21.3). The kind is immutable; the name is renamed when
+// new_name is set (case-insensitive lookup; a rename onto another live
+// credential's name, any casing, is AlreadyExists). A missing credential
 // returns NotFound.
 func (s *Server) UpdateSourceCredential(ctx context.Context, req *dbpb.UpdateSourceCredentialRequest) (*dbpb.SourceCredential, error) {
 	if req.GetName() == "" {
@@ -176,10 +182,23 @@ func (s *Server) UpdateSourceCredential(ctx context.Context, req *dbpb.UpdateSou
 	if err := validateHeaders(req.GetHeaders()); err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid headers: %v", err)
 	}
+	newName := strings.TrimSpace(req.GetNewName())
 	db := s.db.WithContext(ctx)
 	var cred models.SourceCredential
-	if err := db.Where("name = ?", req.GetName()).First(&cred).Error; err != nil {
+	if err := db.Where("name_key = ?", models.NormalizeSourceCredentialName(req.GetName())).First(&cred).Error; err != nil {
 		return nil, grpcErr(err)
+	}
+	if newName != "" && models.NormalizeSourceCredentialName(newName) != cred.NameKey {
+		var clash models.SourceCredential
+		if err := db.Where("name_key = ? AND id <> ?", models.NormalizeSourceCredentialName(newName), cred.ID).First(&clash).Error; err == nil {
+			return nil, status.Errorf(codes.AlreadyExists, "a source credential named %q already exists", newName)
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, grpcErr(err)
+		}
+		cred.Name = newName
+	} else if newName != "" {
+		// Same identity, new casing: adopt the requested display casing.
+		cred.Name = newName
 	}
 	cred.Prefix = req.GetPrefix()
 	cred.Description = req.GetDescription()
@@ -189,16 +208,19 @@ func (s *Server) UpdateSourceCredential(ctx context.Context, req *dbpb.UpdateSou
 	cred.HostKey = req.GetHostKey()
 	cred.Headers = fromProtoHeaders(req.GetHeaders())
 	if err := db.Save(&cred).Error; err != nil {
+		if isUniqueViolation(err) {
+			return nil, status.Errorf(codes.AlreadyExists, "a source credential named %q already exists", newName)
+		}
 		return nil, grpcErr(err)
 	}
 	return toProtoSourceCredential(&cred), nil
 }
 
-// DeleteSourceCredential removes a credential by name (F-21.3). A missing
-// credential returns NotFound.
+// DeleteSourceCredential removes a credential by name (F-21.3), looked up
+// case-insensitively. A missing credential returns NotFound.
 func (s *Server) DeleteSourceCredential(ctx context.Context, req *dbpb.DeleteSourceCredentialRequest) (*emptypb.Empty, error) {
 	var cred models.SourceCredential
-	if err := s.db.WithContext(ctx).Where("name = ?", req.GetName()).First(&cred).Error; err != nil {
+	if err := s.db.WithContext(ctx).Where("name_key = ?", models.NormalizeSourceCredentialName(req.GetName())).First(&cred).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, status.Error(codes.NotFound, "source credential not found")
 		}

@@ -120,13 +120,26 @@ func (s *Server) ListPipelineSources(ctx context.Context, req *dbpb.ListPipeline
 }
 
 // CountSourcesByCredential counts the sources that reference the named
-// credential (F-21.3.3's delete guard).
+// credential (F-21.3.3's delete guard), case-insensitively.
 func (s *Server) CountSourcesByCredential(ctx context.Context, req *dbpb.CountSourcesByCredentialRequest) (*dbpb.CountSourcesByCredentialResponse, error) {
 	var count int64
-	if err := s.db.WithContext(ctx).Model(&models.PipelineSource{}).Where("credential = ?", req.GetCredential()).Count(&count).Error; err != nil {
+	if err := s.db.WithContext(ctx).Model(&models.PipelineSource{}).Where("LOWER(credential) = ?", models.NormalizeSourceCredentialName(req.GetCredential())).Count(&count).Error; err != nil {
 		return nil, grpcErr(err)
 	}
 	return &dbpb.CountSourcesByCredentialResponse{Count: count}, nil
+}
+
+// RenameSourcesCredential re-points every source naming old_name (any casing)
+// at new_name, so a credential rename keeps its sources wired. Sources store
+// the credential as a plain string (no FK), so the rename sweeps them here.
+func (s *Server) RenameSourcesCredential(ctx context.Context, req *dbpb.RenameSourcesCredentialRequest) (*dbpb.RenameSourcesCredentialResponse, error) {
+	result := s.db.WithContext(ctx).Model(&models.PipelineSource{}).
+		Where("LOWER(credential) = ?", models.NormalizeSourceCredentialName(req.GetOldName())).
+		Update("credential", req.GetNewName())
+	if result.Error != nil {
+		return nil, grpcErr(result.Error)
+	}
+	return &dbpb.RenameSourcesCredentialResponse{Count: int32(result.RowsAffected)}, nil
 }
 
 // SetPipelineSourceState records the last sync's bookkeeping for a pipeline's

@@ -33,6 +33,12 @@ const (
 	// casing) colliding with the tombstone. Same liveness-filter precedent
 	// as the job-definition index.
 	pipelineLiveNameKeyIndexName = "uk_pipeline_live_name_key"
+	// uk_source_credential_live_name_key enforces the LIVE (non-deleted)
+	// uniqueness of source_credentials.name_key (the canonical lowercase
+	// identity). Soft DELETEs would otherwise ghost the key: a fresh create
+	// of the same name (any casing) colliding with the tombstone. Same
+	// liveness-filter precedent as the pipeline index.
+	sourceCredentialLiveNameKeyIndexName = "uk_source_credential_live_name_key"
 )
 
 // EnsureIndexes creates the schema objects AutoMigrate cannot express.
@@ -69,7 +75,7 @@ func EnsureIndexes(db *gorm.DB, logger *slog.Logger) error {
 			return fmt.Errorf("database: ensure indexes: %w", err)
 		}
 	}
-	logger.Info("database: supplemental indexes ensured", "indexes", []string{jobExecutionActiveIndexName, jobDefinitionIdentityIndexName, pipelineLiveNameKeyIndexName})
+	logger.Info("database: supplemental indexes ensured", "indexes", []string{jobExecutionActiveIndexName, jobDefinitionIdentityIndexName, pipelineLiveNameKeyIndexName, sourceCredentialLiveNameKeyIndexName})
 	return nil
 }
 
@@ -87,6 +93,9 @@ func supplementalStatements(db *gorm.DB) (stmts []string, ok bool) {
 			fmt.Sprintf(
 				"CREATE UNIQUE INDEX IF NOT EXISTS %s ON pipelines (name_key) WHERE deleted_at IS NULL",
 				pipelineLiveNameKeyIndexName),
+			fmt.Sprintf(
+				"CREATE UNIQUE INDEX IF NOT EXISTS %s ON source_credentials (name_key) WHERE deleted_at IS NULL",
+				sourceCredentialLiveNameKeyIndexName),
 		}, true
 	case "sqlite":
 		return []string{
@@ -99,6 +108,9 @@ func supplementalStatements(db *gorm.DB) (stmts []string, ok bool) {
 			fmt.Sprintf(
 				"CREATE UNIQUE INDEX IF NOT EXISTS %s ON pipelines (CASE WHEN deleted_at IS NULL THEN 0 ELSE id END, name_key)",
 				pipelineLiveNameKeyIndexName),
+			fmt.Sprintf(
+				"CREATE UNIQUE INDEX IF NOT EXISTS %s ON source_credentials (CASE WHEN deleted_at IS NULL THEN 0 ELSE id END, name_key)",
+				sourceCredentialLiveNameKeyIndexName),
 		}, true
 	default:
 		return nil, false
