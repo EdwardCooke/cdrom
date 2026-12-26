@@ -8848,7 +8848,10 @@ func (s *Server) ListRoles(ctx context.Context, _ *dbpb.ListRolesRequest) (*dbpb
 
 // UpdateRole edits a custom role's description, permission set, and included
 // roles. It rejects built-in roles (their permission sets are fixed). A
-// missing role returns NotFound.
+// missing role returns NotFound. With new_name set (and different from name)
+// the role is RENAMED in the same transaction: every binding and every other
+// role's includes that referenced the old name are re-pointed, so nothing
+// dangles. A rename onto a built-in or existing name is rejected.
 func (s *Server) UpdateRole(ctx context.Context, req *dbpb.UpdateRoleRequest) (*dbpb.Role, error) {
 	name := req.GetName()
 	if name == "" {
@@ -8876,7 +8879,55 @@ func (s *Server) UpdateRole(ctx context.Context, req *dbpb.UpdateRoleRequest) (*
 	if len(req.GetIncludes()) > 0 {
 		role.Includes = nonNilStrings(req.GetIncludes())
 	}
-	if err := s.db.WithContext(ctx).Save(&role).Error; err != nil {
+	newName := strings.TrimSpace(req.GetNewName())
+	renaming := newName != "" && newName != name
+	if renaming {
+		if builtinRoleNames[newName] {
+			return nil, status.Errorf(codes.InvalidArgument, "role name %q is a built-in role", newName)
+		}
+		var clash models.Role
+		if err := s.db.WithContext(ctx).Where("name = ?", newName).First(&clash).Error; err == nil {
+			return nil, status.Errorf(codes.AlreadyExists, "role %q already exists", newName)
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, grpcErr(err)
+		}
+	}
+	if !renaming {
+		if err := s.db.WithContext(ctx).Save(&role).Error; err != nil {
+			return nil, grpcErr(err)
+		}
+		return toProtoRole(&role), nil
+	}
+	// Rename atomically: the role row, its bindings, and every other role's
+	// includes move together (a crash mid-way leaves no dangling reference).
+	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		role.Name = newName
+		if err := tx.Save(&role).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&models.RoleBinding{}).Where("role_name = ?", name).Update("role_name", newName).Error; err != nil {
+			return err
+		}
+		var others []models.Role
+		if err := tx.Where("name <> ?", newName).Find(&others).Error; err != nil {
+			return err
+		}
+		for i := range others {
+			rewritten := false
+			for j, inc := range others[i].Includes {
+				if inc == name {
+					others[i].Includes[j] = newName
+					rewritten = true
+				}
+			}
+			if rewritten {
+				if err := tx.Save(&others[i]).Error; err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}); err != nil {
 		return nil, grpcErr(err)
 	}
 	return toProtoRole(&role), nil

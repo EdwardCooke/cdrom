@@ -95,6 +95,24 @@ services:
       pipelinesource:
         condition: service_started
 
+  # Example-data seed (DEV-STACK ONLY): populates the fresh database with
+  # the example environments (dev/staging/canary/production), two demo roles,
+  # a demo user + demo-bot service account with role bindings, and the
+  # example-deploy pipeline (examples/example-deploy.yaml). Idempotent, so it
+  # re-runs safely on every `tilt up` / `docker compose up` (the database
+  # volume persists). Runs once (no restart) and exits; the agent's
+  # enrollment below is what consumes the example pipeline's environments.
+  seed:
+    image: cdrom-tilt
+    command: ["/usr/bin/bash", "/bootstrap/seed-examples.sh"]
+    environment:
+      CDROM_EXAMPLE_PIPELINE: /examples/example-deploy.yaml
+    volumes:
+      - ./bootstrap:/bootstrap:ro
+      - ../examples:/examples:ro
+    depends_on:
+      - api
+
   # The dev execution target (long-lived agent, F-30.x): WITHOUT one, released
   # jobs pile up pending and the runs' status freezes at "running" (nothing
   # consumes the queue). The agent's credential comes from a FILE (F-30.3) —

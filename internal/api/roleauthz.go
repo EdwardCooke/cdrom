@@ -240,6 +240,7 @@ func (s *Server) updateRole(w http.ResponseWriter, r *http.Request) {
 		Description: req.Description,
 		Permissions: req.Permissions,
 		Includes:    req.Includes,
+		NewName:     req.Name,
 	})
 	if err != nil {
 		grpcError(w, err)

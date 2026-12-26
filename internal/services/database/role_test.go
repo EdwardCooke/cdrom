@@ -175,6 +175,63 @@ func TestRoleCRUD(t *testing.T) {
 	}
 }
 
+// TestRoleRename covers renaming a custom role: the role row, its bindings,
+// and other roles' includes all move to the new name in one update; a rename
+// onto a built-in or existing name is rejected.
+func TestRoleRename(t *testing.T) {
+	client := startServer(t)
+	ctx := context.Background()
+
+	if _, err := client.CreateRole(ctx, &dbpb.CreateRoleRequest{
+		Name: "old-name", Permissions: []string{"pipelines.can-view"},
+	}); err != nil {
+		t.Fatalf("CreateRole old-name: %v", err)
+	}
+	if _, err := client.CreateRole(ctx, &dbpb.CreateRoleRequest{
+		Name: "consumer", Permissions: []string{"runs.can-trigger"}, Includes: []string{"old-name"},
+	}); err != nil {
+		t.Fatalf("CreateRole consumer: %v", err)
+	}
+	if _, err := client.AddRoleBinding(ctx, &dbpb.AddRoleBindingRequest{
+		PrincipalKind: "user", PrincipalId: "42", RoleName: "old-name",
+	}); err != nil {
+		t.Fatalf("AddRoleBinding: %v", err)
+	}
+
+	renamed, err := client.UpdateRole(ctx, &dbpb.UpdateRoleRequest{Name: "old-name", NewName: "new-name"})
+	if err != nil {
+		t.Fatalf("UpdateRole rename: %v", err)
+	}
+	if renamed.GetName() != "new-name" {
+		t.Fatalf("renamed name = %q, want new-name", renamed.GetName())
+	}
+	if _, err := client.GetRole(ctx, &dbpb.GetRoleRequest{Name: "old-name"}); status.Code(err) != codes.NotFound {
+		t.Errorf("GetRole(old-name) code = %v, want NotFound", status.Code(err))
+	}
+	bindings, err := client.ListRoleBindings(ctx, &dbpb.ListRoleBindingsRequest{PrincipalId: "42"})
+	if err != nil {
+		t.Fatalf("ListRoleBindings: %v", err)
+	}
+	if len(bindings.GetBindings()) != 1 || bindings.GetBindings()[0].GetRoleName() != "new-name" {
+		t.Errorf("bindings = %v, want one new-name binding", bindings.GetBindings())
+	}
+	consumer, err := client.GetRole(ctx, &dbpb.GetRoleRequest{Name: "consumer"})
+	if err != nil {
+		t.Fatalf("GetRole consumer: %v", err)
+	}
+	if len(consumer.GetIncludes()) != 1 || consumer.GetIncludes()[0] != "new-name" {
+		t.Errorf("consumer includes = %v, want [new-name]", consumer.GetIncludes())
+	}
+
+	// Rename onto a built-in or an existing name is rejected.
+	if _, err := client.UpdateRole(ctx, &dbpb.UpdateRoleRequest{Name: "new-name", NewName: "admin"}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("rename to admin code = %v, want InvalidArgument", status.Code(err))
+	}
+	if _, err := client.UpdateRole(ctx, &dbpb.UpdateRoleRequest{Name: "new-name", NewName: "consumer"}); status.Code(err) != codes.AlreadyExists {
+		t.Errorf("rename to consumer code = %v, want AlreadyExists", status.Code(err))
+	}
+}
+
 func TestRoleBindingCRUD(t *testing.T) {
 	client := startServer(t)
 	ctx := context.Background()

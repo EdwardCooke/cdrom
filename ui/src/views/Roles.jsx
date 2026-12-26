@@ -4,6 +4,7 @@ import {SelectPicker} from '../components/SelectPicker';
 import {PlusIcon, ShieldIcon, SyncIcon, TrashIcon} from '@primer/octicons-react';
 import {navigate, onRouteChange, parsePath} from '../lib/router';
 import {ListPager, ListSearch, SortableHeader, filterItems, paginate, readStoredPageSize, sortItems, storePageSize} from '../components/ListControls';
+import RoleDeleteCard from '../components/RoleDeleteCard';
 
 // Role management (F-14, RBAC): the role catalog and role bindings. The API
 // surface: GET/POST /api/roles, GET/PUT/DELETE /api/roles/{name} (built-in
@@ -129,11 +130,12 @@ function RoleForm({existing, allPermissions, allRoles, onSaved, onCancel}) {
   async function submit(event) {
     event.preventDefault();
     setError('');
-    if (!existing && !name.trim()) {
+    if (!name.trim()) {
       setError('A role name is required.');
       return;
     }
     const body = {
+      name: name.trim(),
       description: description.trim(),
       permissions,
       includes,
@@ -145,7 +147,7 @@ function RoleForm({existing, allPermissions, allRoles, onSaved, onCancel}) {
         {
           method: existing ? 'PUT' : 'POST',
           headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify(existing ? body : {...body, name: name.trim()}),
+          body: JSON.stringify(body),
         },
       );
       if (!response.ok) {
@@ -160,6 +162,7 @@ function RoleForm({existing, allPermissions, allRoles, onSaved, onCancel}) {
   }
 
   return (
+    <>
     <form className="create-form" onSubmit={submit}>
       <div className="page-heading">
         <div>
@@ -176,12 +179,12 @@ function RoleForm({existing, allPermissions, allRoles, onSaved, onCancel}) {
 
       {error && <Banner variant="critical" title={error} onDismiss={() => setError('')}/>}
 
-      {!existing && (
-        <div className="field">
-          <label htmlFor="role-name">Name</label>
-          <TextInput id="role-name" value={name} onChange={event => setName(event.target.value)} placeholder="e.g. deployer" required/>
-        </div>
-      )}
+      <div className="field">
+        <label htmlFor="role-name">Name</label>
+        <TextInput id="role-name" value={name} onChange={event => setName(event.target.value)} placeholder="e.g. deployer" disabled={builtIn} required/>
+        {existing && !builtIn && <span className="field-hint">Renaming re-points every binding and included role that references it.</span>}
+        {builtIn && <span className="field-hint">Built-in roles cannot be renamed.</span>}
+      </div>
 
       <div className="field">
         <label htmlFor="role-description">Description <span className="optional">(optional)</span></label>
@@ -222,6 +225,20 @@ function RoleForm({existing, allPermissions, allRoles, onSaved, onCancel}) {
         </Button>
       </div>
     </form>
+    {/* The DANGER ZONE, at the bottom like the pipeline settings page: the
+        destructive delete lives apart from the routine configuration above.
+        Rendered OUTSIDE the form (the delete card carries its own dialog).
+        Custom roles only — built-in roles cannot be deleted. */}
+    {existing && !builtIn && (
+      <div className="danger-zone">
+        <h2 className="danger-zone-heading">Danger</h2>
+        <RoleDeleteCard
+          name={roleName(existing)}
+          onDeleted={() => onSaved()}
+        />
+      </div>
+    )}
+    </>
   );
 }
 
@@ -554,8 +571,6 @@ function Roles() {
   const [status, setStatus] = useState('loading');
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
-  const [deleting, setDeleting] = useState('');
-  const [actionError, setActionError] = useState('');
   const [route, setRoute] = useState(() => parsePath(window.location.pathname));
   useEffect(() => onRouteChange(setRoute), []);
   const view = route.view === 'new' ? 'new' : route.view === 'edit' ? route.name : null;
@@ -612,24 +627,6 @@ function Roles() {
     return () => controller.abort();
   }, [revision]);
 
-  async function remove(role) {
-    const name = roleName(role);
-    setDeleting(name);
-    setActionError('');
-    try {
-      const response = await fetch(`/api/roles/${encodeURIComponent(name)}`, {method: 'DELETE'});
-      if (!response.ok) {
-        const detail = await response.json().catch(() => null);
-        throw new Error(detail?.error || `Request failed (${response.status})`);
-      }
-      setRevision(value => value + 1);
-    } catch (reason) {
-      setActionError(reason.message);
-    } finally {
-      setDeleting('');
-    }
-  }
-
   if (view) {
     const existing = view === 'new' ? null : roles.find(role => roleName(role) === view) || null;
     return (
@@ -677,8 +674,6 @@ function Roles() {
         </div>
       </div>
 
-      {actionError && <Banner variant="critical" title={actionError} onDismiss={() => setActionError('')}/>}
-
       <div className="section-heading"><h2>All roles</h2>{status === 'ready' && <span className="count">{roles.length}</span>}</div>
 
       {status === 'ready' && roles.length > 0 && (
@@ -720,20 +715,30 @@ function Roles() {
           const name = roleName(role);
           const builtIn = roleBuiltIn(role);
           return (
-            <div className="pipeline-row role-row" key={name}>
+            <div className="pipeline-row role-row row-linked" key={name}>
               <span className="pipeline-icon"><ShieldIcon size={16} /></span>
-              <div className="role-cell role-cell-name"><strong>{name}</strong>{builtIn && <span className="kind-chip">built-in</span>}</div>
+              <div className="role-cell role-cell-name">
+                {/* STRETCHED LINK (the pipelines-list pattern): the NAME is a
+                    real anchor (modifier-clicks / middle-click work),
+                    stretched over the WHOLE ROW by ::after — the pointer
+                    target is the entire row. Plain left-clicks are
+                    intercepted for SPA-speed navigation. */}
+                <a
+                  className="stretch-link"
+                  href={`/roles/${encodeURIComponent(name)}`}
+                  onClick={event => {
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    navigate({page: 'roles', view: 'edit', name});
+                  }}
+                >
+                  <strong>{name}</strong>
+                </a>
+                {builtIn && <span className="kind-chip">built-in</span>}
+              </div>
               <div className="role-cell role-cell-description">{roleDescription(role) || <span className="role-cell-empty">—</span>}</div>
               <div className="role-cell role-cell-permissions"><span className="source-credential">{rolePermissions(role).length} permission(s)</span></div>
               <div className="role-cell role-cell-includes">{roleIncludes(role).length > 0 ? <span className="source-credential">includes: {roleIncludes(role).join(', ')}</span> : <span className="role-cell-empty">—</span>}</div>
-              <div className="source-actions">
-                <Button size="small" onClick={() => navigate({page: 'roles', view: 'edit', name})}>{builtIn ? 'View' : 'Edit'}</Button>
-                {!builtIn && (
-                  <Button size="small" variant="danger" leadingVisual={TrashIcon} disabled={deleting === name} onClick={() => remove(role)}>
-                    {deleting === name ? 'Deleting…' : 'Delete'}
-                  </Button>
-                )}
-              </div>
             </div>
           );
         })}

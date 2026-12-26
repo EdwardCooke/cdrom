@@ -15637,7 +15637,12 @@ type UpdateRoleRequest struct {
 	// permissions, when present, replace the role's permission set.
 	Permissions []string `protobuf:"bytes,3,rep,name=permissions,proto3" json:"permissions,omitempty"`
 	// includes, when present, replace the role's included roles.
-	Includes      []string `protobuf:"bytes,4,rep,name=includes,proto3" json:"includes,omitempty"`
+	Includes []string `protobuf:"bytes,4,rep,name=includes,proto3" json:"includes,omitempty"`
+	// new_name renames the role when set (non-empty and different from name);
+	// the rename re-points every binding and every other role's includes
+	// that referenced the old name. A rename onto an existing or built-in
+	// name is AlreadyExists / InvalidArgument.
+	NewName       string `protobuf:"bytes,5,opt,name=new_name,json=newName,proto3" json:"new_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -15698,6 +15703,13 @@ func (x *UpdateRoleRequest) GetIncludes() []string {
 		return x.Includes
 	}
 	return nil
+}
+
+func (x *UpdateRoleRequest) GetNewName() string {
+	if x != nil {
+		return x.NewName
+	}
+	return ""
 }
 
 type DeleteRoleRequest struct {
@@ -23317,12 +23329,13 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"\x12\n" +
 	"\x10ListRolesRequest\"<\n" +
 	"\x11ListRolesResponse\x12'\n" +
-	"\x05roles\x18\x01 \x03(\v2\x11.cdrom.db.v1.RoleR\x05roles\"\x87\x01\n" +
+	"\x05roles\x18\x01 \x03(\v2\x11.cdrom.db.v1.RoleR\x05roles\"\xa2\x01\n" +
 	"\x11UpdateRoleRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12 \n" +
 	"\vpermissions\x18\x03 \x03(\tR\vpermissions\x12\x1a\n" +
-	"\bincludes\x18\x04 \x03(\tR\bincludes\"'\n" +
+	"\bincludes\x18\x04 \x03(\tR\bincludes\x12\x19\n" +
+	"\bnew_name\x18\x05 \x01(\tR\anewName\"'\n" +
 	"\x11DeleteRoleRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"\xf8\x01\n" +
 	"\vRoleBinding\x12\x0e\n" +

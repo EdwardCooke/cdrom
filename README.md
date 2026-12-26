@@ -53,8 +53,14 @@ the API, database, scheduler, artifacts, identity provider, source service,
 and the Webpack development server. UI source changes are synced automatically.
 The local database and artifacts persist in Docker volumes. This development
 stack disables authentication and uses the default insecure secrets key; do
-not expose it or use it for production. It does not provision an execution
-agent, which requires an agent credential.
+not expose it or use it for production. It provisions a dev execution agent
+(credential issued once by `local/bootstrap/provision-agent.sh`) and seeds
+example data on first boot (`local/bootstrap/seed-examples.sh`): the four
+example environments (dev, staging, canary, production), two demo roles, an
+`admin` user (`admin-password`, built-in admin role), a `demo` user
+(`demo-password`) and a `demo-bot` service account with role bindings, and
+the `example-deploy` pipeline — trigger a run from the UI to watch it flow
+through the environments (production pauses at an approval gate).
 
 The UI is a client-rendered React application using Primer React. Next.js is
 not needed for the current authenticated, API-driven console: Webpack produces

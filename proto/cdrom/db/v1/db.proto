@@ -4452,6 +4452,11 @@ message UpdateRoleRequest {
   repeated string permissions = 3;
   // includes, when present, replace the role's included roles.
   repeated string includes = 4;
+  // new_name renames the role when set (non-empty and different from name);
+  // the rename re-points every binding and every other role's includes
+  // that referenced the old name. A rename onto an existing or built-in
+  // name is AlreadyExists / InvalidArgument.
+  string new_name = 5;
 }
 
 message DeleteRoleRequest {
