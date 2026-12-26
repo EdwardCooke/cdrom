@@ -2719,6 +2719,20 @@ func (s *Server) getJobLog(w http.ResponseWriter, r *http.Request) {
 	// Translate the (job, log) coordinate to the log's blob uid (F-21.6
 	// storage redesign), then stream the blob's bytes to the response body.
 	rec, err := s.resolver.getFile(r.Context(), strconv.FormatInt(jobID, 10), name)
+	if err != nil && name == jobLogName {
+		// Alias: named agents persist the combined log as
+		// "job.log.<agent>" (F-02 separation), so a plain "job.log" request
+		// (the e2e harness, older clients) resolves to the newest
+		// agent-scoped combined log when no job-level record exists.
+		if objects, lerr := s.resolver.listFiles(r.Context(), strconv.FormatInt(jobID, 10), "log"); lerr == nil {
+			for _, o := range objects {
+				if strings.HasPrefix(o.GetName(), jobLogName+".") {
+					rec, err = o, nil
+					break
+				}
+			}
+		}
+	}
 	if err != nil {
 		grpcError(w, err)
 		return

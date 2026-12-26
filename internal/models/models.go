@@ -1962,8 +1962,10 @@ type IDPUser struct {
 	// zeroed on deprovisioning (and on reactivation), so a tombstoned record
 	// cannot be revived with leftover credentials.
 	PasswordHash string `gorm:"column:password_hash;type:text" json:"-"`
-	// Roles are the user's role names, serialized to a JSON document in a
-	// text column (portable across SQLite and PostgreSQL).
+	// Roles is a LEGACY vestige: the authoritative role set lives in
+	// RoleBinding rows (principal_kind "user", principal_id = this row's
+	// numeric id). Kept for the wire shape; hydrated from bindings on read
+	// and no longer written by the Database service.
 	Roles     []string  `gorm:"type:text;serializer:json" json:"roles"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -2348,7 +2350,8 @@ type RoleBinding struct {
 	// "service-account".
 	PrincipalKind string `gorm:"index;not null" json:"principal_kind"`
 	// PrincipalID is the principal's identifier: for a user it is the user's
-	// id (the token's subject); for a service account it is the account's id.
+	// NUMERIC id (the token's user_id claim); for a service account it is
+	// the account's id.
 	PrincipalID string `gorm:"index;not null" json:"principal_id"`
 	// RoleName is the name of the role bound to the principal.
 	RoleName string `gorm:"index;not null" json:"role_name"`

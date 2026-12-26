@@ -2235,9 +2235,10 @@ func TestIDPUsers(t *testing.T) {
 		t.Errorf("list = %d users, want 2", len(listed.GetUsers()))
 	}
 
-	// Update the user's roles.
+	// Update the user's roles (roles_set: the definite manual-lane set).
 	updated, err := client.UpdateIDPUser(ctx, &dbpb.UpdateIDPUserRequest{
-		User: &dbpb.IDPUser{Id: id, Roles: []string{"admin", "dev"}},
+		User:     &dbpb.IDPUser{Id: id, Roles: []string{"admin", "dev"}},
+		RolesSet: true,
 	})
 	if err != nil {
 		t.Fatalf("UpdateIDPUser: %v", err)

@@ -376,9 +376,9 @@ func (s *MemoryUserStore) Update(_ context.Context, user *User) (*User, error) {
 		existing.Username = nu
 		s.index(existing)
 	}
-	if len(user.Roles) > 0 {
-		existing.Roles = user.Roles
-	}
+	// Definite role set (parity with the Database service's roles_set):
+	// an empty slice strips the roles.
+	existing.Roles = user.Roles
 	if user.PasswordHash != "" {
 		existing.PasswordHash = user.PasswordHash
 	}

@@ -71,7 +71,7 @@ e2e_http_request POST http://127.0.0.1:8080/api/pipelines "$PIPE_FULL_BODY"
 PIPE_ID=$(printf '%s' "$HTTP_BODY" | jq -r '.id')
 
 RUN_RESP=$(curl -s -X POST "http://127.0.0.1:8080/api/pipelines/$PIPE_ID/runs" \
-  -H 'Content-Type: application/json' -d '{}')
+  -H 'Content-Type: application/json' -d '{"release_name":"worker-env-run"}')
 RUN_ID=$(printf '%s' "$RUN_RESP" | jq -r '.id')
 [ -n "$RUN_ID" ] && [ "$RUN_ID" != "null" ] \
   || { echo ">> could not trigger the run: $RUN_RESP" >&2; exit 1; }

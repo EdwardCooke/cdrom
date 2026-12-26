@@ -156,11 +156,16 @@ func (w *scimMapWorld) seedGroup(displayName string, members ...string) *SCIMGro
 	return g
 }
 
-// bindings splits the user's bindings by ORIGIN (role → binding id).
+// bindings splits the user's bindings by ORIGIN (role → binding id). The
+// binding principal id is the user's NUMERIC id, resolved here.
 func (w *scimMapWorld) bindings(username string) (manual, scim map[string]int64) {
 	w.t.Helper()
+	u, err := w.users.GetByUsername(context.Background(), username, true)
+	if err != nil {
+		w.t.Fatalf("bindings(%s): resolve user: %v", username, err)
+	}
 	resp, err := w.db.ListRoleBindings(context.Background(), &dbpb.ListRoleBindingsRequest{
-		PrincipalKind: "user", PrincipalId: username,
+		PrincipalKind: "user", PrincipalId: u.ID,
 	})
 	if err != nil {
 		w.t.Fatalf("ListRoleBindings(%s): %v", username, err)
@@ -301,8 +306,12 @@ func TestSCIMMapping_OperatorGrantSurvival(t *testing.T) {
 
 	// Operator grants bob "viewer" MANUALLY (the API's addBinding path —
 	// origin defaults to "manual").
+	bob, err := w.users.GetByUsername(context.Background(), "bob", true)
+	if err != nil {
+		w.t.Fatalf("resolve bob: %v", err)
+	}
 	if _, err := w.db.AddRoleBinding(context.Background(), &dbpb.AddRoleBindingRequest{
-		PrincipalKind: "user", PrincipalId: "bob", RoleName: "viewer",
+		PrincipalKind: "user", PrincipalId: bob.ID, RoleName: "viewer",
 	}); err != nil {
 		t.Fatalf("operator grant: %v", err)
 	}

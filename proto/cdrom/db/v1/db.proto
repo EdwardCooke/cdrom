@@ -3731,8 +3731,17 @@ message ListIDPUsersResponse {
 // UpdateIDPUserRequest updates a user's profile and/or roles. Only the
 // fields set on user are changed; an empty password_hash leaves the existing
 // password untouched. The user is addressed by id.
+//
+// roles_set is the PRESENCE signal for the role set (proto3 cannot distinguish
+// "roles omitted" from "roles set to empty" on a repeated field): when true,
+// user.roles is the DEFINITE new manual-lane binding set for the user
+// (empty ⇒ strip every manual binding); when false, the bindings are left
+// untouched. The Database service reconciles the bindings (principal_kind
+// "user", principal_id = the user's numeric id, origin "manual", unscoped)
+// and hydrates user.roles from them on the way out.
 message UpdateIDPUserRequest {
   IDPUser user = 1;
+  bool roles_set = 2;
 }
 
 // ReplaceIDPUserProfileRequest DEFINITELY replaces the tracked profile fields

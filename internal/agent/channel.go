@@ -115,6 +115,10 @@ type channelServer struct {
 	// Observe; the final flush is how the fresh instance learns it is
 	// done). Nil = no settlements (pre-item-B construction).
 	settler func(coord spawnCoordinate)
+	// Resumer: invoked when an ADOPTED coordinate's worker reconnects
+	// (resume lane) — the settlement deadline's premise is met, so the
+	// agent disarms it (the worker is demonstrably alive). Nil-safe.
+	resumer func(coord spawnCoordinate)
 }
 
 // signalSubscription is one worker's Signals stream subscription.
@@ -206,6 +210,9 @@ func (cs *channelServer) ConnectJob(ctx context.Context, ticket *supervisionpb.J
 	cs.assocMu.Unlock()
 	if resumed {
 		cs.log.Info("agent: worker RECONNECTED to the supervision channel (resume)", "job", coord.jobID, "attempt", coord.attempt)
+		if cs.resumer != nil {
+			cs.resumer(coord)
+		}
 	} else {
 		cs.log.Info("agent: worker connected to the supervision channel", "job", coord.jobID, "attempt", coord.attempt)
 	}
@@ -371,6 +378,15 @@ func (cs *channelServer) setAdoptedSettler(f func(spawnCoordinate)) {
 		return
 	}
 	cs.settler = f
+}
+
+// setAdoptedResumer installs the adopted-coordinate resume callback: a
+// reconnected worker disarms its settlement deadline.
+func (cs *channelServer) setAdoptedResumer(f func(spawnCoordinate)) {
+	if cs == nil {
+		return
+	}
+	cs.resumer = f
 }
 
 // takeAccount consumes the child's accumulated account (cleans up the

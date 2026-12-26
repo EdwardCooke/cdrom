@@ -120,6 +120,9 @@ func main() {
 	// with its mTLS client certificate (when TLS is configured), so only the
 	// API can reach it.
 	userStore := idp.NewDBUserStore(dbClient)
+	// Shim tokens for KNOWN subjects carry the numeric user_id (the binding
+	// principal id) — resolved at grant time from the same directory.
+	srv.SetOIDCUserDirectory(userStore)
 	// The API-key store (F-25) persists the key directory (hashes, metadata,
 	// and the owner's lockout state) through the Database service, so multiple
 	// IdP replicas share it.

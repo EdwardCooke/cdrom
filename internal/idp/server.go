@@ -174,12 +174,23 @@ type Server struct {
 	// agCache is the applicator's approval-group name-set cache (F-28.5
 	// stretch — instance-scoped so isolated test worlds never share state).
 	agCache *scimAGCache
+	// oidcUsers resolves a shim subject to its numeric user id at grant
+	// time (the user_id claim the API keys bindings on). Nil in tests that
+	// don't wire a directory — the claim is then simply omitted.
+	oidcUsers UserStore
 }
 
 // SetDatabaseClient attaches the shared Database client the group→role
 // mapping applicator (F-28.5, Slice 3) needs. Called by cmd/idp at boot.
 func (s *Server) SetDatabaseClient(db dbpb.DatabaseClient) {
 	s.db = db
+}
+
+// SetOIDCUserDirectory attaches the user directory the /auth grant consults
+// to stamp the numeric user_id claim for a KNOWN subject (bindings key on
+// it). Called by cmd/idp at boot; nil-safe (claim omitted when unwired).
+func (s *Server) SetOIDCUserDirectory(store UserStore) {
+	s.oidcUsers = store
 }
 
 // NewServer creates the IdP HTTP server over the given key manager and
@@ -441,6 +452,14 @@ func (s *Server) handleAuthCodeGrant(w http.ResponseWriter, r *http.Request) err
 		"iat":   now.Unix(),
 		"name":  ac.name,
 		"email": ac.email,
+	}
+	// Known subjects carry their numeric user_id (the binding principal id);
+	// unknown shim subjects (JIT births) omit it — the admission gate
+	// provisions them and later tokens resolve.
+	if s.oidcUsers != nil {
+		if u, err := s.oidcUsers.GetByUsername(r.Context(), ac.subject, false); err == nil && u.ID != "" {
+			claims["user_id"] = u.ID
+		}
 	}
 	if len(ac.roles) > 0 {
 		// Simulated corporate claims (the dev shim's ?roles= — see authCode).

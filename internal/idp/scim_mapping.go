@@ -105,11 +105,12 @@ func (s *Server) scimRoleCatalog(ctx context.Context) (map[string]bool, error) {
 // scimCurrentGroupBindings returns the user's scim_group-origin bindings as
 // a role→BINDING-ID map (the remove leg needs the ids; the want leg only
 // the names). Bindings of ANY other origin are invisible here — the
-// operator-grant protection (ruling 2) distilled to one filter.
-func (s *Server) scimCurrentGroupBindings(ctx context.Context, username string) (map[string]int64, error) {
+// operator-grant protection (ruling 2) distilled to one filter. Keyed by
+// the user's NUMERIC id (the binding principal id).
+func (s *Server) scimCurrentGroupBindings(ctx context.Context, userID string) (map[string]int64, error) {
 	resp, err := s.db.ListRoleBindings(ctx, &dbpb.ListRoleBindingsRequest{
 		PrincipalKind: "user",
-		PrincipalId:   username,
+		PrincipalId:   userID,
 	})
 	if err != nil {
 		return nil, err
@@ -208,7 +209,13 @@ func (s *Server) scimDeriveUser(ctx context.Context, username string, catalog ma
 		}
 		want[role] = true
 	}
-	haveIDs, err := s.scimCurrentGroupBindings(ctx, username)
+	// Resolve the numeric id: bindings key on it (renames must not orphan
+	// the lane).
+	resolved, rerr := s.scimUsers.GetByUsername(ctx, username, false)
+	if rerr != nil {
+		return diff, rerr
+	}
+	haveIDs, err := s.scimCurrentGroupBindings(ctx, resolved.ID)
 	if err != nil {
 		return diff, err
 	}
@@ -229,7 +236,7 @@ func (s *Server) scimDeriveUser(ctx context.Context, username string, catalog ma
 	for _, role := range diff.Added {
 		if _, err := s.db.AddRoleBinding(ctx, &dbpb.AddRoleBindingRequest{
 			PrincipalKind: "user",
-			PrincipalId:   username,
+			PrincipalId:   resolved.ID,
 			RoleName:      role,
 			Origin:        scimGroupBindingOrigin,
 		}); err != nil {

@@ -1,6 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {Banner, Button, Checkbox, TextInput, Textarea} from '@primer/react';
 import {SelectPicker} from '../components/SelectPicker';
+import {TransferPicker} from '../components/TransferPicker';
 import {PlusIcon, ShieldIcon, SyncIcon, TrashIcon} from '@primer/octicons-react';
 import {navigate, onRouteChange, parsePath} from '../lib/router';
 import {ListPager, ListSearch, SortableHeader, filterItems, paginate, readStoredPageSize, sortItems, storePageSize} from '../components/ListControls';
@@ -41,76 +42,6 @@ function permissionLabel(permission) {
   const areaLabel = area ? area.charAt(0).toUpperCase() + area.slice(1).replace(/-/g, ' ') : permission;
   const actionLabel = action ? action.replace(/^can-/, '').replace(/-/g, ' ') : '';
   return actionLabel ? `${areaLabel} · ${actionLabel}` : areaLabel;
-}
-
-// A dual-list transfer control: roles move between an "Available" list and an
-// "Included" list via the arrow buttons. Selection is single-item (click a row
-// to select it); the arrows move the selected item across. This mirrors the
-// classic available/included picker and avoids a long checkbox grid.
-function RoleTransfer({roles, included, onChange, disabled}) {
-  const [selectedAvailable, setSelectedAvailable] = useState(null);
-  const [selectedIncluded, setSelectedIncluded] = useState(null);
-
-  const available = roles.filter(role => !included.includes(role));
-
-  function moveRight() {
-    if (!selectedAvailable) return;
-    onChange([...included, selectedAvailable]);
-    setSelectedAvailable(null);
-  }
-
-  function moveLeft() {
-    if (!selectedIncluded) return;
-    onChange(included.filter(role => role !== selectedIncluded));
-    setSelectedIncluded(null);
-  }
-
-  return (
-    <div className="role-transfer">
-      <div className="role-transfer-list">
-        <div className="role-transfer-heading">Available</div>
-        <div className="role-transfer-options" role="listbox" aria-label="Available roles">
-          {available.length === 0 && <div className="role-transfer-empty">No roles available</div>}
-          {available.map(role => (
-            <button
-              type="button"
-              key={role}
-              role="option"
-              aria-selected={selectedAvailable === role}
-              className={selectedAvailable === role ? 'role-transfer-option selected' : 'role-transfer-option'}
-              disabled={disabled}
-              onClick={() => setSelectedAvailable(selectedAvailable === role ? null : role)}
-            >
-              {role}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="role-transfer-controls">
-        <Button size="small" aria-label="Move selected role to included" disabled={disabled || !selectedAvailable} onClick={moveRight}>→</Button>
-        <Button size="small" aria-label="Move selected role to available" disabled={disabled || !selectedIncluded} onClick={moveLeft}>←</Button>
-      </div>
-      <div className="role-transfer-list">
-        <div className="role-transfer-heading">Included</div>
-        <div className="role-transfer-options" role="listbox" aria-label="Included roles">
-          {included.length === 0 && <div className="role-transfer-empty">No roles included</div>}
-          {included.map(role => (
-            <button
-              type="button"
-              key={role}
-              role="option"
-              aria-selected={selectedIncluded === role}
-              className={selectedIncluded === role ? 'role-transfer-option selected' : 'role-transfer-option'}
-              disabled={disabled}
-              onClick={() => setSelectedIncluded(selectedIncluded === role ? null : role)}
-            >
-              {role}
-            </button>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
 }
 
 function RoleForm({existing, allPermissions, allRoles, onSaved, onCancel}) {
@@ -210,11 +141,13 @@ function RoleForm({existing, allPermissions, allRoles, onSaved, onCancel}) {
 
       <div className="field">
         <label>Includes <span className="optional">(composition)</span></label>
-        <RoleTransfer
-          roles={allRoles.filter(role => !existing || roleName(role) !== roleName(existing)).map(roleName).filter(Boolean)}
-          included={includes}
+        <TransferPicker
+          items={allRoles.filter(role => !existing || roleName(role) !== roleName(existing)).map(roleName).filter(Boolean)}
+          selected={includes}
           onChange={setIncludes}
           disabled={builtIn}
+          headings={{available: 'Available', selected: 'Included'}}
+          emptyTexts={{available: 'No roles available', selected: 'No roles included'}}
         />
         <span className="field-hint">Included roles' permissions are inherited by this role (expanded transitively).</span>
       </div>

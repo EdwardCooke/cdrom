@@ -193,15 +193,16 @@ func TestIDPUserLifecycleGraph(t *testing.T) {
 		t.Errorf("edge 3: row active = true, want false")
 	}
 	// Identity/history RETAINED: the row still exists with the same ID,
-	// username, email, and roles.
+	// username, and email; the role survives as a binding (the Roles
+	// column is a vestige — the wire projection is hydrated from bindings).
 	if r3.Username != username {
 		t.Errorf("edge 3: row username = %q, want %q", r3.Username, username)
 	}
 	if r3.Email != email {
 		t.Errorf("edge 3: row email = %q, want %q", r3.Email, email)
 	}
-	if len(r3.Roles) != 1 || r3.Roles[0] != "admin" {
-		t.Errorf("edge 3: row roles = %v, want [admin]", r3.Roles)
+	if len(del.GetRoles()) != 1 || del.GetRoles()[0] != "admin" {
+		t.Errorf("edge 3: wire roles = %v, want [admin]", del.GetRoles())
 	}
 
 	// Idempotent: deleting again returns the tombstoned row unchanged.
@@ -267,8 +268,8 @@ func TestIDPUserLifecycleGraph(t *testing.T) {
 	if r4.Email != email {
 		t.Errorf("edge 4: row email = %q, want %q", r4.Email, email)
 	}
-	if len(r4.Roles) != 1 || r4.Roles[0] != "admin" {
-		t.Errorf("edge 4: row roles = %v, want [admin]", r4.Roles)
+	if len(reac.GetRoles()) != 1 || reac.GetRoles()[0] != "admin" {
+		t.Errorf("edge 4: wire roles = %v, want [admin]", reac.GetRoles())
 	}
 
 	// Idempotent: reactivating a non-tombstoned user merely activates.

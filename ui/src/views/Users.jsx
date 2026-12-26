@@ -1,6 +1,7 @@
 import React, {useEffect, useState} from 'react';
-import {Banner, Button, Checkbox, TextInput} from '@primer/react';
+import {Banner, Button, TextInput} from '@primer/react';
 import {PersonIcon, PlusIcon, SyncIcon} from '@primer/octicons-react';
+import {TransferPicker} from '../components/TransferPicker';
 import {navigate, onRouteChange, parsePath} from '../lib/router';
 import {ListPager, ListSearch, SortableHeader, filterItems, paginate, readStoredPageSize, sortItems, storePageSize} from '../components/ListControls';
 import UserDeleteCard from '../components/UserDeleteCard';
@@ -48,10 +49,6 @@ function UserForm({existing, roles, onSaved, onCancel}) {
   // directory; the API refuses any touch of them (409), so the form locks them
   // and only offers the role set.
   const scimManaged = initialUser ? userProvisioned(initialUser) && Boolean(userExternalId(initialUser)) : false;
-
-  function toggleRole(role) {
-    setSelectedRoles(current => (current.includes(role) ? current.filter(r => r !== role) : [...current, role]));
-  }
 
   async function submit(event) {
     event.preventDefault();
@@ -160,18 +157,14 @@ function UserForm({existing, roles, onSaved, onCancel}) {
 
       <div className="field">
         <label>Roles</label>
-        <div className="role-checkboxes">
-          {roles.map(role => (
-            <label className="role-checkbox" key={role}>
-              <Checkbox
-                checked={selectedRoles.includes(role)}
-                onChange={() => toggleRole(role)}
-              />
-              {role}
-            </label>
-          ))}
-        </div>
-        <span className="field-hint">The roles stamped onto the user's tokens; they determine what the user can do.</span>
+        <TransferPicker
+          items={roles}
+          selected={selectedRoles}
+          onChange={setSelectedRoles}
+          headings={{available: 'Available', selected: 'Assigned'}}
+          emptyTexts={{available: 'No roles available', selected: 'No roles assigned'}}
+        />
+        <span className="field-hint">Stored as role bindings for the user (the single source of truth); they determine what the user can do.</span>
       </div>
 
       <div className="form-actions">

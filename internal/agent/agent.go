@@ -282,6 +282,7 @@ func New(name, group string, environments []string, labels map[string]string, de
 		// ADOPTED SETTLEMENT (item B2): an adopted worker has no local child
 		// to Observe — its final Telemetry flush is the completion signal.
 		a.channel.setAdoptedSettler(a.settleAdopted)
+		a.channel.setAdoptedResumer(a.resumeAdopted)
 		logger.Info("agent: supervision channel listening", "addr", a.channel.Addr())
 	}
 	return a
@@ -317,6 +318,14 @@ func (w *Agent) settleAdopted(coord spawnCoordinate) {
 	w.stopAdoptedSettleTimer(coord)
 	w.refreshInflight()
 	w.logger.Info("agent: adopted worker completed; account absorbed", "job", coord.jobID, "attempt", coord.attempt)
+}
+
+// resumeAdopted disarms an adopted coordinate's settlement deadline on
+// its worker's reconnect (resume lane): the worker is demonstrably alive,
+// so the "never reconnected" presumption no longer applies. Settlement
+// then waits for the worker's final Telemetry flush (settleAdopted).
+func (w *Agent) resumeAdopted(coord spawnCoordinate) {
+	w.stopAdoptedSettleTimer(coord)
 }
 
 // stopAdoptedSettleTimer disarms a coordinate's settlement deadline (the

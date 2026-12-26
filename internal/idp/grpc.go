@@ -561,7 +561,15 @@ func (s *GRPCServer) UpdateUser(ctx context.Context, req *idppb.UpdateUserReques
 		// channel lockdown): the password channel is closed at both doors.
 		return nil, status.Error(codes.FailedPrecondition, "cannot set a password on a provisioned user; it is managed by the identity provider")
 	}
-	update := &User{ID: id, Username: req.GetUsername(), FirstName: req.GetFirstName(), LastName: req.GetLastName(), Email: req.GetEmail(), Roles: req.GetRoles()}
+	// Roles presence: proto3 distinguishes an omitted roles field (nil —
+	// preserve the current set) from an explicit empty list (strip the
+	// manual lane). The store's update is definite, so fill nil from the
+	// target resolved above.
+	roles := req.GetRoles()
+	if roles == nil {
+		roles = target.Roles
+	}
+	update := &User{ID: id, Username: req.GetUsername(), FirstName: req.GetFirstName(), LastName: req.GetLastName(), Email: req.GetEmail(), Roles: roles}
 	if pw := req.GetPassword(); pw != "" {
 		hash, err := HashPassword(s.cfg.PasswordPepper, pw)
 		if err != nil {

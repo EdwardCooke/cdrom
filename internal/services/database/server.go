@@ -4689,7 +4689,6 @@ func (s *Server) createUser(ctx context.Context, u *dbpb.IDPUser, fresh bool) (*
 			LastName:                    u.GetLastName(),
 			Email:                       u.GetEmail(),
 			PasswordHash:                u.GetPasswordHash(),
-			Roles:                       nonNilRoles(u.GetRoles()),
 			Active:                      true,
 			ExternalID:                  u.GetExternalId(),
 			Provisioned:                 u.GetProvisioned(),
@@ -4698,10 +4697,16 @@ func (s *Server) createUser(ctx context.Context, u *dbpb.IDPUser, fresh bool) (*
 			CreatedAt:                   time.Now().UTC(),
 			UpdatedAt:                   time.Now().UTC(),
 		}
-		if err := s.db.WithContext(ctx).Create(user).Error; err != nil {
-			return nil, grpcErr(err)
+		txErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if err := tx.Create(user).Error; err != nil {
+				return err
+			}
+			return s.syncUserManualBindingsTx(tx, user.ID, u.GetRoles())
+		})
+		if txErr != nil {
+			return nil, grpcErr(txErr)
 		}
-		return toProtoIDPUser(user), nil
+		return s.userProto(ctx, user)
 	case err != nil:
 		return nil, grpcErr(err)
 	default:
@@ -4712,15 +4717,20 @@ func (s *Server) createUser(ctx context.Context, u *dbpb.IDPUser, fresh bool) (*
 		existing.FirstName = u.GetFirstName()
 		existing.LastName = u.GetLastName()
 		existing.Email = u.GetEmail()
-		existing.Roles = nonNilRoles(u.GetRoles())
 		if u.GetPasswordHash() != "" {
 			existing.PasswordHash = u.GetPasswordHash()
 		}
 		existing.UpdatedAt = time.Now().UTC()
-		if err := s.db.WithContext(ctx).Save(&existing).Error; err != nil {
-			return nil, grpcErr(err)
+		txErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if err := tx.Save(&existing).Error; err != nil {
+				return err
+			}
+			return s.syncUserManualBindingsTx(tx, existing.ID, u.GetRoles())
+		})
+		if txErr != nil {
+			return nil, grpcErr(txErr)
 		}
-		return toProtoIDPUser(&existing), nil
+		return s.userProto(ctx, &existing)
 	}
 }
 
@@ -4783,7 +4793,7 @@ func (s *Server) GetIDPUser(ctx context.Context, req *dbpb.GetIDPUserRequest) (*
 	if err != nil {
 		return nil, err
 	}
-	return toProtoIDPUser(user), nil
+	return s.userProto(ctx, user)
 }
 
 // idpUserColumnRule describes one pushdown-capable column of the user table:
@@ -4857,6 +4867,9 @@ func (s *Server) ListIDPUsers(ctx context.Context, req *dbpb.ListIDPUsersRequest
 	}
 	var users []models.IDPUser
 	if err := query.Order("id").Find(&users).Error; err != nil {
+		return nil, grpcErr(err)
+	}
+	if err := s.hydrateUserRolesBatch(ctx, users); err != nil {
 		return nil, grpcErr(err)
 	}
 	response := &dbpb.ListIDPUsersResponse{}
@@ -4940,9 +4953,6 @@ func (s *Server) UpdateIDPUser(ctx context.Context, req *dbpb.UpdateIDPUserReque
 		}
 	}
 	user.UsernameKey = strings.ToLower(strings.TrimSpace(user.Username))
-	if len(u.GetRoles()) > 0 {
-		user.Roles = nonNilRoles(u.GetRoles())
-	}
 	if u.GetPasswordHash() != "" {
 		user.PasswordHash = u.GetPasswordHash()
 	}
@@ -4950,10 +4960,19 @@ func (s *Server) UpdateIDPUser(ctx context.Context, req *dbpb.UpdateIDPUserReque
 		user.ExternalID = ext
 	}
 	user.UpdatedAt = time.Now().UTC()
-	if err := s.db.WithContext(ctx).Save(&user).Error; err != nil {
-		return nil, grpcErr(err)
+	txErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Save(&user).Error; err != nil {
+			return err
+		}
+		if req.GetRolesSet() {
+			return s.syncUserManualBindingsTx(tx, user.ID, u.GetRoles())
+		}
+		return nil
+	})
+	if txErr != nil {
+		return nil, grpcErr(txErr)
 	}
-	return toProtoIDPUser(&user), nil
+	return s.userProto(ctx, &user)
 }
 
 // ReplaceIDPUserProfile DEFINITELY replaces a user's tracked profile fields
@@ -5002,11 +5021,11 @@ func (s *Server) ReplaceIDPUserProfile(ctx context.Context, req *dbpb.ReplaceIDP
 	if ext := req.GetExternalId(); ext != "" && ext != user.ExternalID {
 		return nil, status.Error(codes.InvalidArgument, "external_id is immutable")
 	}
-	// Definite replace of the flat fields (omitted ⇒ default).
+	// Definite replace of the flat fields (omitted ⇒ default). Roles are
+	// reconciled as the manual-lane binding set below (omitted ⇒ none).
 	user.FirstName = req.GetFirstName()
 	user.LastName = req.GetLastName()
 	user.Email = req.GetEmail()
-	user.Roles = nonNilRoles(req.GetRoles())
 	// active: presence-signaled (the optional generates a *bool field);
 	// omitted ⇒ the default (true).
 	if a := req.Active; a != nil {
@@ -5031,10 +5050,16 @@ func (s *Server) ReplaceIDPUserProfile(ctx context.Context, req *dbpb.ReplaceIDP
 	}
 	user.UsernameKey = strings.ToLower(strings.TrimSpace(user.Username))
 	user.UpdatedAt = time.Now().UTC()
-	if err := s.db.WithContext(ctx).Save(&user).Error; err != nil {
-		return nil, grpcErr(err)
+	txErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Save(&user).Error; err != nil {
+			return err
+		}
+		return s.syncUserManualBindingsTx(tx, user.ID, req.GetRoles())
+	})
+	if txErr != nil {
+		return nil, grpcErr(txErr)
 	}
-	return toProtoIDPUser(&user), nil
+	return s.userProto(ctx, &user)
 }
 
 // DeleteIDPUser deprovisions a user by ID (F-28.3 soft delete): it sets the
@@ -5060,7 +5085,7 @@ func (s *Server) DeleteIDPUser(ctx context.Context, req *dbpb.DeleteIDPUserReque
 	}
 	// Idempotent: an already-deprovisioned user is returned unchanged.
 	if user.DeletedAt != nil {
-		return toProtoIDPUser(&user), nil
+		return s.userProto(ctx, &user)
 	}
 	now := time.Now().UTC()
 	user.DeletedAt = &now
@@ -5071,7 +5096,7 @@ func (s *Server) DeleteIDPUser(ctx context.Context, req *dbpb.DeleteIDPUserReque
 	if err := s.db.WithContext(ctx).Save(&user).Error; err != nil {
 		return nil, grpcErr(err)
 	}
-	return toProtoIDPUser(&user), nil
+	return s.userProto(ctx, &user)
 }
 
 // setUserState applies a lifecycle transition to a user by ID (missing user
@@ -5089,7 +5114,7 @@ func (s *Server) setUserState(ctx context.Context, id uint, prepare func(*models
 	if err := s.db.WithContext(ctx).Save(&user).Error; err != nil {
 		return nil, grpcErr(err)
 	}
-	return toProtoIDPUser(&user), nil
+	return s.userProto(ctx, &user)
 }
 
 // ActivateIDPUser activates a deactivated user (active=true), restoring
@@ -5163,7 +5188,7 @@ func (s *Server) ExpireTemporaryPassword(ctx context.Context, req *dbpb.ExpireTe
 	}
 	if user.TemporaryPasswordHash == "" && user.TemporaryPasswordValidUntil == nil {
 		// No temporal credential: nothing to expire.
-		return toProtoIDPUser(&user), nil
+		return s.userProto(ctx, &user)
 	}
 	result := s.db.WithContext(ctx).Model(&user).Where("id = ?", user.ID).Updates(map[string]any{
 		"temporary_password_hash":        "",
@@ -5175,7 +5200,7 @@ func (s *Server) ExpireTemporaryPassword(ctx context.Context, req *dbpb.ExpireTe
 	}
 	user.TemporaryPasswordHash = ""
 	user.TemporaryPasswordValidUntil = nil
-	return toProtoIDPUser(&user), nil
+	return s.userProto(ctx, &user)
 }
 
 // ---------------------------------------------------------------------------
@@ -5405,7 +5430,7 @@ func (s *Server) AdjustAPIKeyLockout(ctx context.Context, req *dbpb.AdjustAPIKey
 	} else {
 		user.APIKeyLockedUntil = nil
 	}
-	return toProtoIDPUser(&user), nil
+	return s.userProto(ctx, &user)
 }
 
 // ResetAPIKeyLockout clears a user's API-key lockout state (the failed
@@ -6338,25 +6363,42 @@ const secretNonceName = "secret-nonce"
 // the statement both bumps the counter and returns the value it bumped to.
 func (s *Server) NextSecretNonce(ctx context.Context, _ *dbpb.NextSecretNonceRequest) (*dbpb.NextSecretNonceResponse, error) {
 	var nonce int64
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Ensure the counter row exists (starting at 0). A race here is
-		// harmless: the unique index on name means at most one of the
-		// concurrent inserts wins, and the rest find the row already created.
-		if err := tx.Where("name = ?", secretNonceName).
-			FirstOrCreate(&models.SecretNonce{Name: secretNonceName, Value: 0}).Error; err != nil {
-			return err
+	var err error
+	// Retry the whole transaction a few times: SQLite's busy_timeout waits
+	// out most contention, but a saturated writer queue can still surface a
+	// SQLITE_BUSY (observed in the e2e stack) — a fresh attempt grabs the
+	// lock cleanly rather than failing the secret encryption.
+	for attempt := 0; attempt < 4; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(50 * time.Millisecond):
+			}
 		}
-		// Atomically bump the counter and read the value it bumped to, in one
-		// statement. The returned value is the next nonce to use; the row is
-		// left incremented so the next caller gets the following value.
-		if err := tx.Raw(
-			"UPDATE secret_nonces SET value = value + 1 WHERE name = ? RETURNING value",
-			secretNonceName,
-		).Scan(&nonce).Error; err != nil {
-			return err
+		err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			// Ensure the counter row exists (starting at 0). A race here is
+			// harmless: the unique index on name means at most one of the
+			// concurrent inserts wins, and the rest find the row already created.
+			if err := tx.Where("name = ?", secretNonceName).
+				FirstOrCreate(&models.SecretNonce{Name: secretNonceName, Value: 0}).Error; err != nil {
+				return err
+			}
+			// Atomically bump the counter and read the value it bumped to, in one
+			// statement. The returned value is the next nonce to use; the row is
+			// left incremented so the next caller gets the following value.
+			if err := tx.Raw(
+				"UPDATE secret_nonces SET value = value + 1 WHERE name = ? RETURNING value",
+				secretNonceName,
+			).Scan(&nonce).Error; err != nil {
+				return err
+			}
+			return nil
+		})
+		if err == nil {
+			break
 		}
-		return nil
-	})
+	}
 	if err != nil {
 		return nil, grpcErr(err)
 	}
@@ -8364,6 +8406,155 @@ func toProtoIDPAuthCode(code *models.IDPAuthCode) *dbpb.IDPAuthCode {
 		Roles:         code.Roles,
 		CreatedAt:     timestamppb.New(code.CreatedAt),
 	}
+}
+
+// userPrincipalID renders a user's numeric id as the RoleBinding principal
+// id (the single source of truth for user roles; cf. service accounts).
+func userPrincipalID(id uint) string {
+	return strconv.FormatUint(uint64(id), 10)
+}
+
+// userRolesFromBindings projects a user's bindings onto the distinct role
+// names they confer (any origin, any scope), sorted for determinism.
+func userRolesFromBindings(bindings []models.RoleBinding) []string {
+	seen := map[string]bool{}
+	roles := []string{}
+	for _, b := range bindings {
+		if !seen[b.RoleName] {
+			seen[b.RoleName] = true
+			roles = append(roles, b.RoleName)
+		}
+	}
+	sort.Strings(roles)
+	return roles
+}
+
+// loadUserBindings loads every RoleBinding for a user (numeric id).
+func (s *Server) loadUserBindings(ctx context.Context, tx *gorm.DB, userID uint) ([]models.RoleBinding, error) {
+	q := s.db.WithContext(ctx)
+	if tx != nil {
+		q = tx
+	}
+	var bindings []models.RoleBinding
+	if err := q.Where("principal_kind = ? AND principal_id = ?", "user", userPrincipalID(userID)).
+		Order("id").Find(&bindings).Error; err != nil {
+		return nil, err
+	}
+	return bindings, nil
+}
+
+// hydrateUserRoles overwrites user.Roles with the projection of the user's
+// bindings — the single source of truth. The Roles column is a vestige kept
+// for the wire shape; bindings own the fact.
+func (s *Server) hydrateUserRoles(ctx context.Context, user *models.IDPUser) error {
+	bindings, err := s.loadUserBindings(ctx, nil, user.ID)
+	if err != nil {
+		return err
+	}
+	user.Roles = userRolesFromBindings(bindings)
+	return nil
+}
+
+// hydrateUserRolesBatch is the ListIDPUsers counterpart: one bindings query
+// for the whole page, grouped by principal id.
+func (s *Server) hydrateUserRolesBatch(ctx context.Context, users []models.IDPUser) error {
+	if len(users) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(users))
+	for i := range users {
+		ids = append(ids, userPrincipalID(users[i].ID))
+	}
+	var bindings []models.RoleBinding
+	if err := s.db.WithContext(ctx).
+		Where("principal_kind = ? AND principal_id IN ?", "user", ids).
+		Order("id").Find(&bindings).Error; err != nil {
+		return err
+	}
+	byPrincipal := map[string][]string{}
+	for _, b := range bindings {
+		byPrincipal[b.PrincipalID] = append(byPrincipal[b.PrincipalID], b.RoleName)
+	}
+	for i := range users {
+		roles := byPrincipal[userPrincipalID(users[i].ID)]
+		seen := map[string]bool{}
+		uniq := []string{}
+		for _, r := range roles {
+			if !seen[r] {
+				seen[r] = true
+				uniq = append(uniq, r)
+			}
+		}
+		sort.Strings(uniq)
+		users[i].Roles = uniq
+	}
+	return nil
+}
+
+// userProto renders a user with roles hydrated from bindings.
+func (s *Server) userProto(ctx context.Context, user *models.IDPUser) (*dbpb.IDPUser, error) {
+	if err := s.hydrateUserRoles(ctx, user); err != nil {
+		return nil, grpcErr(err)
+	}
+	return toProtoIDPUser(user), nil
+}
+
+// syncUserManualBindingsTx makes the user's UNSCOPED manual-origin bindings
+// exactly the given role set (additions inserted, removals deleted; other
+// origins and pipeline-scoped bindings untouched). Idempotent. Roles already
+// bound via the scim_group lane are excluded from the manual set — the
+// applicator owns them, so a profile write never duplicates or steals one.
+func (s *Server) syncUserManualBindingsTx(tx *gorm.DB, userID uint, want []string) error {
+	var groupBound []models.RoleBinding
+	if err := tx.Where("principal_kind = ? AND principal_id = ? AND origin = ?",
+		"user", userPrincipalID(userID), "scim_group").Find(&groupBound).Error; err != nil {
+		return err
+	}
+	groupOwned := map[string]bool{}
+	for _, b := range groupBound {
+		groupOwned[b.RoleName] = true
+	}
+	wantSet := map[string]bool{}
+	for _, r := range want {
+		if r != "" && !groupOwned[r] {
+			wantSet[r] = true
+		}
+	}
+	var current []models.RoleBinding
+	if err := tx.Where("principal_kind = ? AND principal_id = ? AND origin = ? AND pipeline_id IS NULL",
+		"user", userPrincipalID(userID), "manual").Find(&current).Error; err != nil {
+		return err
+	}
+	have := map[string]bool{}
+	for _, b := range current {
+		have[b.RoleName] = true
+		if !wantSet[b.RoleName] {
+			if err := tx.Delete(&b).Error; err != nil {
+				return err
+			}
+		}
+	}
+	for role := range wantSet {
+		if !have[role] {
+			if err := tx.Create(&models.RoleBinding{
+				PrincipalKind: "user",
+				PrincipalID:   userPrincipalID(userID),
+				RoleName:      role,
+				Origin:        "manual",
+			}).Error; err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// syncUserManualBindings wraps syncUserManualBindingsTx in its own
+// transaction.
+func (s *Server) syncUserManualBindings(ctx context.Context, userID uint, want []string) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return s.syncUserManualBindingsTx(tx, userID, want)
+	})
 }
 
 func toProtoIDPUser(user *models.IDPUser) *dbpb.IDPUser {

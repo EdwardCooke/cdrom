@@ -79,10 +79,14 @@ e2e_http_request POST http://127.0.0.1:8080/api/login \
 [ "$HTTP_CODE" = "401" ] \
   || { echo ">> unknown-user login returned $HTTP_CODE, want 401" >&2; exit 1; }
 
-# The user-management endpoints are gated behind an authenticated admin caller.
-# With this stack's auth-off config an unauthenticated caller is rejected (401).
+# The user-management endpoints are gated behind an authenticated admin caller
+# when RBAC is on (scenario 06). With this stack's auth-off config the caller
+# acts as a synthetic admin, so the listing answers 200 and includes the
+# registered users.
 e2e_http_request GET http://127.0.0.1:8080/api/users
-[ "$HTTP_CODE" = "401" ] \
-  || { echo ">> unauthenticated list users returned $HTTP_CODE, want 401" >&2; exit 1; }
+[ "$HTTP_CODE" = "200" ] \
+  || { echo ">> unauthenticated list users returned $HTTP_CODE, want 200" >&2; exit 1; }
+printf '%s' "$HTTP_BODY" | jq -e --arg u "$E2E_USER_ADA_USERNAME" '.[] | select(.username == $u)' >/dev/null \
+  || { echo ">> list users missing $E2E_USER_ADA_USERNAME: $HTTP_BODY" >&2; exit 1; }
 
 log ">> 05-userpass PASSED"

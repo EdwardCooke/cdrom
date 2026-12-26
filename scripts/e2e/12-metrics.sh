@@ -252,7 +252,7 @@ RUN_PIPELINE_ID=$(printf '%s' "$RUN_PIPELINE" | jq -r '.id')
 log "   pipeline id: $RUN_PIPELINE_ID"
 
 RUN=$(curl -s -X POST "http://127.0.0.1:8080/api/pipelines/$RUN_PIPELINE_ID/runs" \
-  -H 'Content-Type: application/json' -d '{"trigger":"manual"}')
+  -H 'Content-Type: application/json' -d '{"trigger":"manual","release_name":"metrics-run"}')
 RUN_ID=$(printf '%s' "$RUN" | jq -r '.id')
 [ -n "$RUN_ID" ] && [ "$RUN_ID" != "null" ] \
   || { echo ">> could not parse run id: $RUN" >&2; exit 1; }

@@ -9,7 +9,8 @@
 #      demo-viewer via `includes`, plus trigger/cancel/approve/reject).
 #   3. An admin user (admin / admin-password) with the built-in admin role.
 #   4. A demo user (demo / demo-password) with the demo-viewer role, plus a
-#      stored role binding elevating it to demo-operator.
+#    stored role binding (keyed by the user's numeric id) elevating it to
+#    demo-operator.
 #   5. A demo-bot service account (F-26) with a demo-operator binding.
 #   6. The example-deploy pipeline (examples/example-deploy.yaml) — four
 #      jobs across the four environments above.
@@ -133,6 +134,15 @@ expect "user admin" "201 409"
 echo "seed: demo user..."
 call POST /api/users '{"username":"demo","first_name":"Demo","last_name":"User","email":"demo@example.com","password":"demo-password","roles":["demo-viewer"]}'
 expect "user demo" "201 409"
+# Resolve demo's numeric id (user bindings key on it, not the username).
+if [ "$HTTP_STATUS" = "201" ]; then
+  DEMO_ID="$(json_str id)"
+else
+  call GET /api/users
+  expect "list users" "200"
+  DEMO_ID="$(printf '%s' "$HTTP_BODY" | sed -n 's/.*"id":"\([0-9]*\)"[^}]*"username":"demo".*/\1/p' | head -1)"
+fi
+[ -n "$DEMO_ID" ] || { echo "seed: could not resolve demo's id" >&2; exit 1; }
 
 echo "seed: demo-bot service account..."
 call POST /api/service-accounts '{"login_name":"demo-bot","display_name":"Demo Bot","description":"Example service account (example data)."}'
@@ -151,8 +161,8 @@ fi
 [ -n "$SA_ID" ] || { echo "seed: could not resolve demo-bot's id" >&2; exit 1; }
 
 echo "seed: role bindings..."
-call POST /api/role-bindings '{"principal_kind":"user","principal_id":"demo","role_name":"demo-operator"}'
-expect "binding user/demo -> demo-operator" "201 200"
+call POST /api/role-bindings "{\"principal_kind\":\"user\",\"principal_id\":\"$DEMO_ID\",\"role_name\":\"demo-operator\"}"
+expect "binding user/$DEMO_ID -> demo-operator" "201 200"
 call POST /api/role-bindings "{\"principal_kind\":\"service-account\",\"principal_id\":\"$SA_ID\",\"role_name\":\"demo-operator\"}"
 expect "binding demo-bot -> demo-operator" "201 200"
 

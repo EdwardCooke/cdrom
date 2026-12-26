@@ -161,6 +161,9 @@ func Migrate(db *gorm.DB, logger *slog.Logger) error {
 	if err := dropLegacyIDPUserUsernameIndex(db); err != nil {
 		return fmt.Errorf("database: migrate: %w", err)
 	}
+	if err := backfillUserRoleBindings(db); err != nil {
+		return fmt.Errorf("database: migrate: %w", err)
+	}
 	if err := EnsureIndexes(db, logger); err != nil {
 		return fmt.Errorf("database: migrate: %w", err)
 	}
@@ -250,6 +253,52 @@ func backfillIDPUserUsernameKeys(db *gorm.DB) error {
 // authority now. Idempotent: DROP INDEX IF EXISTS on both backends.
 func dropLegacyIDPUserUsernameIndex(db *gorm.DB) error {
 	return db.Exec("DROP INDEX IF EXISTS idx_id_p_users_username").Error
+}
+
+// backfillUserRoleBindings migrates user roles from the legacy IDPUser.Roles
+// JSON column into RoleBinding rows (principal_kind "user", principal_id =
+// the user's numeric id, origin "manual", unscoped) — the single source of
+// truth going forward. Legacy username-keyed bindings (the pre-numeric-id
+// spelling) are remapped onto the numeric id, preserving origin and scope.
+// Idempotent: a role already bound (either spelling) is not duplicated, and
+// the Roles column is left in place (hydrated from bindings on read).
+func backfillUserRoleBindings(db *gorm.DB) error {
+	var users []models.IDPUser
+	if err := db.Select("id", "username", "roles").Find(&users).Error; err != nil {
+		return err
+	}
+	for _, user := range users {
+		numID := strconv.FormatUint(uint64(user.ID), 10)
+		// Remap legacy username-keyed bindings onto the numeric id.
+		if err := db.Model(&models.RoleBinding{}).
+			Where("principal_kind = ? AND principal_id = ?", "user", user.Username).
+			Update("principal_id", numID).Error; err != nil {
+			return err
+		}
+		// Seed manual bindings from the legacy Roles column.
+		for _, role := range user.Roles {
+			if role == "" {
+				continue
+			}
+			var count int64
+			if err := db.Model(&models.RoleBinding{}).
+				Where("principal_kind = ? AND principal_id = ? AND role_name = ? AND origin = ? AND pipeline_id IS NULL",
+					"user", numID, role, "manual").Count(&count).Error; err != nil {
+				return err
+			}
+			if count == 0 {
+				if err := db.Create(&models.RoleBinding{
+					PrincipalKind: "user",
+					PrincipalID:   numID,
+					RoleName:      role,
+					Origin:        "manual",
+				}).Error; err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // Close closes the underlying database connection pool.

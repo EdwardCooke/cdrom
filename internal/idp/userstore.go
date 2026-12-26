@@ -294,7 +294,9 @@ func (s *dbUserStore) Count(ctx context.Context, includeDeleted bool, equalities
 }
 
 func (s *dbUserStore) Update(ctx context.Context, user *User) (*User, error) {
-	resp, err := s.db.UpdateIDPUser(ctx, &dbpb.UpdateIDPUserRequest{User: user.toProto()})
+	// RolesSet: the supplied role set is DEFINITE (empty strips the manual
+	// lane) — the Database service reconciles the bindings.
+	resp, err := s.db.UpdateIDPUser(ctx, &dbpb.UpdateIDPUserRequest{User: user.toProto(), RolesSet: true})
 	if err != nil {
 		return nil, fmt.Errorf("idp: update user: %w", err)
 	}

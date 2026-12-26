@@ -117,22 +117,22 @@ log ">> verifying job logs (F-02)"
 LOG_LISTING=""
 for i in $(seq 1 100); do
   LOG_LISTING=$(curl -s "http://127.0.0.1:8080/api/jobs/$JOB_ID/logs")
-  if printf '%s' "$LOG_LISTING" | grep -q 'step0.log' \
-    && printf '%s' "$LOG_LISTING" | grep -q 'step1.log' \
-    && printf '%s' "$LOG_LISTING" | grep -q 'step2.log' \
-    && printf '%s' "$LOG_LISTING" | grep -q 'step3.log' \
-    && printf '%s' "$LOG_LISTING" | grep -q 'step5.log' \
-    && printf '%s' "$LOG_LISTING" | grep -q 'job.log'; then
+  if printf '%s' "$LOG_LISTING" | grep -q '"name":"step0\.' \
+    && printf '%s' "$LOG_LISTING" | grep -q '"name":"step1\.' \
+    && printf '%s' "$LOG_LISTING" | grep -q '"name":"step2\.' \
+    && printf '%s' "$LOG_LISTING" | grep -q '"name":"step3\.' \
+    && printf '%s' "$LOG_LISTING" | grep -q '"name":"step5\.' \
+    && printf '%s' "$LOG_LISTING" | grep -q '"name":"job\.log'; then
     break
   fi
   sleep 0.2
 done
 log "   log listing: $LOG_LISTING"
-printf '%s' "$LOG_LISTING" | grep -q 'step0.log' \
-  || { echo ">> step0.log missing from log listing" >&2; exit 1; }
-printf '%s' "$LOG_LISTING" | grep -q 'step5.log' \
-  || { echo ">> step5.log missing from log listing" >&2; exit 1; }
-printf '%s' "$LOG_LISTING" | grep -q 'job.log' \
+printf '%s' "$LOG_LISTING" | grep -q '"name":"step0\.' \
+  || { echo ">> step0 log missing from log listing" >&2; exit 1; }
+printf '%s' "$LOG_LISTING" | grep -q '"name":"step5\.' \
+  || { echo ">> step5 log missing from log listing" >&2; exit 1; }
+printf '%s' "$LOG_LISTING" | grep -q '"name":"job\.log' \
   || { echo ">> job.log missing from log listing" >&2; exit 1; }
 
 # Poll the combined job.log until it contains every step's output line.
@@ -162,7 +162,8 @@ printf '%s' "$JOB_LOG" | grep -q 'step6: token exchange flowed to a later step' 
   || { echo ">> step6 output missing from job.log" >&2; exit 1; }
 
 # Verify a per-step log is retrievable and contains only that step's output.
-STEP0_LOG=$(curl -s "http://127.0.0.1:8080/api/jobs/$JOB_ID/logs/step0.log")
+# (Named agents persist step logs agent-scoped: step<N>.<agent>.log.)
+STEP0_LOG=$(curl -s "http://127.0.0.1:8080/api/jobs/$JOB_ID/logs/step0.agent-1.log")
 log "   step0.log: $STEP0_LOG"
 printf '%s' "$STEP0_LOG" | grep -q 'step1: plain command' \
   || { echo ">> step1 output missing from step0.log" >&2; exit 1; }

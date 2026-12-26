@@ -69,7 +69,7 @@ e2e_authed_request GET "$RBAC/api/pipelines" "$ADMIN_TOKEN"
 [ "$HTTP_CODE" = "200" ] || { echo ">> admin list pipelines returned $HTTP_CODE, want 200 (ALLOW)" >&2; exit 1; }
 e2e_authed_request POST "$RBAC/api/pipelines" "$ADMIN_TOKEN" '{"name":"rbac-admin-pipeline"}'
 [ "$HTTP_CODE" = "201" ] || { echo ">> admin create pipeline returned $HTTP_CODE, want 201 (ALLOW)" >&2; exit 1; }
-e2e_authed_request POST "$RBAC/api/pipelines/$PIPELINE_ID/runs" "$ADMIN_TOKEN" ''
+e2e_authed_request POST "$RBAC/api/pipelines/$PIPELINE_ID/runs" "$ADMIN_TOKEN" '{"release_name":"rbac-admin-run"}'
 [ "$HTTP_CODE" = "201" ] || { echo ">> admin trigger run returned $HTTP_CODE, want 201 (ALLOW)" >&2; exit 1; }
 e2e_authed_request GET "$RBAC/api/roles" "$ADMIN_TOKEN"
 [ "$HTTP_CODE" = "200" ] || { echo ">> admin list roles returned $HTTP_CODE, want 200 (ALLOW)" >&2; exit 1; }
@@ -85,7 +85,7 @@ printf '%s' "$HTTP_BODY" | jq -e '.platform_wide | index("roles.can-manage")' >/
 # pipelines.can-create, so it can list and trigger but not create a pipeline.
 e2e_authed_request GET "$RBAC/api/pipelines" "$OPERATOR_TOKEN"
 [ "$HTTP_CODE" = "200" ] || { echo ">> operator list pipelines returned $HTTP_CODE, want 200 (ALLOW)" >&2; exit 1; }
-e2e_authed_request POST "$RBAC/api/pipelines/$PIPELINE_ID/runs" "$OPERATOR_TOKEN" ''
+e2e_authed_request POST "$RBAC/api/pipelines/$PIPELINE_ID/runs" "$OPERATOR_TOKEN" '{"release_name":"rbac-operator-run"}'
 [ "$HTTP_CODE" = "201" ] || { echo ">> operator trigger run returned $HTTP_CODE, want 201 (ALLOW)" >&2; exit 1; }
 e2e_authed_request POST "$RBAC/api/pipelines" "$OPERATOR_TOKEN" '{"name":"rbac-operator-pipeline"}'
 [ "$HTTP_CODE" = "403" ] || { echo ">> operator create pipeline returned $HTTP_CODE, want 403 (DISALLOW)" >&2; exit 1; }
@@ -98,7 +98,7 @@ e2e_authed_request GET "$RBAC/api/roles" "$OPERATOR_TOKEN"
 # so it can list pipelines but not trigger a run or create a pipeline.
 e2e_authed_request GET "$RBAC/api/pipelines" "$USER_TOKEN"
 [ "$HTTP_CODE" = "200" ] || { echo ">> user list pipelines returned $HTTP_CODE, want 200 (ALLOW)" >&2; exit 1; }
-e2e_authed_request POST "$RBAC/api/pipelines/$PIPELINE_ID/runs" "$USER_TOKEN" ''
+e2e_authed_request POST "$RBAC/api/pipelines/$PIPELINE_ID/runs" "$USER_TOKEN" '{"release_name":"rbac-user-run"}'
 [ "$HTTP_CODE" = "403" ] || { echo ">> user trigger run returned $HTTP_CODE, want 403 (DISALLOW)" >&2; exit 1; }
 e2e_authed_request POST "$RBAC/api/pipelines" "$USER_TOKEN" '{"name":"rbac-user-pipeline"}'
 [ "$HTTP_CODE" = "403" ] || { echo ">> user create pipeline returned $HTTP_CODE, want 403 (DISALLOW)" >&2; exit 1; }

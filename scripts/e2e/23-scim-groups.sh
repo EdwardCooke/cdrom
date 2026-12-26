@@ -266,10 +266,13 @@ printf '%s' "$ROW_ROLES" | grep -q "s5-temp" \
 log ">> DELETE /Groups cleans the lane (recomputed; no orphaned scim_group bindings)"
 scim_req DELETE "/Groups/$ENG_ID"
 [ "$SCIM_CODE" = "204" ] || { echo ">> delete engineering = $SCIM_CODE, want 204 ($SCIM_BODY)"; exit 1; }
-api_req GET "$RBAC/api/role-bindings?principal_id=dana.eng" "$ADMIN_TOKEN"
-TOTAL_BINDINGS=$(printf '%s' "$HTTP_BODY" | jq 'length')
-[ "$TOTAL_BINDINGS" = "0" ] || { echo ">> bindings linger after delete (lane should be clean): $HTTP_BODY"; exit 1; }
-# The manual grant (row/channel) is UNAFFECTED by the group delete.
+api_req GET "$RBAC/api/role-bindings?principal_id=$DANA_ID" "$ADMIN_TOKEN"
+# Only the scim_group lane drains; the manual lane (user + s5-temp) survives.
+SCIM_BINDINGS=$(printf '%s' "$HTTP_BODY" | jq '[.[] | select(.origin=="scim_group")] | length')
+MANUAL_BINDINGS=$(printf '%s' "$HTTP_BODY" | jq '[.[] | select(.origin!="scim_group")] | length')
+[ "$SCIM_BINDINGS" = "0" ] || { echo ">> scim_group bindings linger after delete (lane should be clean): $HTTP_BODY"; exit 1; }
+[ "$MANUAL_BINDINGS" = "2" ] || { echo ">> manual bindings disturbed by delete (want user + s5-temp): $HTTP_BODY"; exit 1; }
+# The manual grant is UNAFFECTED by the group delete.
 if ! wait_perm "$API_G" "$DANA_TOK2" "roles.can-assign" yes; then
   echo ">> group delete TOUCHED the manual grant (survival violated)"
   exit 1

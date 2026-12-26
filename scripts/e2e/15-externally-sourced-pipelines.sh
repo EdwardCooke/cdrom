@@ -244,7 +244,7 @@ assert_eq "$(printf '%s' "$DOC" | jq -r '.source_hash')" "$SECOND_HASH" "the sto
 RUN_ID=""
 run_posted() {
   local doc
-  doc=$(curl -s -X POST "$API/api/pipelines/${PID}/runs" -H 'Content-Type: application/json' -d '{}')
+  doc=$(curl -s -X POST "$API/api/pipelines/${PID}/runs" -H 'Content-Type: application/json' -d '{"release_name":"externally-sourced-run"}')
   RUN_ID=$(printf '%s' "$doc" | jq -r '.id // empty')
   [ -n "$RUN_ID" ]
 }

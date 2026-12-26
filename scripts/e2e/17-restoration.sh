@@ -163,7 +163,7 @@ log ">> pipeline id: $PIPE_ID"
 
 # --- run 1: the GOOD run (anchor) --------------------------------------------
 log ">> starting the good run (probe hits the healthy endpoint)"
-GOOD_RUN=$(curl -s -X POST "http://127.0.0.1:8080/api/pipelines/$PIPE_ID/runs" -H 'Content-Type: application/json' -d '{"params":{"port":"'"$HEALTH_PORT"'"}}')
+GOOD_RUN=$(curl -s -X POST "http://127.0.0.1:8080/api/pipelines/$PIPE_ID/runs" -H 'Content-Type: application/json' -d '{"release_name":"good-run","params":{"port":"'"$HEALTH_PORT"'"}}')
 GOOD_RUN_ID=$(jq -r '.id' <<<"$GOOD_RUN")
 [ "$GOOD_RUN_ID" != "null" ] || { echo ">> good run create failed: $GOOD_RUN" >&2; exit 1; }
 log ">> good run id: $GOOD_RUN_ID"
@@ -202,7 +202,7 @@ log ">> anchor build output verified (build_marker=built-marker-v1)"
 
 # --- run 2: the BAD run (fires the rollback) ----------------------------------
 log ">> starting the bad run (probe hits the dead endpoint)"
-BAD_RUN=$(curl -s -X POST "http://127.0.0.1:8080/api/pipelines/$PIPE_ID/runs" -H 'Content-Type: application/json' -d '{"params":{"port":"'"$DEAD_PORT"'"}}')
+BAD_RUN=$(curl -s -X POST "http://127.0.0.1:8080/api/pipelines/$PIPE_ID/runs" -H 'Content-Type: application/json' -d '{"release_name":"bad-run","params":{"port":"'"$DEAD_PORT"'"}}')
 BAD_RUN_ID=$(jq -r '.id' <<<"$BAD_RUN")
 [ "$BAD_RUN_ID" != "null" ] || { echo ">> bad run create failed: $BAD_RUN" >&2; exit 1; }
 log ">> bad run id: $BAD_RUN_ID"

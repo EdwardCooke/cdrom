@@ -208,6 +208,8 @@ func (c *grpcUserPassClient) CreateUser(ctx context.Context, req RegisterRequest
 }
 
 func (c *grpcUserPassClient) UpdateUser(ctx context.Context, id string, req UpdateUserRequest) (*UserResult, error) {
+	// Roles presence: a nil slice omits the field (preserve); an empty
+	// non-nil slice sends an explicit empty list (strip the manual lane).
 	u, err := c.idp.UpdateUser(ctx, &idppb.UpdateUserRequest{
 		Id:        id,
 		Username:  req.Username,

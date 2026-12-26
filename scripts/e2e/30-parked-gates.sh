@@ -73,9 +73,11 @@ log "   $PARKED_FINAL"
 # The post-gate step ran only because the gate was approved.
 e2e_wait_for_job "$PARK_JOB_ID" 'park: post-gate step' 'post-gate step output'
 # The pre-gate step ran EXACTLY ONCE (the resume replays from the gate; it
-# does NOT re-run prior steps). Count its occurrences in the combined log.
+# does NOT re-run prior steps). Count its OUTPUT lines in the combined log
+# (the shell preamble echoes the command too — `│ park: ...` matches only
+# the actual output line, not the `$ sh -c echo ...` preamble).
 PRE_COUNT=$(curl -s --max-time 5 "http://127.0.0.1:8080/api/jobs/$PARK_JOB_ID/logs/job.log" \
-  | grep -c 'park: pre-gate step' || true)
+  | grep -c '│ park: pre-gate step' || true)
 [ "$PRE_COUNT" = "1" ] \
   || { echo ">> pre-gate step ran $PRE_COUNT times, want exactly 1 (no re-run on resume)" >&2; exit 1; }
 

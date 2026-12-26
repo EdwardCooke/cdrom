@@ -87,7 +87,7 @@ printf '%s' "$PIPELINE" | jq -e '.labels.team == "backend"' >/dev/null 2>&1 \
 log ">> triggering a run of the pipeline"
 RUN=$(curl -s -X POST "$API/api/pipelines/$PIPELINE_ID/runs" \
   -H 'Content-Type: application/json' \
-  -d '{"trigger":"manual"}')
+  -d '{"trigger":"manual","release_name":"labeling-run"}')
 RUN_ID=$(printf '%s' "$RUN" | jq -r '.id')
 [ -n "$RUN_ID" ] && [ "$RUN_ID" != "null" ] \
   || { echo ">> could not parse run id: $RUN" >&2; exit 1; }

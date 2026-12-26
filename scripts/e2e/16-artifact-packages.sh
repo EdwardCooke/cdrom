@@ -302,7 +302,7 @@ spec:
 RESPONSE=$(api_curl -X POST "$BASE/api/pipelines" -H 'Content-Type: application/yaml' --data-binary "$PIPE_YAML")
 PID=$(printf '%s' "$RESPONSE" | jq -r '.id')
 [ -n "$PID" ] && [ "$PID" != "null" ] || { echo ">> pipeline import failed: $RESPONSE" >&2; exit 1; }
-RUN1=$(api_curl -X POST "$BASE/api/pipelines/$PID/runs" -H 'Content-Type: application/json' -d '{}')
+RUN1=$(api_curl -X POST "$BASE/api/pipelines/$PID/runs" -H 'Content-Type: application/json' -d '{"release_name":"artifact-package-run"}')
 RUN1_ID=$(printf '%s' "$RUN1" | jq -r '.id')
 RUN1_JOB=$(api_curl "$BASE/api/jobs?pipeline_id=$PID" | jq -r --argjson rid "$RUN1_ID" '[.[] | select(.run_id==$rid)][0].id // empty')
 [ -n "$RUN1_JOB" ] || { echo ">> run1 job not found" >&2; exit 1; }
@@ -348,7 +348,7 @@ spec:
 RESPONSE=$(api_curl -X POST "$BASE/api/pipelines" -H 'Content-Type: application/yaml' --data-binary "$USE_LATEST_YAML")
 PID2=$(printf '%s' "$RESPONSE" | jq -r '.id')
 [ -n "$PID2" ] && [ "$PID2" != "null" ] || { echo ">> useLatest pipeline import failed: $RESPONSE" >&2; exit 1; }
-RUN2=$(api_curl -X POST "$BASE/api/pipelines/$PID2/runs" -H 'Content-Type: application/json' -d '{}')
+RUN2=$(api_curl -X POST "$BASE/api/pipelines/$PID2/runs" -H 'Content-Type: application/json' -d '{"release_name":"artifact-package-run"}')
 RUN2_ID=$(printf '%s' "$RUN2" | jq -r '.id')
 RUN2_JOB=$(api_curl "$BASE/api/jobs?pipeline_id=$PID2" | jq -r --argjson rid "$RUN2_ID" '[.[] | select(.run_id==$rid)][0].id // empty')
 [ -n "$RUN2_JOB" ] || { echo ">> run2 job not found" >&2; exit 1; }

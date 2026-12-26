@@ -11945,9 +11945,18 @@ func (x *ListIDPUsersResponse) GetCount() int32 {
 // UpdateIDPUserRequest updates a user's profile and/or roles. Only the
 // fields set on user are changed; an empty password_hash leaves the existing
 // password untouched. The user is addressed by id.
+//
+// roles_set is the PRESENCE signal for the role set (proto3 cannot distinguish
+// "roles omitted" from "roles set to empty" on a repeated field): when true,
+// user.roles is the DEFINITE new manual-lane binding set for the user
+// (empty ⇒ strip every manual binding); when false, the bindings are left
+// untouched. The Database service reconciles the bindings (principal_kind
+// "user", principal_id = the user's numeric id, origin "manual", unscoped)
+// and hydrates user.roles from them on the way out.
 type UpdateIDPUserRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	User          *IDPUser               `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
+	RolesSet      bool                   `protobuf:"varint,2,opt,name=roles_set,json=rolesSet,proto3" json:"roles_set,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11987,6 +11996,13 @@ func (x *UpdateIDPUserRequest) GetUser() *IDPUser {
 		return x.User
 	}
 	return nil
+}
+
+func (x *UpdateIDPUserRequest) GetRolesSet() bool {
+	if x != nil {
+		return x.RolesSet
+	}
+	return false
 }
 
 // ReplaceIDPUserProfileRequest DEFINITELY replaces the tracked profile fields
@@ -23070,9 +23086,10 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\x05value\x18\x03 \x01(\tR\x05value\"X\n" +
 	"\x14ListIDPUsersResponse\x12*\n" +
 	"\x05users\x18\x01 \x03(\v2\x14.cdrom.db.v1.IDPUserR\x05users\x12\x14\n" +
-	"\x05count\x18\x02 \x01(\x05R\x05count\"@\n" +
+	"\x05count\x18\x02 \x01(\x05R\x05count\"]\n" +
 	"\x14UpdateIDPUserRequest\x12(\n" +
-	"\x04user\x18\x01 \x01(\v2\x14.cdrom.db.v1.IDPUserR\x04user\"\xfb\x01\n" +
+	"\x04user\x18\x01 \x01(\v2\x14.cdrom.db.v1.IDPUserR\x04user\x12\x1b\n" +
+	"\troles_set\x18\x02 \x01(\bR\brolesSet\"\xfb\x01\n" +
 	"\x1cReplaceIDPUserProfileRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +

@@ -313,10 +313,13 @@ scim_req PATCH "/Users/$HIRER_ID" '{"operations":[{"op":"replace","path":"/activ
 [ "$SCIM_CODE" = "200" ] || { echo ">> restore-active = $SCIM_CODE, want 200"; exit 1; }
 
 log ">> admission gate: RBAC denial is DISTINGUISHABLE from a gate denial"
-# NEGATIVE CONTROL: a known user (ada) with a role that grants nothing — the
-# gate ADMITS her (she exists + is active), THEN RBAC refuses. The 403 body
-# must lack every gate phrase (layer separation proven).
-CONTROL_TOK=$(shim_token "$E2E_USER_ADA_USERNAME" "voidrole")
+# NEGATIVE CONTROL: a known user holding NO bindings (scenario 06's "nole"
+# user — registered with an empty role set) with a claim role that grants
+# nothing — the gate ADMITS him (he exists + is active), THEN RBAC refuses.
+# The 403 body must lack every gate phrase (layer separation proven). Ada
+# herself no longer works here: her shim token now resolves her numeric id,
+# so her stored admin binding rightly grants pipelines.can-view.
+CONTROL_TOK=$(shim_token "nole" "voidrole")
 gate_probe "$RBAC" "$CONTROL_TOK"
 [ "$GP_CODE" = "403" ] || { echo ">> RBAC control = $GP_CODE, want 403 [$GP_BODY]"; exit 1; }
 if printf '%s' "$GP_BODY" | grep -qiE "no roles are mapped|not recognized|deactivated|deprovisioned"; then

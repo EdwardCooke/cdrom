@@ -77,7 +77,14 @@ func (s *Server) principalFromContext(ctx context.Context) authz.Principal {
 		if kind == "" {
 			kind = "user"
 		}
-		return authz.Principal{Kind: kind, ID: user.Subject, TokenRoles: user.Roles}
+		// Human users key their bindings on the NUMERIC id (UserID);
+		// service accounts key on the id that IS their subject. Fall back
+		// to the subject when no numeric id is present (tests, shims).
+		id := user.Subject
+		if kind == "user" && user.UserID != "" {
+			id = user.UserID
+		}
+		return authz.Principal{Kind: kind, ID: id, TokenRoles: user.Roles}
 	}
 	// Authentication disabled: act as a synthetic admin so the API stays open.
 	return authz.Principal{Kind: "user", ID: "anonymous", TokenRoles: []string{authz.RoleAdmin}}
