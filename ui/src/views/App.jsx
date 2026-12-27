@@ -1,14 +1,14 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {BaseStyles, Button, ThemeProvider} from '@primer/react';
 import {SelectPicker} from '../components/SelectPicker';
-import {DashboardIcon, GitBranchIcon, KeyIcon, LockIcon, OrganizationIcon, PackageIcon, PersonIcon, PlusIcon, RocketIcon, ShieldIcon, ShieldLockIcon, SyncIcon, ThreeBarsIcon, XIcon} from '@primer/octicons-react';
+import {DashboardIcon, GitBranchIcon, KeyIcon, LockIcon, OrganizationIcon, PackageIcon, PersonIcon, PlusIcon, RocketIcon, ShieldIcon, SyncIcon, ThreeBarsIcon, XIcon} from '@primer/octicons-react';
 import Auth from './Auth';
 import CreatePipeline from './CreatePipeline';
 import Environments from './Environments';
 import Overview from './Overview';
 import {ListSearch, filterItems} from '../components/ListControls';
 import {PipelineSource} from '../components/PipelineSource';
-import Roles, {RoleBindings} from './Roles';
+import Roles from './Roles';
 import RunLogs from './RunLogs';
 import ServiceAccounts from './ServiceAccounts';
 import SourceCredentials from './SourceCredentials';
@@ -224,14 +224,6 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  className={route.page === 'bindings' ? 'nav-item nav-current' : 'nav-item'}
-                  aria-current={route.page === 'bindings' ? 'page' : undefined}
-                  onClick={() => navigate({page: 'bindings'})}
-                >
-                  <ShieldLockIcon size={16} /> Role bindings
-                </button>
-                <button
-                  type="button"
                   className={route.page === 'service-accounts' ? 'nav-item nav-current' : 'nav-item'}
                   aria-current={route.page === 'service-accounts' ? 'page' : undefined}
                   onClick={() => navigate({page: 'service-accounts'})}
@@ -259,8 +251,6 @@ export default function App() {
                 <Environments />
               ) : route.page === 'roles' ? (
                 <Roles />
-              ) : route.page === 'bindings' ? (
-                <RoleBindings />
               ) : route.page === 'service-accounts' ? (
                 <ServiceAccounts systemInfo={systemInfo} />
               ) : route.page === 'auth' ? (

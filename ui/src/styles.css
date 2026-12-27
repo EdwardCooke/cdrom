@@ -234,7 +234,7 @@ h2 { font-size: 16px; margin: 0; }
    the header's and the rows' flexible data columns resolving to the SAME
    widths — the header's trailing spacer matches the actions column width.
    Declared AFTER .pipeline-row so the grid wins over the generic flex row. */
-.user-row, .role-row, .binding-row, .sa-row, .list-header-row { --list-cols: 160px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); --list-actions: 130px; display: grid; grid-template-columns: 16px var(--list-cols) var(--list-actions); align-items: center; gap: 14px; }
+.user-row, .role-row, .sa-row, .list-header-row { --list-cols: 160px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); --list-actions: 130px; display: grid; grid-template-columns: 16px var(--list-cols) var(--list-actions); align-items: center; gap: 14px; }
 /* The roles list carries a fifth Scope column (Name / Description /
    Permissions / Includes / Scope); the shared grid above would swallow it
    into the actions track, so the role rows override the column template. */
@@ -696,16 +696,6 @@ h2 { font-size: 16px; margin: 0; }
 /* waiting_gate (6): the run is paused at a gate — the same attention tone
    the job gate chips wear, so "waiting on a decision" reads consistently. */
 .run-status-6 { background: var(--app-gate-bg); color: var(--app-gate); border: 1px solid var(--app-gate); }
-/* The role-bindings list: Principal / Kind / Role / Scope columns. The
-   principal column is a little wider (usernames and service-account login
-   names), the kind column is narrow (User / Service account). */
-.binding-row, .binding-list .list-header-row { display: grid; grid-template-columns: 16px 180px 120px minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 14px; }
-.binding-cell { min-width: 0; overflow-wrap: anywhere; }
-.binding-cell-kind { color: var(--app-text-muted); }
-/* The "(deleted)" note beside a tombstoned principal's name: a muted,
-   non-bold annotation (like the Kind column), not part of the name itself. */
-.binding-cell-deleted { margin-left: 6px; color: var(--app-text-muted); font-weight: 400; font-size: 12px; }
-.binding-cell-scope { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 /* The service-accounts list: Login / Display / Roles / Status / Keys columns.
    The actions column is wider than the default (Edit + Disable + Delete).
    .sa-row must be in the shared grid rule above (it re-declares the column
@@ -730,7 +720,7 @@ h2 { font-size: 16px; margin: 0; }
 /* The row's main content grows so the trailing action buttons line up on the
    right edge across rows (as on the pipeline rows). */
 .credential-main { flex: 1; min-width: 0; }
-.user-main, .role-main, .binding-main, .auth-main { flex: 1; min-width: 0; }
+.user-main, .role-main, .auth-main { flex: 1; min-width: 0; }
 .role-chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .role-chip { padding: 1px 8px; border-radius: 12px; background: var(--app-accent-bg); color: var(--app-accent-strong); font-weight: 600; font-size: 11px; }
 /* The environment chips, colored by DEPLOYMENT STATE (computed from the job
@@ -773,9 +763,6 @@ h2 { font-size: 16px; margin: 0; }
 .scope-option { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
 .permission-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 16px; max-height: 320px; overflow-y: auto; padding: 12px; border: 1px solid var(--app-border); border-radius: 6px; background: var(--app-surface); }
 .permission-checkbox { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
-.bindings-panel { margin-top: 32px; }
-.binding-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
-.binding-form > :first-child { min-width: 140px; }
 .auth-row { display: flex; align-items: flex-start; gap: 14px; padding: 16px 20px; border-bottom: 1px solid var(--app-border); font-size: 14px; }
 .auth-row:last-child { border-bottom: 0; }
 .auth-main strong { display: block; margin-bottom: 4px; }
@@ -831,7 +818,7 @@ h2 { font-size: 16px; margin: 0; }
   .pipeline-list { overflow-x: auto; min-width: 0; }
   /* Rows that are plain flex (pipelines list, source credentials) keep
      their natural width; the grid rows below carry the minimum. */
-  .user-row, .role-row, .binding-row, .sa-row, .run-row, .run-header-row,
+  .user-row, .role-row, .sa-row, .run-row, .run-header-row,
   .env-row, .env-header-row, .list-header-row { min-width: 760px; }
   .run-row, .run-header-row { min-width: 680px; }
   .env-row, .env-header-row { min-width: 840px; }

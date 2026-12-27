@@ -23,9 +23,6 @@
 //   /roles                 the roles list
 //   /roles/new             the new-role form
 //   /roles/<name>          the edit-role form
-//   /bindings              the role-bindings list (grants of roles to principals)
-//   /bindings/new          the new-role-binding form
-//   /bindings/<id>         the edit-role-binding form
 //   /service-accounts      the service-accounts list (non-human identities)
 //   /service-accounts/new  the new-service-account form
 //   /service-accounts/<id> the service-account detail / edit view
@@ -52,8 +49,6 @@ export const ROUTES = {
   newEnvironment: 'environments/new',
   roles: 'roles',
   newRole: 'roles/new',
-  bindings: 'bindings',
-  newBinding: 'bindings/new',
   serviceAccounts: 'service-accounts',
   newServiceAccount: 'service-accounts/new',
   auth: 'auth',
@@ -98,11 +93,6 @@ export function parsePath(pathname) {
     if (segments[1] === 'new') return {page: 'roles', view: 'new'};
     if (segments[1]) return {page: 'roles', view: 'edit', name: decodeURIComponent(segments[1])};
     return {page: 'roles', view: null};
-  }
-  if (segments[0] === 'bindings') {
-    if (segments[1] === 'new') return {page: 'bindings', view: 'new'};
-    if (segments[1]) return {page: 'bindings', view: 'edit', id: decodeURIComponent(segments[1])};
-    return {page: 'bindings', view: null};
   }
   if (segments[0] === 'service-accounts') {
     if (segments[1] === 'new') return {page: 'service-accounts', view: 'new'};
@@ -152,11 +142,6 @@ export function buildPath(route) {
     if (route.view === 'new') return '/roles/new';
     if (route.view === 'edit' && route.name) return `/roles/${encodeURIComponent(route.name)}`;
     return '/roles';
-  }
-  if (route.page === 'bindings') {
-    if (route.view === 'new') return '/bindings/new';
-    if (route.view === 'edit' && route.id) return `/bindings/${encodeURIComponent(route.id)}`;
-    return '/bindings';
   }
   if (route.page === 'service-accounts') {
     if (route.view === 'new') return '/service-accounts/new';
