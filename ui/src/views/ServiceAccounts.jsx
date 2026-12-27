@@ -1,6 +1,7 @@
 import React, {useEffect, useState} from 'react';
-import {Banner, Button, Checkbox, TextInput, Textarea} from '@primer/react';
+import {Banner, Button, Checkbox, Dialog, TextInput, Textarea} from '@primer/react';
 import {KeyIcon, OrganizationIcon, PlusIcon, SyncIcon, TrashIcon} from '@primer/octicons-react';
+import {TransferPicker} from '../components/TransferPicker';
 import {navigate, onRouteChange, parsePath} from '../lib/router';
 import {ListPager, ListSearch, SortableHeader, filterItems, paginate, readStoredPageSize, sortItems, storePageSize} from '../components/ListControls';
 
@@ -114,10 +115,6 @@ function ServiceAccountForm({roles, canAssignRoles, onCreated, onCancel}) {
   // The plaintext keys from the create response, shown exactly once.
   const [createdKeys, setCreatedKeys] = useState(null);
 
-  function toggleRole(role) {
-    setSelectedRoles(current => (current.includes(role) ? current.filter(item => item !== role) : [...current, role]));
-  }
-
   async function submit(event) {
     event.preventDefault();
     setError('');
@@ -178,15 +175,15 @@ function ServiceAccountForm({roles, canAssignRoles, onCreated, onCancel}) {
       {canAssignRoles && (
         <div className="field">
           <label>Roles</label>
-          <div className="role-checkboxes">
-            {roles.map(role => (
-              <label className="role-checkbox" key={role}>
-                <Checkbox checked={selectedRoles.includes(role)} onChange={() => toggleRole(role)}/>
-                {role}
-              </label>
-            ))}
-          </div>
-          <span className="field-hint">An account with no roles has no authorized operations. Granting a role requires holding it with sufficient scope.</span>
+          <TransferPicker
+            items={roles}
+            selected={selectedRoles}
+            onChange={setSelectedRoles}
+            search
+            headings={{available: 'Available', selected: 'Assigned'}}
+            emptyTexts={{available: 'No roles available', selected: 'No roles assigned'}}
+          />
+          <span className="field-hint">An account with no roles has no authorized operations. Granting a role requires holding it.</span>
         </div>
       )}
 
@@ -214,6 +211,11 @@ function ServiceAccountDetail({id, roles, can, onBack}) {
   const [actionError, setActionError] = useState('');
   // The plaintext key from a rotation, shown exactly once.
   const [revealedKey, setRevealedKey] = useState(null);
+  // Confirmation dialogs: the key slot awaiting a rotate confirmation, and
+  // the lifecycle action awaiting one ('disable' | 'enable' | 'lockout' | 'delete').
+  const [confirmSlot, setConfirmSlot] = useState(null);
+  const [confirmLifecycle, setConfirmLifecycle] = useState(null);
+  const [copiedCurl, setCopiedCurl] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -319,12 +321,26 @@ function ServiceAccountDetail({id, roles, can, onBack}) {
     }
   }
 
+  // The example request shown under "Usage example": spend one of the
+  // account's keys against the API (here, triggering a run).
+  const usageCurl = `curl -X POST ${window.location.origin}/api/pipelines/<pipeline-id>/runs \\
+  -H "Authorization: Bearer ${accountLoginName(account)}:cdrom-sa-<key>" \\
+  -H 'Content-Type: application/json' \\
+  -d '{"release_name": "my release"}'`;
+
+  async function copyUsageCurl() {
+    try {
+      await navigator.clipboard.writeText(usageCurl);
+      setCopiedCurl(true);
+      window.setTimeout(() => setCopiedCurl(false), 2000);
+    } catch {
+      // Clipboard unavailable (e.g. an insecure context): the command stays selectable.
+    }
+  }
+
   async function remove() {
     // Destructive and irreversible: the account is tombstoned and both key
     // slots are zeroed; its name stays reserved.
-    if (!window.confirm(`Delete service account "${accountLoginName(account)}"? This permanently tombstones the account and clears both API keys. This cannot be undone.`)) {
-      return;
-    }
     setBusy('delete');
     setActionError('');
     try {
@@ -410,18 +426,15 @@ function ServiceAccountDetail({id, roles, can, onBack}) {
       <div className="section-heading"><h2>Roles</h2></div>
       <section className="pipeline-list" aria-live="polite">
         <div className="sa-roles">
-          <div className="role-checkboxes">
-            {roles.map(role => (
-              <label className="role-checkbox" key={role}>
-                <Checkbox
-                  checked={selectedRoles.includes(role)}
-                  onChange={() => setSelectedRoles(current => (current.includes(role) ? current.filter(item => item !== role) : [...current, role]))}
-                  disabled={deleted || !canEditRoles}
-                />
-                {role}
-              </label>
-            ))}
-          </div>
+          <TransferPicker
+            items={roles}
+            selected={selectedRoles}
+            onChange={setSelectedRoles}
+            disabled={deleted || !canEditRoles}
+            search
+            headings={{available: 'Available', selected: 'Assigned'}}
+            emptyTexts={{available: 'No roles available', selected: 'No roles assigned'}}
+          />
           <span className="field-hint">
             {deleted
               ? 'A deleted account keeps its role history but cannot be mutated.'
@@ -454,7 +467,7 @@ function ServiceAccountDetail({id, roles, can, onBack}) {
             </div>
             {can(PERM_ROTATE) && !deleted && (
               <div className="source-actions">
-                <Button size="small" disabled={busy === `rotate-${slotNumber(slot)}`} onClick={() => rotate(slotNumber(slot))}>
+                <Button size="small" disabled={busy === `rotate-${slotNumber(slot)}`} onClick={() => setConfirmSlot(slotNumber(slot))}>
                   {busy === `rotate-${slotNumber(slot)}` ? 'Rotating…' : 'Rotate'}
                 </Button>
               </div>
@@ -465,33 +478,172 @@ function ServiceAccountDetail({id, roles, can, onBack}) {
       </section>
       <span className="field-hint">Rotating a slot replaces only that slot's key; the other slot keeps working. Rotation is allowed while the account is disabled but does not re-enable it.</span>
 
-      <div className="section-heading"><h2>Lifecycle</h2></div>
+      {/* Usage example: how to spend one of the account's keys. */}
+      <div className="section-heading"><h2>Usage example</h2></div>
       <section className="pipeline-list" aria-live="polite">
-        <div className="sa-lifecycle">
-          {!deleted && can(PERM_DISABLE) && !disabled && (
-            <Button variant="danger" disabled={busy === 'disable'} onClick={() => lifecycle('disable')}>
-              {busy === 'disable' ? 'Disabling…' : 'Disable'}
-            </Button>
-          )}
-          {!deleted && can(PERM_ENABLE) && disabled && (
-            <Button disabled={busy === 'enable'} onClick={() => lifecycle('enable')}>
-              {busy === 'enable' ? 'Enabling…' : 'Enable'}
-            </Button>
-          )}
-          {!deleted && can(PERM_DISABLE) && (
-            <Button disabled={busy === 'lockout'} onClick={resetLockout}>
-              {busy === 'lockout' ? 'Resetting…' : 'Reset key lockout'}
-            </Button>
-          )}
-          {can(PERM_DELETE) && !deleted && (
-            <Button variant="danger" leadingVisual={TrashIcon} disabled={busy === 'delete'} onClick={remove}>
-              {busy === 'delete' ? 'Deleting…' : 'Delete'}
-            </Button>
-          )}
-          {deleted && <span className="field-hint">This account is deleted (tombstoned); its name stays reserved and both key slots are cleared.</span>}
+        <div className="sa-usage">
+          <p className="sa-usage-intro">
+            Present either key slot as{' '}
+            <code>Authorization: Bearer {accountLoginName(account)}:cdrom-sa-…</code>.
+            For example, trigger a run on a pipeline:
+          </p>
+          <pre className="sa-usage-curl">{usageCurl}</pre>
+          <div className="form-actions">
+            <Button size="small" onClick={copyUsageCurl}>{copiedCurl ? 'Copied' : 'Copy command'}</Button>
+          </div>
         </div>
       </section>
+
+      {/* The DANGER ZONE: disable / enable / lockout reset / delete, each
+          behind a confirmation dialog. */}
+      {!deleted && (
+        <div className="danger-zone">
+          <h2 className="danger-zone-heading">Danger</h2>
+          {!disabled && can(PERM_DISABLE) && (
+            <DangerCard
+              title="Disable account"
+              text={`Stop accepting “${accountLoginName(account)}”'s API keys until it is re-enabled.`}
+              label="Disable"
+              busyLabel="Disabling…"
+              busy={busy === 'disable'}
+              variant="danger"
+              onClick={() => setConfirmLifecycle('disable')}
+            />
+          )}
+          {disabled && can(PERM_ENABLE) && (
+            <DangerCard
+              title="Enable account"
+              text={`Start accepting “${accountLoginName(account)}”'s API keys again.`}
+              label="Enable"
+              busyLabel="Enabling…"
+              busy={busy === 'enable'}
+              onClick={() => setConfirmLifecycle('enable')}
+            />
+          )}
+          {can(PERM_DISABLE) && (
+            <DangerCard
+              title="Reset key lockout"
+              text="Clear the key lockout so both slots accept keys again immediately."
+              label="Reset key lockout"
+              busyLabel="Resetting…"
+              busy={busy === 'lockout'}
+              onClick={() => setConfirmLifecycle('lockout')}
+            />
+          )}
+          {can(PERM_DELETE) && (
+            <DangerCard
+              title="Delete account"
+              text={`Permanently tombstone “${accountLoginName(account)}” and clear both API keys. Its name stays reserved.`}
+              label="Delete"
+              busyLabel="Deleting…"
+              busy={busy === 'delete'}
+              variant="danger"
+              leadingVisual={TrashIcon}
+              onClick={() => setConfirmLifecycle('delete')}
+            />
+          )}
+        </div>
+      )}
+      {deleted && (
+        <div className="message">This account is deleted (tombstoned); its name stays reserved and both key slots are cleared.</div>
+      )}
+
+      {confirmSlot != null && (
+        <Dialog
+          title={`Rotate key slot ${confirmSlot}`}
+          subtitle={`Replace the key in slot ${confirmSlot} for “${accountLoginName(account)}”? The old key stops working immediately; the other slot keeps working.`}
+          width="medium"
+          onClose={() => setConfirmSlot(null)}
+          footerButtons={[
+            {content: 'Cancel', buttonType: 'default', onClick: () => setConfirmSlot(null)},
+            {
+              content: busy === `rotate-${confirmSlot}` ? 'Rotating…' : 'Rotate key',
+              buttonType: 'primary',
+              disabled: busy === `rotate-${confirmSlot}`,
+              onClick: () => { const slot = confirmSlot; setConfirmSlot(null); rotate(slot); },
+            },
+          ]}
+        >
+          <Dialog.Body>
+            <p className="danger-zone-card-text">The new key is shown only once, right after rotation.</p>
+          </Dialog.Body>
+        </Dialog>
+      )}
+
+      {confirmLifecycle && (
+        <Dialog
+          title={LIFECYCLE_CONFIRM[confirmLifecycle].title}
+          subtitle={LIFECYCLE_CONFIRM[confirmLifecycle].subtitle(accountLoginName(account))}
+          width="medium"
+          onClose={() => setConfirmLifecycle(null)}
+          footerButtons={[
+            {content: 'Cancel', buttonType: 'default', onClick: () => setConfirmLifecycle(null)},
+            {
+              content: busy === confirmLifecycle ? 'Working…' : LIFECYCLE_CONFIRM[confirmLifecycle].button,
+              buttonType: confirmLifecycle === 'disable' || confirmLifecycle === 'delete' ? 'danger' : 'primary',
+              disabled: busy === confirmLifecycle,
+              onClick: () => {
+                const action = confirmLifecycle;
+                setConfirmLifecycle(null);
+                if (action === 'delete') remove();
+                else if (action === 'lockout') resetLockout();
+                else lifecycle(action);
+              },
+            },
+          ]}
+        >
+          <Dialog.Body>
+            <p className="danger-zone-card-text">{LIFECYCLE_CONFIRM[confirmLifecycle].body}</p>
+          </Dialog.Body>
+        </Dialog>
+      )}
     </>
+  );
+}
+
+// The lifecycle confirmation copy, keyed by action.
+const LIFECYCLE_CONFIRM = {
+  disable: {
+    title: 'Disable service account',
+    button: 'Disable',
+    subtitle: login => `Disable “${login}”? Its API keys stop working until it is re-enabled.`,
+    body: 'Rotation still works while disabled, but does not re-enable the account.',
+  },
+  enable: {
+    title: 'Enable service account',
+    button: 'Enable',
+    subtitle: login => `Enable “${login}”? Its API keys start working again.`,
+    body: 'Any key lockout is left untouched.',
+  },
+  lockout: {
+    title: 'Reset key lockout',
+    button: 'Reset key lockout',
+    subtitle: login => `Clear the key lockout for “${login}”? Both slots accept keys again immediately.`,
+    body: 'Useful after a burst of mistyped keys locked the account out.',
+  },
+  delete: {
+    title: 'Delete service account',
+    button: 'Delete',
+    subtitle: login => `Delete “${login}”? This permanently tombstones the account and clears both API keys. This cannot be undone.`,
+    body: 'Its role history is kept, and the login name stays reserved.',
+  },
+};
+
+// A Danger-zone card: a title + explanation on the left, one action button
+// on the right (the button opens a confirmation dialog in the detail view).
+function DangerCard({title, text, label, busyLabel, busy, variant, leadingVisual, onClick}) {
+  return (
+    <div className="danger-zone-card">
+      <div className="danger-zone-card-body">
+        <h3 className="danger-zone-card-title">{title}</h3>
+        <p className="danger-zone-card-text">{text}</p>
+      </div>
+      <div className="danger-zone-card-action">
+        <Button size="small" variant={variant} leadingVisual={leadingVisual} disabled={busy} onClick={onClick}>
+          {busy ? busyLabel : label}
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -503,8 +655,6 @@ function ServiceAccounts({systemInfo}) {
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   const [includeDeleted, setIncludeDeleted] = useState(false);
-  const [busy, setBusy] = useState('');
-  const [actionError, setActionError] = useState('');
   // The sub-view (list / new / edit) lives in the URL pathname (clean URLs)
   // so a refresh or a copied URL returns to the same place.
   const [route, setRoute] = useState(() => parsePath(window.location.pathname));
@@ -581,40 +731,6 @@ function ServiceAccounts({systemInfo}) {
     return () => controller.abort();
   }, [revision, includeDeleted, enabled]);
 
-  async function toggleDisabled(account) {
-    const id = String(accountId(account));
-    const action = accountDisabled(account) ? 'enable' : 'disable';
-    setBusy(id);
-    setActionError('');
-    try {
-      await jsonOrThrow(await fetch(`/api/service-accounts/${encodeURIComponent(id)}/${action}`, {method: 'POST'}));
-      setRevision(value => value + 1);
-    } catch (reason) {
-      setActionError(reason.message);
-    } finally {
-      setBusy('');
-    }
-  }
-
-  async function remove(account) {
-    const id = String(accountId(account));
-    // Destructive and irreversible: the account is tombstoned and both key
-    // slots are zeroed; its name stays reserved.
-    if (!window.confirm(`Delete service account "${accountLoginName(account)}"? This permanently tombstones the account and clears both API keys. This cannot be undone.`)) {
-      return;
-    }
-    setBusy(id);
-    setActionError('');
-    try {
-      await jsonOrThrow(await fetch(`/api/service-accounts/${encodeURIComponent(id)}`, {method: 'DELETE'}));
-      setRevision(value => value + 1);
-    } catch (reason) {
-      setActionError(reason.message);
-    } finally {
-      setBusy('');
-    }
-  }
-
   if (view) {
     if (view === 'new') {
       return (
@@ -683,8 +799,6 @@ function ServiceAccounts({systemInfo}) {
         </Banner>
       )}
 
-      {enabled && actionError && <Banner variant="critical" title={actionError} onDismiss={() => setActionError('')}/>}
-
       {enabled && (
         <>
           <div className="section-heading">
@@ -744,9 +858,26 @@ function ServiceAccounts({systemInfo}) {
               const deleted = accountDeleted(account);
               const disabled = accountDisabled(account);
               return (
-                <div className="pipeline-row sa-row" key={id}>
+                <div className="pipeline-row sa-row row-linked" key={id}>
                   <span className="pipeline-icon"><OrganizationIcon size={16} /></span>
-                  <div className="sa-cell sa-cell-login"><strong>{accountLoginName(account)}</strong></div>
+                  <div className="sa-cell sa-cell-login">
+                    {/* STRETCHED LINK (the users-list pattern): the LOGIN NAME
+                        is a real anchor (modifier-clicks / middle-click work),
+                        stretched over the WHOLE ROW by ::after — the pointer
+                        target is the entire row. Plain left-clicks are
+                        intercepted for SPA-speed navigation. */}
+                    <a
+                      className="stretch-link"
+                      href={`/service-accounts/${encodeURIComponent(id)}`}
+                      onClick={event => {
+                        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                        event.preventDefault();
+                        navigate({page: 'service-accounts', view: 'edit', id});
+                      }}
+                    >
+                      <strong>{accountLoginName(account)}</strong>
+                    </a>
+                  </div>
                   <div className="sa-cell sa-cell-display">{accountDisplayName(account) || <span className="sa-cell-empty">—</span>}</div>
                   <div className="sa-cell sa-cell-roles">
                     {accountRoles(account).length > 0 ? (
@@ -766,24 +897,6 @@ function ServiceAccounts({systemInfo}) {
                         {slotNumber(slot)}: {slotPrefix(slot) || '—'}
                       </span>
                     ))}
-                  </div>
-                  <div className="source-actions">
-                    <Button size="small" onClick={() => navigate({page: 'service-accounts', view: 'edit', id})}>Edit</Button>
-                    {!deleted && can(PERM_DISABLE) && !disabled && (
-                      <Button size="small" disabled={busy === id} onClick={() => toggleDisabled(account)}>
-                        {busy === id ? '…' : 'Disable'}
-                      </Button>
-                    )}
-                    {!deleted && can(PERM_ENABLE) && disabled && (
-                      <Button size="small" disabled={busy === id} onClick={() => toggleDisabled(account)}>
-                        {busy === id ? '…' : 'Enable'}
-                      </Button>
-                    )}
-                    {!deleted && can(PERM_DELETE) && (
-                      <Button size="small" variant="danger" leadingVisual={TrashIcon} disabled={busy === id} onClick={() => remove(account)}>
-                        {busy === id ? 'Deleting…' : 'Delete'}
-                      </Button>
-                    )}
                   </div>
                 </div>
               );
