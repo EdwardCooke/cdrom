@@ -8415,7 +8415,10 @@ func userPrincipalID(id uint) string {
 }
 
 // userRolesFromBindings projects a user's bindings onto the distinct role
-// names they confer (any origin, any scope), sorted for determinism.
+// names they confer (any origin), sorted for determinism. Scope is a
+// property of the ROLE (not the binding), so the projection carries no
+// scope filter: the authz engine resolves each role's pipeline scope from
+// the role catalog when evaluating the token's roles claim.
 func userRolesFromBindings(bindings []models.RoleBinding) []string {
 	seen := map[string]bool{}
 	roles := []string{}
@@ -8499,9 +8502,9 @@ func (s *Server) userProto(ctx context.Context, user *models.IDPUser) (*dbpb.IDP
 	return toProtoIDPUser(user), nil
 }
 
-// syncUserManualBindingsTx makes the user's UNSCOPED manual-origin bindings
-// exactly the given role set (additions inserted, removals deleted; other
-// origins and pipeline-scoped bindings untouched). Idempotent. Roles already
+// syncUserManualBindingsTx makes the user's manual-origin bindings exactly
+// the given role set (additions inserted, removals deleted; other origins
+// untouched). Idempotent. Roles already
 // bound via the scim_group lane are excluded from the manual set — the
 // applicator owns them, so a profile write never duplicates or steals one.
 func (s *Server) syncUserManualBindingsTx(tx *gorm.DB, userID uint, want []string) error {
@@ -8521,7 +8524,7 @@ func (s *Server) syncUserManualBindingsTx(tx *gorm.DB, userID uint, want []strin
 		}
 	}
 	var current []models.RoleBinding
-	if err := tx.Where("principal_kind = ? AND principal_id = ? AND origin = ? AND pipeline_id IS NULL",
+	if err := tx.Where("principal_kind = ? AND principal_id = ? AND origin = ?",
 		"user", userPrincipalID(userID), "manual").Find(&current).Error; err != nil {
 		return err
 	}
@@ -8989,6 +8992,10 @@ func (s *Server) CreateRole(ctx context.Context, req *dbpb.CreateRoleRequest) (*
 	if err := validateRolePermissions(req.GetPermissions()); err != nil {
 		return nil, err
 	}
+	pipelineIDs, err := normalizeRolePipelineIDs(req.GetPipelineIds())
+	if err != nil {
+		return nil, err
+	}
 	var existing models.Role
 	if err := s.db.WithContext(ctx).Where("name = ?", name).First(&existing).Error; err == nil {
 		return nil, status.Errorf(codes.AlreadyExists, "role %q already exists", name)
@@ -9001,6 +9008,7 @@ func (s *Server) CreateRole(ctx context.Context, req *dbpb.CreateRoleRequest) (*
 		BuiltIn:     false,
 		Permissions: nonNilStrings(req.GetPermissions()),
 		Includes:    nonNilStrings(req.GetIncludes()),
+		PipelineIDs: pipelineIDs,
 	}
 	if err := s.db.WithContext(ctx).Create(role).Error; err != nil {
 		return nil, grpcErr(err)
@@ -9069,6 +9077,13 @@ func (s *Server) UpdateRole(ctx context.Context, req *dbpb.UpdateRoleRequest) (*
 	}
 	if len(req.GetIncludes()) > 0 {
 		role.Includes = nonNilStrings(req.GetIncludes())
+	}
+	if req.GetPipelineIdsSet() {
+		pipelineIDs, err := normalizeRolePipelineIDs(req.GetPipelineIds())
+		if err != nil {
+			return nil, err
+		}
+		role.PipelineIDs = pipelineIDs
 	}
 	newName := strings.TrimSpace(req.GetNewName())
 	renaming := newName != "" && newName != name
@@ -9152,10 +9167,10 @@ func (s *Server) DeleteRole(ctx context.Context, req *dbpb.DeleteRoleRequest) (*
 	return &emptypb.Empty{}, nil
 }
 
-// AddRoleBinding attaches a role to a principal, optionally scoped to a
-// pipeline (pipeline_id of 0 means unscoped / platform-wide). It is idempotent
-// on (principal, role, scope): adding a binding that already exists is a
-// no-op that returns the existing binding.
+// AddRoleBinding attaches a role to a principal. The binding carries no
+// scope of its own (the role's pipeline_ids decide it). It is idempotent on
+// (principal, role): adding a binding that already exists is a no-op that
+// returns the existing binding.
 func (s *Server) AddRoleBinding(ctx context.Context, req *dbpb.AddRoleBindingRequest) (*dbpb.RoleBinding, error) {
 	if req.GetPrincipalKind() == "" {
 		return nil, status.Error(codes.InvalidArgument, "principal_kind is required")
@@ -9171,15 +9186,10 @@ func (s *Server) AddRoleBinding(ctx context.Context, req *dbpb.AddRoleBindingReq
 		return nil, err
 	}
 	var existing models.RoleBinding
-	query := s.db.WithContext(ctx).
+	if err := s.db.WithContext(ctx).
 		Where("principal_kind = ? AND principal_id = ? AND role_name = ?",
-			req.GetPrincipalKind(), req.GetPrincipalId(), req.GetRoleName())
-	if req.GetPipelineId() == 0 {
-		query = query.Where("pipeline_id IS NULL")
-	} else {
-		query = query.Where("pipeline_id = ?", req.GetPipelineId())
-	}
-	if err := query.First(&existing).Error; err == nil {
+			req.GetPrincipalKind(), req.GetPrincipalId(), req.GetRoleName()).
+		First(&existing).Error; err == nil {
 		return toProtoRoleBinding(&existing), nil // idempotent: already bound
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, grpcErr(err)
@@ -9190,14 +9200,61 @@ func (s *Server) AddRoleBinding(ctx context.Context, req *dbpb.AddRoleBindingReq
 		RoleName:      req.GetRoleName(),
 		Origin:        origin,
 	}
-	if req.GetPipelineId() != 0 {
-		pid := uint(req.GetPipelineId())
-		binding.PipelineID = &pid
-	}
 	if err := s.db.WithContext(ctx).Create(binding).Error; err != nil {
 		return nil, grpcErr(err)
 	}
 	return toProtoRoleBinding(binding), nil
+}
+
+// normalizeRolePipelineIDs validates and canonicalises a requested role
+// pipeline scope: ids must be positive, duplicates collapse, and the result
+// is sorted so equal scopes compare equal. An empty result means unscoped
+// (platform-wide).
+func normalizeRolePipelineIDs(ids []int64) ([]uint, error) {
+	seen := map[uint]bool{}
+	out := make([]uint, 0, len(ids))
+	for _, id := range ids {
+		if id <= 0 {
+			return nil, status.Errorf(codes.InvalidArgument, "pipeline_ids must be positive, got %d", id)
+		}
+		if uid := uint(id); !seen[uid] {
+			seen[uid] = true
+			out = append(out, uid)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out, nil
+}
+
+// UpdateRoleBinding replaces a binding's principal and role wholesale. The
+// binding's id and origin are preserved.
+func (s *Server) UpdateRoleBinding(ctx context.Context, req *dbpb.UpdateRoleBindingRequest) (*dbpb.RoleBinding, error) {
+	if req.GetId() == 0 {
+		return nil, status.Error(codes.InvalidArgument, "binding id is required")
+	}
+	if req.GetPrincipalKind() == "" {
+		return nil, status.Error(codes.InvalidArgument, "principal_kind is required")
+	}
+	if req.GetPrincipalId() == "" {
+		return nil, status.Error(codes.InvalidArgument, "principal_id is required")
+	}
+	if req.GetRoleName() == "" {
+		return nil, status.Error(codes.InvalidArgument, "role_name is required")
+	}
+	var binding models.RoleBinding
+	if err := s.db.WithContext(ctx).First(&binding, req.GetId()).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, status.Error(codes.NotFound, "binding not found")
+		}
+		return nil, grpcErr(err)
+	}
+	binding.PrincipalKind = req.GetPrincipalKind()
+	binding.PrincipalID = req.GetPrincipalId()
+	binding.RoleName = req.GetRoleName()
+	if err := s.db.WithContext(ctx).Save(&binding).Error; err != nil {
+		return nil, grpcErr(err)
+	}
+	return toProtoRoleBinding(&binding), nil
 }
 
 // normalizeRoleBindingOrigin settles a requested binding origin to its
@@ -10194,9 +10251,26 @@ func toProtoRole(role *models.Role) *dbpb.Role {
 		BuiltIn:     role.BuiltIn,
 		Permissions: nonNilStrings(role.Permissions),
 		Includes:    nonNilStrings(role.Includes),
+		PipelineIds: int64sFromUint(normalizeStoredPipelineIDs(role.PipelineIDs)),
 		CreatedAt:   timestamppb.New(role.CreatedAt),
 		UpdatedAt:   timestamppb.New(role.UpdatedAt),
 	}
+}
+
+// normalizeStoredPipelineIDs canonicalises a scope read back from storage:
+// nil/empty stays empty (unscoped), duplicates collapse, and the result is
+// sorted so consumers see a deterministic set.
+func normalizeStoredPipelineIDs(ids []uint) []uint {
+	seen := map[uint]bool{}
+	out := make([]uint, 0, len(ids))
+	for _, id := range ids {
+		if id != 0 && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
 }
 
 // toProtoRoleBinding renders a role binding as its Database-service form.
@@ -10208,9 +10282,6 @@ func toProtoRoleBinding(b *models.RoleBinding) *dbpb.RoleBinding {
 		RoleName:      b.RoleName,
 		Origin:        b.Origin,
 		CreatedAt:     timestamppb.New(b.CreatedAt),
-	}
-	if b.PipelineID != nil {
-		out.PipelineId = int64(*b.PipelineID)
 	}
 	return out
 }

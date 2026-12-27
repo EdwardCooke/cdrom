@@ -468,6 +468,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/roles/{name}", s.deleteRole)
 	mux.HandleFunc("GET /api/role-bindings", s.listBindings)
 	mux.HandleFunc("POST /api/role-bindings", s.addBinding)
+	mux.HandleFunc("PUT /api/role-bindings/{id}", s.updateBinding)
 	mux.HandleFunc("DELETE /api/role-bindings/{id}", s.deleteBinding)
 	mux.HandleFunc("GET /api/me/permissions", s.myPermissions)
 
@@ -3893,7 +3894,7 @@ func (s *Server) createServiceAccount(w http.ResponseWriter, r *http.Request) {
 		if s.rbacEnabled && s.authz != nil {
 			caller := s.principalFromContext(r.Context())
 			for _, role := range req.Roles {
-				ok, err := s.authz.CanGrantWithPermission(r.Context(), caller, role, 0, authz.PermServiceAccountsAssign)
+				ok, err := s.authz.CanGrantWithPermission(r.Context(), caller, role, authz.PermServiceAccountsAssign)
 				if err != nil {
 					httpError(w, http.StatusInternalServerError, "authorization: %v", err)
 					return
@@ -4167,7 +4168,7 @@ func (s *Server) assignServiceAccountRoles(w http.ResponseWriter, r *http.Reques
 	if s.rbacEnabled && s.authz != nil {
 		caller := s.principalFromContext(r.Context())
 		for _, role := range req.Roles {
-			ok, err := s.authz.CanGrantWithPermission(r.Context(), caller, role, 0, authz.PermServiceAccountsAssign)
+			ok, err := s.authz.CanGrantWithPermission(r.Context(), caller, role, authz.PermServiceAccountsAssign)
 			if err != nil {
 				httpError(w, http.StatusInternalServerError, "authorization: %v", err)
 				return

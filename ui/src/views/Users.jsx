@@ -161,6 +161,7 @@ function UserForm({existing, roles, onSaved, onCancel}) {
           items={roles}
           selected={selectedRoles}
           onChange={setSelectedRoles}
+          search
           headings={{available: 'Available', selected: 'Assigned'}}
           emptyTexts={{available: 'No roles available', selected: 'No roles assigned'}}
         />

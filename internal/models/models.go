@@ -2331,14 +2331,19 @@ type Role struct {
 	// effective permissions of every included role (expanded transitively, so
 	// a role that includes a role that includes another inherits all three).
 	Includes []string `gorm:"type:text;serializer:json" json:"includes,omitempty"`
+	// PipelineIDs is the set of pipelines this role is scoped to: an empty
+	// set means the role applies platform-wide (unscoped); a non-empty set
+	// restricts the role's resource-scoped permissions to those pipelines
+	// (platform-wide permissions are never granted by a scoped role). The
+	// scope lives on the ROLE, not on the binding — every principal bound
+	// to the role shares it. Stored as a JSON document in a text column
+	// (portable across SQLite and PostgreSQL), like IDPAPIKey.PipelineScope.
+	PipelineIDs []uint `gorm:"type:text;serializer:json" json:"pipeline_ids,omitempty"`
 }
 
-// RoleBinding attaches a role to a principal (F-14, RBAC), optionally scoped
-// to a single pipeline. An unscoped binding (PipelineID nil) grants the
-// role's permissions platform-wide; a pipeline-scoped binding grants them only
-// for that pipeline (resource-scoped permissions only — platform-wide
-// permissions such as role/user management are never granted by a scoped
-// binding).
+// RoleBinding attaches a role to a principal (F-14, RBAC). The binding
+// carries no scope of its own: the role's PipelineIDs decide whether the
+// grant applies platform-wide or only on listed pipelines (see Role).
 //
 // A principal's effective permissions are the union of the permissions of
 // every role bound to it (via a token's roles claim, a configured claim
@@ -2355,9 +2360,6 @@ type RoleBinding struct {
 	PrincipalID string `gorm:"index;not null" json:"principal_id"`
 	// RoleName is the name of the role bound to the principal.
 	RoleName string `gorm:"index;not null" json:"role_name"`
-	// PipelineID is the pipeline the binding is scoped to; nil means the
-	// binding is unscoped (platform-wide).
-	PipelineID *uint `gorm:"index" json:"pipeline_id,omitempty"`
 	// Origin is the PROVENANCE of the write (F-28.5): "manual" (operators,
 	// local/JIT paths — everything predating this column) or "scim_group"
 	// (written solely by the SCIM group->role mapping applicator). The

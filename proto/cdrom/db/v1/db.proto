@@ -578,12 +578,13 @@ service Database {
   rpc ListRoles(ListRolesRequest) returns (ListRolesResponse);
   rpc UpdateRole(UpdateRoleRequest) returns (Role);
   rpc DeleteRole(DeleteRoleRequest) returns (google.protobuf.Empty);
-  // AddRoleBinding attaches a role to a principal, optionally scoped to a
-  // pipeline (pipeline_id of 0 means unscoped / platform-wide). It is
-  // idempotent on (principal, role, scope): adding a binding that already
-  // exists is a no-op.
+  // AddRoleBinding attaches a role to a principal. It is idempotent on
+  // (principal, role): adding a binding that already exists is a no-op.
   rpc AddRoleBinding(AddRoleBindingRequest) returns (RoleBinding);
   rpc ListRoleBindings(ListRoleBindingsRequest) returns (ListRoleBindingsResponse);
+  // UpdateRoleBinding replaces a binding's principal and role wholesale.
+  // The binding's id and origin are preserved.
+  rpc UpdateRoleBinding(UpdateRoleBindingRequest) returns (RoleBinding);
   rpc DeleteRoleBinding(DeleteRoleBindingRequest) returns (google.protobuf.Empty);
   // PublishRoleChange appends a "role_change" event to the shared event log:
   // a signal to every API replica to invalidate its local authorization
@@ -4421,6 +4422,11 @@ message Role {
   // effective permissions are the union of its own permissions and the
   // effective permissions of every included role (expanded transitively).
   repeated string includes = 6;
+  // pipeline_ids is the set of pipelines this role is scoped to; an empty
+  // set means the role applies platform-wide (unscoped). A scoped role's
+  // resource-scoped permissions apply only on the listed pipelines.
+  // Reserved field 9 onwards for future use.
+  repeated int64 pipeline_ids = 9;
   google.protobuf.Timestamp created_at = 7;
   google.protobuf.Timestamp updated_at = 8;
 }
@@ -4436,6 +4442,9 @@ message CreateRoleRequest {
   repeated string permissions = 3;
   // includes are the names of other roles this role composes.
   repeated string includes = 4;
+  // pipeline_ids is the set of pipelines this role is scoped to; an empty
+  // set means platform-wide (unscoped).
+  repeated int64 pipeline_ids = 5;
 }
 
 message GetRoleRequest {
@@ -4461,6 +4470,11 @@ message UpdateRoleRequest {
   repeated string permissions = 3;
   // includes, when present, replace the role's included roles.
   repeated string includes = 4;
+  // pipeline_ids, when present, replace the role's pipeline scope (an
+  // empty set means platform-wide). Presence is distinguished from omission
+  // by pipeline_ids_set: an omitted field leaves the scope unchanged.
+  repeated int64 pipeline_ids = 6;
+  bool pipeline_ids_set = 7;
   // new_name renames the role when set (non-empty and different from name);
   // the rename re-points every binding and every other role's includes
   // that referenced the old name. A rename onto an existing or built-in
@@ -4473,7 +4487,9 @@ message DeleteRoleRequest {
   string name = 1;
 }
 
-// RoleBinding attaches a role to a principal, optionally scoped to a pipeline.
+// RoleBinding attaches a role to a principal. The binding carries no scope
+// of its own: the role's pipeline_ids decide whether the grant applies
+// platform-wide or only on listed pipelines.
 message RoleBinding {
   int64 id = 1;
   // principal_kind is the kind of principal the role is bound to: "user" or
@@ -4484,9 +4500,6 @@ message RoleBinding {
   string principal_id = 3;
   // role_name is the name of the role bound to the principal.
   string role_name = 4;
-  // pipeline_id is the pipeline the binding is scoped to; 0 means the binding
-  // is unscoped (platform-wide).
-  int64 pipeline_id = 5;
   google.protobuf.Timestamp created_at = 6;
   // origin is the PROVENANCE of the write (F-28.5): "manual" (operators,
   // local/JIT paths — the default for everything predating this field) or
@@ -4505,11 +4518,22 @@ message AddRoleBindingRequest {
   string principal_id = 2;
   // role_name is the name of the role to bind.
   string role_name = 3;
-  // pipeline_id is the pipeline the binding is scoped to; 0 means unscoped
-  // (platform-wide).
-  int64 pipeline_id = 4;
   // origin stamps the binding's provenance (F-28.5); empty means "manual".
-  string origin = 5;
+  string origin = 4;
+}
+
+// UpdateRoleBindingRequest replaces a binding wholesale: the principal and
+// role are set to the supplied values. The binding's id identifies the row;
+// its origin is preserved.
+message UpdateRoleBindingRequest {
+  // id is the binding to update.
+  int64 id = 1;
+  // principal_kind is the kind of principal: "user" or "service-account".
+  string principal_kind = 2;
+  // principal_id is the principal's identifier.
+  string principal_id = 3;
+  // role_name is the name of the role to bind.
+  string role_name = 4;
 }
 
 // ---------------------------------------------------------------------------

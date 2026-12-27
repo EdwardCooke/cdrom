@@ -135,6 +135,19 @@ func TestRoleCRUD(t *testing.T) {
 	if _, err := client.CreateRole(ctx, &dbpb.CreateRoleRequest{Name: "bad", Permissions: []string{"nope.can-do"}}); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("CreateRole(unknown perm) code = %v, want InvalidArgument", status.Code(err))
 	}
+	// A role can be created already scoped to pipelines.
+	scopedRole, err := client.CreateRole(ctx, &dbpb.CreateRoleRequest{
+		Name: "scoped-demo", Permissions: []string{"pipelines.can-view"}, PipelineIds: []int64{5},
+	})
+	if err != nil {
+		t.Fatalf("CreateRole (scoped): %v", err)
+	}
+	if got := scopedRole.GetPipelineIds(); len(got) != 1 || got[0] != 5 {
+		t.Errorf("created scoped role pipeline_ids = %v, want [5]", got)
+	}
+	if _, err := client.DeleteRole(ctx, &dbpb.DeleteRoleRequest{Name: "scoped-demo"}); err != nil {
+		t.Fatalf("DeleteRole (scoped-demo): %v", err)
+	}
 
 	// Get the role back.
 	got, err := client.GetRole(ctx, &dbpb.GetRoleRequest{Name: "pipeline-owner"})
@@ -143,6 +156,9 @@ func TestRoleCRUD(t *testing.T) {
 	}
 	if len(got.GetPermissions()) != 3 {
 		t.Errorf("GetRole permissions = %d, want 3", len(got.GetPermissions()))
+	}
+	if len(got.GetPipelineIds()) != 0 {
+		t.Errorf("GetRole pipeline_ids = %v, want empty (unscoped)", got.GetPipelineIds())
 	}
 
 	// Update the custom role's permission set.
@@ -155,6 +171,45 @@ func TestRoleCRUD(t *testing.T) {
 	}
 	if len(updated.GetPermissions()) != 3 {
 		t.Errorf("UpdateRole permissions = %d, want 3", len(updated.GetPermissions()))
+	}
+
+	// Scope the role to pipelines (normalised: [9, 7, 9] -> [7, 9]); a
+	// non-positive id is rejected.
+	scoped, err := client.UpdateRole(ctx, &dbpb.UpdateRoleRequest{
+		Name:           "pipeline-owner",
+		PipelineIds:    []int64{9, 7, 9},
+		PipelineIdsSet: true,
+	})
+	if err != nil {
+		t.Fatalf("UpdateRole (scope): %v", err)
+	}
+	if got := scoped.GetPipelineIds(); len(got) != 2 || got[0] != 7 || got[1] != 9 {
+		t.Errorf("scoped role pipeline_ids = %v, want [7 9]", got)
+	}
+	if _, err := client.UpdateRole(ctx, &dbpb.UpdateRoleRequest{
+		Name: "pipeline-owner", PipelineIds: []int64{0}, PipelineIdsSet: true,
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("UpdateRole(zero pipeline) code = %v, want InvalidArgument", status.Code(err))
+	}
+	// An update WITHOUT pipeline_ids_set leaves the scope untouched.
+	untouched, err := client.UpdateRole(ctx, &dbpb.UpdateRoleRequest{
+		Name: "pipeline-owner", Description: "still scoped",
+	})
+	if err != nil {
+		t.Fatalf("UpdateRole (no scope field): %v", err)
+	}
+	if got := untouched.GetPipelineIds(); len(got) != 2 || got[0] != 7 || got[1] != 9 {
+		t.Errorf("scope after scope-less update = %v, want [7 9] (preserved)", got)
+	}
+	// A definite empty set un-scopes the role.
+	unscoped, err := client.UpdateRole(ctx, &dbpb.UpdateRoleRequest{
+		Name: "pipeline-owner", PipelineIdsSet: true,
+	})
+	if err != nil {
+		t.Fatalf("UpdateRole (un-scope): %v", err)
+	}
+	if len(unscoped.GetPipelineIds()) != 0 {
+		t.Errorf("un-scoped role pipeline_ids = %v, want empty", unscoped.GetPipelineIds())
 	}
 
 	// A built-in role cannot be edited.
@@ -236,7 +291,7 @@ func TestRoleBindingCRUD(t *testing.T) {
 	client := startServer(t)
 	ctx := context.Background()
 
-	// Add an unscoped binding.
+	// Add a binding (scope lives on the role, not the binding).
 	binding, err := client.AddRoleBinding(ctx, &dbpb.AddRoleBindingRequest{
 		PrincipalKind: "user",
 		PrincipalId:   "42",
@@ -245,11 +300,9 @@ func TestRoleBindingCRUD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AddRoleBinding: %v", err)
 	}
-	if binding.GetPipelineId() != 0 {
-		t.Errorf("unscoped binding pipeline_id = %d, want 0", binding.GetPipelineId())
-	}
 
-	// Idempotent: adding the same binding again returns the existing one.
+	// Idempotent on (principal, role): adding the same binding again returns
+	// the existing one.
 	again, err := client.AddRoleBinding(ctx, &dbpb.AddRoleBindingRequest{
 		PrincipalKind: "user",
 		PrincipalId:   "42",
@@ -262,21 +315,17 @@ func TestRoleBindingCRUD(t *testing.T) {
 		t.Errorf("idempotent binding id = %d, want %d", again.GetId(), binding.GetId())
 	}
 
-	// Add a pipeline-scoped binding.
-	scoped, err := client.AddRoleBinding(ctx, &dbpb.AddRoleBindingRequest{
+	// A second binding for a different role coexists.
+	other, err := client.AddRoleBinding(ctx, &dbpb.AddRoleBindingRequest{
 		PrincipalKind: "user",
 		PrincipalId:   "42",
-		RoleName:      "operator",
-		PipelineId:    7,
+		RoleName:      "viewer",
 	})
 	if err != nil {
-		t.Fatalf("AddRoleBinding (scoped): %v", err)
-	}
-	if scoped.GetPipelineId() != 7 {
-		t.Errorf("scoped binding pipeline_id = %d, want 7", scoped.GetPipelineId())
+		t.Fatalf("AddRoleBinding (viewer): %v", err)
 	}
 
-	// List bindings for the principal (both unscoped and scoped).
+	// List bindings for the principal.
 	resp, err := client.ListRoleBindings(ctx, &dbpb.ListRoleBindingsRequest{PrincipalId: "42"})
 	if err != nil {
 		t.Fatalf("ListRoleBindings: %v", err)
@@ -290,12 +339,12 @@ func TestRoleBindingCRUD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListRoleBindings (role): %v", err)
 	}
-	if got := len(byRole.GetBindings()); got != 2 {
-		t.Errorf("ListRoleBindings(role) = %d, want 2", got)
+	if got := len(byRole.GetBindings()); got != 1 {
+		t.Errorf("ListRoleBindings(role) = %d, want 1", got)
 	}
 
-	// Delete the scoped binding.
-	if _, err := client.DeleteRoleBinding(ctx, &dbpb.DeleteRoleBindingRequest{Id: scoped.GetId()}); err != nil {
+	// Delete the viewer binding.
+	if _, err := client.DeleteRoleBinding(ctx, &dbpb.DeleteRoleBindingRequest{Id: other.GetId()}); err != nil {
 		t.Fatalf("DeleteRoleBinding: %v", err)
 	}
 	after, err := client.ListRoleBindings(ctx, &dbpb.ListRoleBindingsRequest{PrincipalId: "42"})
@@ -309,6 +358,46 @@ func TestRoleBindingCRUD(t *testing.T) {
 	// Deleting a missing binding is NotFound.
 	if _, err := client.DeleteRoleBinding(ctx, &dbpb.DeleteRoleBindingRequest{Id: 999999}); status.Code(err) != codes.NotFound {
 		t.Errorf("DeleteRoleBinding(missing) code = %v, want NotFound", status.Code(err))
+	}
+}
+
+// TestUpdateRoleBinding pins the PUT semantics: principal and role are
+// replaced wholesale, the id and origin survive, and a missing id is NotFound.
+func TestUpdateRoleBinding(t *testing.T) {
+	client := startServer(t)
+	ctx := context.Background()
+
+	created, err := client.AddRoleBinding(ctx, &dbpb.AddRoleBindingRequest{
+		PrincipalKind: "user",
+		PrincipalId:   "42",
+		RoleName:      "operator",
+		Origin:        "scim_group",
+	})
+	if err != nil {
+		t.Fatalf("AddRoleBinding: %v", err)
+	}
+
+	updated, err := client.UpdateRoleBinding(ctx, &dbpb.UpdateRoleBindingRequest{
+		Id:            created.GetId(),
+		PrincipalKind: "service-account",
+		PrincipalId:   "99",
+		RoleName:      "viewer",
+	})
+	if err != nil {
+		t.Fatalf("UpdateRoleBinding: %v", err)
+	}
+	if updated.GetId() != created.GetId() || updated.GetPrincipalKind() != "service-account" ||
+		updated.GetPrincipalId() != "99" || updated.GetRoleName() != "viewer" {
+		t.Errorf("updated binding = %+v, want service-account 99 viewer", updated)
+	}
+	if updated.GetOrigin() != "scim_group" {
+		t.Errorf("updated origin = %q, want scim_group (preserved)", updated.GetOrigin())
+	}
+
+	if _, err := client.UpdateRoleBinding(ctx, &dbpb.UpdateRoleBindingRequest{
+		Id: 999999, PrincipalKind: "user", PrincipalId: "1", RoleName: "viewer",
+	}); status.Code(err) != codes.NotFound {
+		t.Errorf("UpdateRoleBinding(missing) code = %v, want NotFound", status.Code(err))
 	}
 }
 

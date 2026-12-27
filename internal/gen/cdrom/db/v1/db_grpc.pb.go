@@ -142,6 +142,7 @@ const (
 	Database_DeleteRole_FullMethodName                      = "/cdrom.db.v1.Database/DeleteRole"
 	Database_AddRoleBinding_FullMethodName                  = "/cdrom.db.v1.Database/AddRoleBinding"
 	Database_ListRoleBindings_FullMethodName                = "/cdrom.db.v1.Database/ListRoleBindings"
+	Database_UpdateRoleBinding_FullMethodName               = "/cdrom.db.v1.Database/UpdateRoleBinding"
 	Database_DeleteRoleBinding_FullMethodName               = "/cdrom.db.v1.Database/DeleteRoleBinding"
 	Database_PublishRoleChange_FullMethodName               = "/cdrom.db.v1.Database/PublishRoleChange"
 	Database_CreateApprovalGroup_FullMethodName             = "/cdrom.db.v1.Database/CreateApprovalGroup"
@@ -766,12 +767,13 @@ type DatabaseClient interface {
 	ListRoles(ctx context.Context, in *ListRolesRequest, opts ...grpc.CallOption) (*ListRolesResponse, error)
 	UpdateRole(ctx context.Context, in *UpdateRoleRequest, opts ...grpc.CallOption) (*Role, error)
 	DeleteRole(ctx context.Context, in *DeleteRoleRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
-	// AddRoleBinding attaches a role to a principal, optionally scoped to a
-	// pipeline (pipeline_id of 0 means unscoped / platform-wide). It is
-	// idempotent on (principal, role, scope): adding a binding that already
-	// exists is a no-op.
+	// AddRoleBinding attaches a role to a principal. It is idempotent on
+	// (principal, role): adding a binding that already exists is a no-op.
 	AddRoleBinding(ctx context.Context, in *AddRoleBindingRequest, opts ...grpc.CallOption) (*RoleBinding, error)
 	ListRoleBindings(ctx context.Context, in *ListRoleBindingsRequest, opts ...grpc.CallOption) (*ListRoleBindingsResponse, error)
+	// UpdateRoleBinding replaces a binding's principal and role wholesale.
+	// The binding's id and origin are preserved.
+	UpdateRoleBinding(ctx context.Context, in *UpdateRoleBindingRequest, opts ...grpc.CallOption) (*RoleBinding, error)
 	DeleteRoleBinding(ctx context.Context, in *DeleteRoleBindingRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	// PublishRoleChange appends a "role_change" event to the shared event log:
 	// a signal to every API replica to invalidate its local authorization
@@ -2359,6 +2361,16 @@ func (c *databaseClient) ListRoleBindings(ctx context.Context, in *ListRoleBindi
 	return out, nil
 }
 
+func (c *databaseClient) UpdateRoleBinding(ctx context.Context, in *UpdateRoleBindingRequest, opts ...grpc.CallOption) (*RoleBinding, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RoleBinding)
+	err := c.cc.Invoke(ctx, Database_UpdateRoleBinding_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *databaseClient) DeleteRoleBinding(ctx context.Context, in *DeleteRoleBindingRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(emptypb.Empty)
@@ -3566,12 +3578,13 @@ type DatabaseServer interface {
 	ListRoles(context.Context, *ListRolesRequest) (*ListRolesResponse, error)
 	UpdateRole(context.Context, *UpdateRoleRequest) (*Role, error)
 	DeleteRole(context.Context, *DeleteRoleRequest) (*emptypb.Empty, error)
-	// AddRoleBinding attaches a role to a principal, optionally scoped to a
-	// pipeline (pipeline_id of 0 means unscoped / platform-wide). It is
-	// idempotent on (principal, role, scope): adding a binding that already
-	// exists is a no-op.
+	// AddRoleBinding attaches a role to a principal. It is idempotent on
+	// (principal, role): adding a binding that already exists is a no-op.
 	AddRoleBinding(context.Context, *AddRoleBindingRequest) (*RoleBinding, error)
 	ListRoleBindings(context.Context, *ListRoleBindingsRequest) (*ListRoleBindingsResponse, error)
+	// UpdateRoleBinding replaces a binding's principal and role wholesale.
+	// The binding's id and origin are preserved.
+	UpdateRoleBinding(context.Context, *UpdateRoleBindingRequest) (*RoleBinding, error)
 	DeleteRoleBinding(context.Context, *DeleteRoleBindingRequest) (*emptypb.Empty, error)
 	// PublishRoleChange appends a "role_change" event to the shared event log:
 	// a signal to every API replica to invalidate its local authorization
@@ -4304,6 +4317,9 @@ func (UnimplementedDatabaseServer) AddRoleBinding(context.Context, *AddRoleBindi
 }
 func (UnimplementedDatabaseServer) ListRoleBindings(context.Context, *ListRoleBindingsRequest) (*ListRoleBindingsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListRoleBindings not implemented")
+}
+func (UnimplementedDatabaseServer) UpdateRoleBinding(context.Context, *UpdateRoleBindingRequest) (*RoleBinding, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateRoleBinding not implemented")
 }
 func (UnimplementedDatabaseServer) DeleteRoleBinding(context.Context, *DeleteRoleBindingRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteRoleBinding not implemented")
@@ -6717,6 +6733,24 @@ func _Database_ListRoleBindings_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Database_UpdateRoleBinding_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateRoleBindingRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DatabaseServer).UpdateRoleBinding(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Database_UpdateRoleBinding_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DatabaseServer).UpdateRoleBinding(ctx, req.(*UpdateRoleBindingRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Database_DeleteRoleBinding_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(DeleteRoleBindingRequest)
 	if err := dec(in); err != nil {
@@ -8381,6 +8415,10 @@ var Database_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListRoleBindings",
 			Handler:    _Database_ListRoleBindings_Handler,
+		},
+		{
+			MethodName: "UpdateRoleBinding",
+			Handler:    _Database_UpdateRoleBinding_Handler,
 		},
 		{
 			MethodName: "DeleteRoleBinding",

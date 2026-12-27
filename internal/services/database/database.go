@@ -282,7 +282,7 @@ func backfillUserRoleBindings(db *gorm.DB) error {
 			}
 			var count int64
 			if err := db.Model(&models.RoleBinding{}).
-				Where("principal_kind = ? AND principal_id = ? AND role_name = ? AND origin = ? AND pipeline_id IS NULL",
+				Where("principal_kind = ? AND principal_id = ? AND role_name = ? AND origin = ?",
 					"user", numID, role, "manual").Count(&count).Error; err != nil {
 				return err
 			}

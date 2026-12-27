@@ -7,24 +7,26 @@ import (
 
 // Role is a role's definition as read from the role catalog. It is the
 // engine's local form of a role (decoupled from the wire/DB types): its name,
-// description, built-in flag, the permissions it grants directly, and the
-// roles it includes (composition).
+// description, built-in flag, the permissions it grants directly, the roles
+// it includes (composition), and its pipeline scope. An empty PipelineIDs
+// set means the role applies platform-wide (unscoped); a non-empty set
+// restricts the role's resource-scoped permissions to those pipelines.
 type Role struct {
 	Name        string
 	Description string
 	BuiltIn     bool
 	Permissions []string
 	Includes    []string
+	PipelineIDs []int64
 }
 
 // Binding is a stored role binding as read from the catalog: a role attached
-// to a principal, optionally scoped to a pipeline. PipelineID of 0 means the
-// binding is unscoped (platform-wide).
+// to a principal. The binding carries no scope of its own — the role's
+// PipelineIDs decide it.
 type Binding struct {
 	PrincipalKind string
 	PrincipalID   string
 	RoleName      string
-	PipelineID    int64
 }
 
 // RoleSource is how the engine reads the role catalog (roles and bindings).
@@ -67,9 +69,9 @@ type PermissionSet struct {
 	Scoped map[int64]map[string]bool
 }
 
-// roleGrant records how a role is granted to a principal: whether it is
-// granted unscoped (platform-wide) and which pipelines it is granted scoped
-// to.
+// roleGrant records how a role applies to a principal: whether it is
+// unscoped (platform-wide) and which pipelines it is scoped to. The scope
+// comes from the role definition, not from the grant.
 type roleGrant struct {
 	unscoped  bool
 	pipelines map[int64]bool
@@ -168,8 +170,10 @@ func expandRole(roles map[string]Role, name string, visiting map[string]bool) ma
 
 // principalGrants returns, for each role that applies to the principal, how
 // that role is granted to it: unscoped (platform-wide) and/or scoped to
-// specific pipelines. A role applies via the principal's token roles
-// (inherently unscoped) and/or its stored bindings (unscoped or scoped).
+// specific pipelines. A role applies via the principal's token roles and/or
+// its stored bindings; the GRANT's scope comes from the role definition
+// itself (cat.roles), so a token-stamped role and a bound role behave
+// identically.
 func principalGrants(cat *catalog, p Principal) map[string]*roleGrant {
 	grants := map[string]*roleGrant{}
 	grant := func(name string) *roleGrant {
@@ -181,17 +185,26 @@ func principalGrants(cat *catalog, p Principal) map[string]*roleGrant {
 		return g
 	}
 	for _, r := range p.TokenRoles {
-		grant(r).unscoped = true
+		grant(r)
 	}
 	for _, b := range cat.bindings {
 		if b.PrincipalKind != p.Kind || b.PrincipalID != p.ID {
 			continue
 		}
-		g := grant(b.RoleName)
-		if b.PipelineID == 0 {
-			g.unscoped = true
-		} else {
-			g.pipelines[b.PipelineID] = true
+		grant(b.RoleName)
+	}
+	// Stamp each granted role's scope from the catalog definition.
+	for name, g := range grants {
+		if role, ok := cat.roles[name]; ok {
+			if len(role.PipelineIDs) == 0 {
+				g.unscoped = true
+			} else {
+				for _, pid := range role.PipelineIDs {
+					if pid != 0 {
+						g.pipelines[pid] = true
+					}
+				}
+			}
 		}
 	}
 	return grants
@@ -223,14 +236,14 @@ func checkLocked(cat *catalog, p Principal, permission string, res Resource) boo
 			continue
 		}
 		if isResourceScoped(permission) {
-			// A resource-scoped permission is satisfied by an unscoped grant
-			// of the role, or a scoped grant on the resource's pipeline.
+			// A resource-scoped permission is satisfied by an unscoped role,
+			// or a role scoped to the resource's pipeline.
 			if g.unscoped || (res.PipelineID != 0 && g.pipelines[res.PipelineID]) {
 				return true
 			}
 		} else {
 			// A platform-wide permission is satisfied only by an unscoped
-			// grant (a scoped binding never grants platform-wide power).
+			// role (a scoped role never grants platform-wide power).
 			if g.unscoped {
 				return true
 			}
@@ -279,64 +292,51 @@ func (e *Engine) PermissionsFor(ctx context.Context, p Principal) (*PermissionSe
 }
 
 // CanGrant reports whether the caller may bind the named role to a target
-// principal with the given scope (targetPipelineID of 0 means unscoped).
-// Granting a role is itself a permission (roles.can-assign), and it is
-// bounded: the caller may bind a role only if the caller already holds that
-// role (unscoped, or with a scope at least as wide as the one being granted).
-// This is what keeps an operator from promoting someone to admin, and a
-// pipeline-scoped operator from granting platform-wide operator; the admin
-// role is grantable only by a principal that holds it.
-func (e *Engine) CanGrant(ctx context.Context, caller Principal, roleName string, targetPipelineID int64) (bool, error) {
-	return e.CanGrantWithPermission(ctx, caller, roleName, targetPipelineID, PermRolesAssign)
+// principal. Granting a role is itself a permission (roles.can-assign), and
+// it is bounded: the caller may bind a role only if the caller already holds
+// that role. Since scope lives on the role, holding it suffices — the grant
+// inherits the role's scope. This is what keeps an operator from promoting
+// someone to admin; the admin role is grantable only by a principal that
+// holds it.
+func (e *Engine) CanGrant(ctx context.Context, caller Principal, roleName string) (bool, error) {
+	return e.CanGrantWithPermission(ctx, caller, roleName, PermRolesAssign)
 }
 
 // CanGrantWithPermission is CanGrant with an explicit grant permission: it
-// reports whether the caller may bind the named role to a target principal
-// with the given scope (targetPipelineID of 0 means unscoped), where the
-// caller must hold grantPermission (a platform-wide permission) and the role
-// being granted (with a scope at least as wide as the one being granted). The
-// API uses it for service-account role assignment (F-26), which is gated by
-// service-accounts.can-assign-roles rather than roles.can-assign.
-func (e *Engine) CanGrantWithPermission(ctx context.Context, caller Principal, roleName string, targetPipelineID int64, grantPermission string) (bool, error) {
+// reports whether the caller may bind the named role to a target principal,
+// where the caller must hold grantPermission (a platform-wide permission) and
+// the role being granted. The API uses it for service-account role
+// assignment (F-26), which is gated by service-accounts.can-assign-roles
+// rather than roles.can-assign.
+func (e *Engine) CanGrantWithPermission(ctx context.Context, caller Principal, roleName string, grantPermission string) (bool, error) {
 	e.mu.Lock()
 	cat, err := e.catalogLocked(ctx)
 	if err != nil {
 		e.mu.Unlock()
 		return false, err
 	}
-	ok := canGrantWithPermissionLocked(cat, caller, roleName, targetPipelineID, grantPermission)
+	ok := canGrantWithPermissionLocked(cat, caller, roleName, grantPermission)
 	e.mu.Unlock()
 	return ok, nil
 }
 
-func canGrantLocked(cat *catalog, caller Principal, roleName string, targetPipelineID int64) bool {
-	return canGrantWithPermissionLocked(cat, caller, roleName, targetPipelineID, PermRolesAssign)
+func canGrantLocked(cat *catalog, caller Principal, roleName string) bool {
+	return canGrantWithPermissionLocked(cat, caller, roleName, PermRolesAssign)
 }
 
 // canGrantWithPermissionLocked is canGrantLocked with an explicit grant
 // permission: the caller must hold grantPermission (a platform-wide
-// permission, so it must be granted unscoped) and the role being granted, with
-// a scope at least as wide as the one being granted. Only the caller's
-// directly-held roles (token roles and stored bindings) count — not roles
-// reached by composition — so a principal cannot delegate a role it merely
-// inherits.
-func canGrantWithPermissionLocked(cat *catalog, caller Principal, roleName string, targetPipelineID int64, grantPermission string) bool {
+// permission, so it must be granted unscoped) and the role being granted.
+// Only the caller's directly-held roles (token roles and stored bindings)
+// count — not roles reached by composition — so a principal cannot delegate
+// a role it merely inherits.
+func canGrantWithPermissionLocked(cat *catalog, caller Principal, roleName string, grantPermission string) bool {
 	// The caller must hold the grant permission (a platform-wide permission,
 	// so it must be granted unscoped).
 	if !checkLocked(cat, caller, grantPermission, Resource{}) {
 		return false
 	}
-	// The caller must hold the role being granted, with a scope at least as
-	// wide as the one being granted.
-	g, ok := principalGrants(cat, caller)[roleName]
-	if !ok {
-		return false
-	}
-	if targetPipelineID == 0 {
-		// Granting platform-wide: the caller must hold the role unscoped.
-		return g.unscoped
-	}
-	// Granting scoped to a pipeline: the caller must hold the role unscoped
-	// (which covers every pipeline) or scoped to that same pipeline.
-	return g.unscoped || g.pipelines[targetPipelineID]
+	// The caller must hold the role being granted.
+	_, ok := principalGrants(cat, caller)[roleName]
+	return ok
 }

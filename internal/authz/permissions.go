@@ -228,6 +228,9 @@ type RoleDefinition struct {
 	BuiltIn     bool
 	Permissions []string
 	Includes    []string
+	// PipelineIDs is the role's pipeline scope; empty means platform-wide.
+	// Built-in roles are unscoped.
+	PipelineIDs []int64
 }
 
 // BuiltinRoles returns the built-in role definitions, keyed by name. The

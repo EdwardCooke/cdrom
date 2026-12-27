@@ -830,7 +830,7 @@ may do. It is a deny-by-default authorization layer evaluated in the API
   job-scoped mechanism). **When authentication is disabled, requests act as a
   synthetic admin** (the engine is wired in but bypassed).
 - **Endpoints.** `GET/POST /api/roles`, `GET/PUT/DELETE /api/roles/{name}`,
-  `GET/POST /api/role-bindings`, `DELETE /api/role-bindings/{id}`, and
+  `GET/POST /api/role-bindings`, `PUT/DELETE /api/role-bindings/{id}`, and
   `GET /api/me/permissions` (the caller's effective permissions per scope).
   Backend-only: the React UI role/binding screens are not built.
 

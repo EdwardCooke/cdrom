@@ -297,10 +297,11 @@ func auditRoleValue(role *dbpb.Role) string {
 		return ""
 	}
 	return auditJSON(map[string]any{
-		"description": role.GetDescription(),
-		"permissions": role.GetPermissions(),
-		"includes":    role.GetIncludes(),
-		"built_in":    role.GetBuiltIn(),
+		"description":  role.GetDescription(),
+		"permissions":  role.GetPermissions(),
+		"includes":     role.GetIncludes(),
+		"pipeline_ids": role.GetPipelineIds(),
+		"built_in":     role.GetBuiltIn(),
 	})
 }
 

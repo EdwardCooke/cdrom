@@ -105,12 +105,13 @@ removed. `admin` is grantable only by an `admin`.
 
 **Scope.**
 - `internal/models` — `Role` (name, description, built-in flag, permissions
-  JSON, included-role names) and `RoleBinding` (principal kind
-  `user`/`service-account`, principal id, role name, optional pipeline scope)
-  registered in `All()`.
+  JSON, included-role names, and a pipeline scope: a SET of pipeline ids,
+  empty = platform-wide) and `RoleBinding` (principal kind
+  `user`/`service-account`, principal id, role name — no scope of its own:
+  the bound role's scope decides) registered in `All()`.
 - `proto/cdrom/db/v1/db.proto` + `internal/services/database` — role and
-  binding CRUD RPCs (create/get/list/update/delete roles; add/list/remove
-  bindings).
+  binding CRUD RPCs (create/get/list/update/delete roles; add/list/update/
+  remove bindings).
 - `internal/authz` (new package) — the authorization engine:
   `Check(ctx, principal, permission, resource) (bool, error)` and
   `PermissionsFor(ctx, principal)`. Resolves a principal's roles from (a) the
@@ -130,13 +131,15 @@ removed. `admin` is grantable only by an `admin`.
 - `internal/api/server.go` — enforce `authz.Check` on the relevant endpoints
   before acting; new management endpoints: `GET/POST /api/roles`,
   `GET/PUT/DELETE /api/roles/{name}`, `GET/POST /api/role-bindings`,
-  `DELETE /api/role-bindings/{id}`, `GET /api/me/permissions`.
+  `PUT/DELETE /api/role-bindings/{id}`, `GET /api/me/permissions`.
 - `internal/api` (gRPC surface) — user-role authorization applies to the
   UI-facing surface; the gRPC target surface keeps job-token auth, and the
   IdP's API-only gRPC surface stays reachable only from the API via mTLS.
 - `ui/` — role management (custom role CRUD, permission checkboxes, role
-  inclusion), binding management (principal + role + optional pipeline
-  scope), and a "my permissions" view; hide/disable actions the caller lacks.
+  inclusion, and a pipeline scope: platform-wide, or a searchable
+  multi-select of pipelines), binding management (principal + role; list
+  rows link to the edit page, whose Danger section removes the binding), and
+  a "my permissions" view; hide/disable actions the caller lacks.
 
 **Acceptance criteria.**
 - [x] A `viewer` can read pipelines/runs/logs but cannot trigger, cancel,

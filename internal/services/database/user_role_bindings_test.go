@@ -12,6 +12,41 @@ import (
 // unscoped manual lane); the wire projection is hydrated from them, and
 // UpdateIDPUser with roles_set reconciles the lane definitively — including
 // stripping every manual binding when the set is empty.
+// TestUserRolesProjectEveryBinding pins the projection rule: every binding
+// feeds the wire Roles (scope is a property of the ROLE, resolved by the
+// authz engine from the role catalog — the projection carries no scope).
+func TestUserRolesProjectEveryBinding(t *testing.T) {
+	client := startServer(t)
+	ctx := context.Background()
+
+	created, err := client.CreateUser(ctx, &dbpb.CreateIDPUserRequest{
+		User: &dbpb.IDPUser{Username: "scopedtok", PasswordHash: "h", Roles: []string{"viewer"}},
+	})
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	id := created.GetId()
+	if _, err := client.AddRoleBinding(ctx, &dbpb.AddRoleBindingRequest{
+		PrincipalKind: "user", PrincipalId: id, RoleName: "operator",
+	}); err != nil {
+		t.Fatalf("AddRoleBinding: %v", err)
+	}
+	got, err := client.GetIDPUser(ctx, &dbpb.GetIDPUserRequest{Id: id})
+	if err != nil {
+		t.Fatalf("GetIDPUser: %v", err)
+	}
+	if len(got.GetRoles()) != 2 {
+		t.Errorf("wire roles = %v, want [operator viewer]", got.GetRoles())
+	}
+	bound, err := client.ListRoleBindings(ctx, &dbpb.ListRoleBindingsRequest{PrincipalId: id})
+	if err != nil {
+		t.Fatalf("ListRoleBindings: %v", err)
+	}
+	if len(bound.GetBindings()) != 2 {
+		t.Errorf("bindings = %v, want 2 (viewer + operator)", bound.GetBindings())
+	}
+}
+
 func TestUserRolesAreBindings(t *testing.T) {
 	client := startServer(t)
 	ctx := context.Background()
@@ -36,8 +71,8 @@ func TestUserRolesAreBindings(t *testing.T) {
 		t.Fatalf("bindings = %v, want 2", bound.GetBindings())
 	}
 	for _, b := range bound.GetBindings() {
-		if b.GetOrigin() != "manual" || b.GetPipelineId() != 0 {
-			t.Errorf("binding %+v: want unscoped manual", b)
+		if b.GetOrigin() != "manual" {
+			t.Errorf("binding %+v: want manual", b)
 		}
 	}
 

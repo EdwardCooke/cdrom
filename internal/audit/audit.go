@@ -154,6 +154,7 @@ const (
 	ActionRoleUpdate     = "role.update"
 	ActionRoleDelete     = "role.delete"
 	ActionBindingAdd     = "binding.add"
+	ActionBindingUpdate  = "binding.update"
 	ActionBindingDelete  = "binding.delete"
 	ActionUserCreate     = "user.create"
 	ActionUserUpdate     = "user.update"

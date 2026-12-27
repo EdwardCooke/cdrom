@@ -81,6 +81,9 @@ func (f *fakeRBACDatabase) AddRoleBinding(ctx context.Context, in *dbpb.AddRoleB
 func (f *fakeRBACDatabase) DeleteRoleBinding(ctx context.Context, in *dbpb.DeleteRoleBindingRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
 	return &emptypb.Empty{}, nil
 }
+func (f *fakeRBACDatabase) UpdateRoleBinding(ctx context.Context, in *dbpb.UpdateRoleBindingRequest, opts ...grpc.CallOption) (*dbpb.RoleBinding, error) {
+	return &dbpb.RoleBinding{Id: in.GetId(), PrincipalKind: in.GetPrincipalKind(), PrincipalId: in.GetPrincipalId(), RoleName: in.GetRoleName()}, nil
+}
 func (f *fakeRBACDatabase) PublishRoleChange(ctx context.Context, in *dbpb.PublishRoleChangeRequest, opts ...grpc.CallOption) (*dbpb.PublishEventResponse, error) {
 	return &dbpb.PublishEventResponse{Id: 1}, nil
 }
@@ -191,15 +194,25 @@ func TestRBACDenyByDefault(t *testing.T) {
 }
 
 func TestRBACPipelineScopedBinding(t *testing.T) {
-	// A principal with operator scoped to pipeline 10 can trigger on 10 but not 20.
-	handler := rbacTestServer(t, auth.User{Subject: "scoped-1"}, builtinTestRoles(), []authz.Binding{
-		{PrincipalKind: "user", PrincipalID: "scoped-1", RoleName: authz.RoleOperator, PipelineID: 10},
+	// A principal with operator scoped to pipelines 10 and 20 (scope lives on
+	// the role) can trigger on 10 and 20 but not 30.
+	roles := builtinTestRoles()
+	for i := range roles {
+		if roles[i].Name == authz.RoleOperator {
+			roles[i].PipelineIDs = []int64{10, 20}
+		}
+	}
+	handler := rbacTestServer(t, auth.User{Subject: "scoped-1"}, roles, []authz.Binding{
+		{PrincipalKind: "user", PrincipalID: "scoped-1", RoleName: authz.RoleOperator},
 	})
 	if code := rbacDoRequest(t, handler, http.MethodPost, "/api/pipelines/10/runs", `{"release_name":"rbac-scoped-ship"}`); code != http.StatusCreated {
 		t.Errorf("scoped operator POST /api/pipelines/10/runs = %d, want 201", code)
 	}
-	if code := rbacDoRequest(t, handler, http.MethodPost, "/api/pipelines/20/runs", ""); code != http.StatusForbidden {
-		t.Errorf("scoped operator POST /api/pipelines/20/runs = %d, want 403", code)
+	if code := rbacDoRequest(t, handler, http.MethodPost, "/api/pipelines/20/runs", "{\"release_name\":\"rbac-scoped-ship-20\"}"); code != http.StatusCreated {
+		t.Errorf("scoped operator POST /api/pipelines/20/runs = %d, want 201 (multi-pipeline scope)", code)
+	}
+	if code := rbacDoRequest(t, handler, http.MethodPost, "/api/pipelines/30/runs", ""); code != http.StatusForbidden {
+		t.Errorf("scoped operator POST /api/pipelines/30/runs = %d, want 403", code)
 	}
 }
 

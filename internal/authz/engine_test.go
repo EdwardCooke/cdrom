@@ -29,6 +29,7 @@ func builtinCatalog() *fakeSource {
 			BuiltIn:     def.BuiltIn,
 			Permissions: def.Permissions,
 			Includes:    def.Includes,
+			PipelineIDs: def.PipelineIDs,
 		})
 	}
 	return &fakeSource{roles: roles}
@@ -83,9 +84,14 @@ func TestCheckBuiltInRoles(t *testing.T) {
 func TestCheckPipelineScoping(t *testing.T) {
 	ctx := context.Background()
 	src := builtinCatalog()
-	// Bind "operator" to user "sc" scoped to pipeline 10 only.
+	// Scope the "operator" ROLE to pipeline 10 only; bind it to user "sc".
+	for i := range src.roles {
+		if src.roles[i].Name == RoleOperator {
+			src.roles[i].PipelineIDs = []int64{10}
+		}
+	}
 	src.bindings = []Binding{
-		{PrincipalKind: "user", PrincipalID: "sc", RoleName: RoleOperator, PipelineID: 10},
+		{PrincipalKind: "user", PrincipalID: "sc", RoleName: RoleOperator},
 	}
 	e := New(src)
 
@@ -100,17 +106,36 @@ func TestCheckPipelineScoping(t *testing.T) {
 	if ok, _ := e.Check(ctx, user("sc"), PermRolesManage, Resource{}); ok {
 		t.Errorf("scoped operator: roles.can-manage = true, want false (platform-wide never granted by a scoped binding)")
 	}
+
 	// A scoped operator can still view (a resource-scoped permission) on any
 	// pipeline it is scoped to.
 	if ok, _ := e.Check(ctx, user("sc"), PermPipelinesView, Resource{PipelineID: 10}); !ok {
 		t.Errorf("scoped operator: view on pipeline 10 = false, want true")
+	}
+	// A MULTI-pipeline ROLE covers each listed pipeline, and no others.
+	for i := range src.roles {
+		if src.roles[i].Name == RoleOperator {
+			src.roles[i].PipelineIDs = []int64{10, 20}
+		}
+	}
+	src.bindings = []Binding{
+		{PrincipalKind: "user", PrincipalID: "mp", RoleName: RoleOperator},
+	}
+	e = New(src)
+	for _, pid := range []int64{10, 20} {
+		if ok, _ := e.Check(ctx, user("mp"), PermRunsTrigger, Resource{PipelineID: pid}); !ok {
+			t.Errorf("multi-pipeline operator: trigger on pipeline %d = false, want true", pid)
+		}
+	}
+	if ok, _ := e.Check(ctx, user("mp"), PermRunsTrigger, Resource{PipelineID: 30}); ok {
+		t.Errorf("multi-pipeline operator: trigger on pipeline 30 = true, want false")
 	}
 }
 
 func TestCheckUnscopedCoversAllPipelines(t *testing.T) {
 	ctx := context.Background()
 	src := builtinCatalog()
-	// An unscoped (platform-wide) operator binding.
+	// An unscoped (platform-wide) operator role bound to "uw".
 	src.bindings = []Binding{
 		{PrincipalKind: "user", PrincipalID: "uw", RoleName: RoleOperator},
 	}
@@ -179,11 +204,17 @@ func TestRoleCompositionCycle(t *testing.T) {
 func TestPermissionsFor(t *testing.T) {
 	ctx := context.Background()
 	src := builtinCatalog()
+	// Scope the "operator" ROLE to pipeline 5 only.
+	for i := range src.roles {
+		if src.roles[i].Name == RoleOperator {
+			src.roles[i].PipelineIDs = []int64{5}
+		}
+	}
 	src.bindings = []Binding{
 		// Unscoped viewer (platform-wide view).
 		{PrincipalKind: "user", PrincipalID: "p", RoleName: RoleViewer},
-		// Scoped operator on pipeline 5.
-		{PrincipalKind: "user", PrincipalID: "p", RoleName: RoleOperator, PipelineID: 5},
+		// Scoped operator on pipeline 5 (scope lives on the role).
+		{PrincipalKind: "user", PrincipalID: "p", RoleName: RoleOperator},
 	}
 	e := New(src)
 	set, err := e.PermissionsFor(ctx, user("p"))
@@ -198,7 +229,7 @@ func TestPermissionsFor(t *testing.T) {
 	if !set.Scoped[5][PermRunsTrigger] {
 		t.Errorf("scoped[5]: runs.can-trigger missing")
 	}
-	// A platform-wide permission is not granted by a scoped binding.
+	// A platform-wide permission is not granted by a scoped role.
 	if _, ok := set.Scoped[5][PermRolesManage]; ok {
 		t.Errorf("scoped[5]: roles.can-manage present, want absent")
 	}
@@ -209,22 +240,19 @@ func TestCanGrantDelegation(t *testing.T) {
 	src := builtinCatalog()
 	e := New(src)
 
-	// An admin can grant the admin role (it holds it, unscoped), at any scope.
-	if ok, _ := e.CanGrant(ctx, user("a", RoleAdmin), RoleAdmin, 0); !ok {
+	// An admin can grant the admin role (it holds it).
+	if ok, _ := e.CanGrant(ctx, user("a", RoleAdmin), RoleAdmin); !ok {
 		t.Errorf("admin granting admin = false, want true")
-	}
-	if ok, _ := e.CanGrant(ctx, user("a", RoleAdmin), RoleAdmin, 10); !ok {
-		t.Errorf("admin granting scoped admin = false, want true")
 	}
 	// A principal can grant a role only if it holds that role: the admin role
 	// does not hold operator, so it cannot grant operator (even though it has
 	// roles.can-assign).
-	if ok, _ := e.CanGrant(ctx, user("a", RoleAdmin), RoleOperator, 0); ok {
+	if ok, _ := e.CanGrant(ctx, user("a", RoleAdmin), RoleOperator); ok {
 		t.Errorf("admin granting operator = true, want false (does not hold operator)")
 	}
 
 	// A non-admin cannot grant (no roles.can-assign).
-	if ok, _ := e.CanGrant(ctx, user("v", RoleViewer), RoleViewer, 0); ok {
+	if ok, _ := e.CanGrant(ctx, user("v", RoleViewer), RoleViewer); ok {
 		t.Errorf("viewer granting viewer = true, want false (no roles.can-assign)")
 	}
 
@@ -233,7 +261,7 @@ func TestCanGrantDelegation(t *testing.T) {
 	srcAssigner := builtinCatalog()
 	srcAssigner.roles = append(srcAssigner.roles, Role{Name: "assigner", Permissions: []string{PermRolesAssign}})
 	eAssigner := New(srcAssigner)
-	if ok, _ := eAssigner.CanGrant(ctx, user("x", "assigner"), RoleAdmin, 0); ok {
+	if ok, _ := eAssigner.CanGrant(ctx, user("x", "assigner"), RoleAdmin); ok {
 		t.Errorf("assigner granting admin = true, want false (does not hold admin)")
 	}
 
@@ -243,36 +271,31 @@ func TestCanGrantDelegation(t *testing.T) {
 	srcGrant := builtinCatalog()
 	srcGrant.roles = append(srcGrant.roles, Role{Name: "grant-operator", Permissions: []string{PermRolesAssign}})
 	eGrant := New(srcGrant)
-	if ok, _ := eGrant.CanGrant(ctx, user("g", "grant-operator", RoleOperator), RoleOperator, 0); !ok {
+	if ok, _ := eGrant.CanGrant(ctx, user("g", "grant-operator", RoleOperator), RoleOperator); !ok {
 		t.Errorf("grant-operator+operator granting operator = false, want true")
 	}
 	// A principal that only *includes* operator (does not directly hold it)
 	// cannot grant it, even with roles.can-assign.
-	if ok, _ := eGrant.CanGrant(ctx, user("g", "grant-operator"), RoleOperator, 0); ok {
+	if ok, _ := eGrant.CanGrant(ctx, user("g", "grant-operator"), RoleOperator); ok {
 		t.Errorf("grant-operator (no direct operator) granting operator = true, want false")
 	}
 
-	// A pipeline-scoped operator cannot grant platform-wide operator.
+	// Holding a SCOPED role still counts as holding it: the grant inherits
+	// the role's scope, so a pipeline-scoped operator can delegate operator.
 	src2 := builtinCatalog()
-	src2.bindings = []Binding{
-		{PrincipalKind: "user", PrincipalID: "so", RoleName: RoleOperator, PipelineID: 10},
+	for i := range src2.roles {
+		if src2.roles[i].Name == RoleOperator {
+			src2.roles[i].PipelineIDs = []int64{10}
+		}
 	}
-	// The scoped operator also needs roles.can-assign to even attempt a grant;
-	// give it via a custom role so we can test the scope rule in isolation.
+	src2.bindings = []Binding{
+		{PrincipalKind: "user", PrincipalID: "so", RoleName: RoleOperator},
+	}
 	src2.roles = append(src2.roles, Role{Name: "scoped-assigner", Permissions: []string{PermRolesAssign, PermRunsTrigger}})
 	src2.bindings = append(src2.bindings, Binding{PrincipalKind: "user", PrincipalID: "so", RoleName: "scoped-assigner"})
 	e2 := New(src2)
-	// Can grant scoped operator on the same pipeline (holds operator scoped to 10).
-	if ok, _ := e2.CanGrant(ctx, user("so"), RoleOperator, 10); !ok {
-		t.Errorf("scoped operator granting scoped operator (same pipeline) = false, want true")
-	}
-	// Cannot grant platform-wide operator (does not hold it unscoped).
-	if ok, _ := e2.CanGrant(ctx, user("so"), RoleOperator, 0); ok {
-		t.Errorf("scoped operator granting platform-wide operator = true, want false")
-	}
-	// Cannot grant operator on a different pipeline.
-	if ok, _ := e2.CanGrant(ctx, user("so"), RoleOperator, 20); ok {
-		t.Errorf("scoped operator granting operator on another pipeline = true, want false")
+	if ok, _ := e2.CanGrant(ctx, user("so"), RoleOperator); !ok {
+		t.Errorf("scoped operator granting operator = false, want true (holding suffices)")
 	}
 }
 

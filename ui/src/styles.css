@@ -235,6 +235,11 @@ h2 { font-size: 16px; margin: 0; }
    widths — the header's trailing spacer matches the actions column width.
    Declared AFTER .pipeline-row so the grid wins over the generic flex row. */
 .user-row, .role-row, .binding-row, .sa-row, .list-header-row { --list-cols: 160px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); --list-actions: 130px; display: grid; grid-template-columns: 16px var(--list-cols) var(--list-actions); align-items: center; gap: 14px; }
+/* The roles list carries a fifth Scope column (Name / Description /
+   Permissions / Includes / Scope); the shared grid above would swallow it
+   into the actions track, so the role rows override the column template. */
+.role-row, .role-list .list-header-row { display: grid; grid-template-columns: 16px 160px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 14px; }
+.role-cell-scope { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .list-header-row .list-header { width: 100%; }
 .source-actions { justify-content: flex-end; }
 /* The pipeline runs list: Release / Status / Environments / Created columns.
@@ -694,7 +699,7 @@ h2 { font-size: 16px; margin: 0; }
 /* The role-bindings list: Principal / Kind / Role / Scope columns. The
    principal column is a little wider (usernames and service-account login
    names), the kind column is narrow (User / Service account). */
-.binding-row, .binding-list .list-header-row { --list-cols: 180px 120px minmax(0, 1fr) minmax(0, 1fr); }
+.binding-row, .binding-list .list-header-row { display: grid; grid-template-columns: 16px 180px 120px minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 14px; }
 .binding-cell { min-width: 0; overflow-wrap: anywhere; }
 .binding-cell-kind { color: var(--app-text-muted); }
 /* The "(deleted)" note beside a tombstoned principal's name: a muted,
@@ -759,6 +764,13 @@ h2 { font-size: 16px; margin: 0; }
 .role-transfer-option:disabled { cursor: default; opacity: 0.6; }
 .role-transfer-empty { color: var(--app-text-faint); font-size: 12px; padding: 6px 10px; }
 .role-transfer-controls { display: flex; flex-direction: column; justify-content: center; gap: 8px; }
+.role-transfer-search { margin-bottom: 8px; }
+/* Primer's TextInput wrapper is inline-flex with intrinsic width; promote it
+   to flex so the input fills the Available column (the box's width). */
+.role-transfer-search .prc-components-TextInputWrapper-Hpdqi { display: flex; width: 100%; }
+.role-transfer-search input { width: 100%; }
+.scope-options { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.scope-option { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
 .permission-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 16px; max-height: 320px; overflow-y: auto; padding: 12px; border: 1px solid var(--app-border); border-radius: 6px; background: var(--app-surface); }
 .permission-checkbox { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
 .bindings-panel { margin-top: 32px; }

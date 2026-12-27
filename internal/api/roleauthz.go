@@ -40,6 +40,7 @@ func (s *dbRoleSource) ListRoles(ctx context.Context) ([]authz.Role, error) {
 			BuiltIn:     r.GetBuiltIn(),
 			Permissions: r.GetPermissions(),
 			Includes:    r.GetIncludes(),
+			PipelineIDs: r.GetPipelineIds(),
 		})
 	}
 	return out, nil
@@ -56,7 +57,6 @@ func (s *dbRoleSource) ListBindings(ctx context.Context) ([]authz.Binding, error
 			PrincipalKind: b.GetPrincipalKind(),
 			PrincipalID:   b.GetPrincipalId(),
 			RoleName:      b.GetRoleName(),
-			PipelineID:    b.GetPipelineId(),
 		})
 	}
 	return out, nil
@@ -143,12 +143,17 @@ func pipelineInScope(scope []uint, pipeline uint) bool {
 // ---------------------------------------------------------------------------
 
 // roleRequest is the JSON form of a role create/update: a name, description,
-// a permission set, and optional included roles (composition).
+// a permission set, optional included roles (composition), and the role's
+// pipeline scope (an empty set means platform-wide). PipelineIDsSet
+// distinguishes an omitted scope (leave unchanged on update) from an
+// explicit empty set (un-scope the role).
 type roleRequest struct {
-	Name        string   `json:"name"`
-	Description string   `json:"description,omitempty"`
-	Permissions []string `json:"permissions,omitempty"`
-	Includes    []string `json:"includes,omitempty"`
+	Name           string   `json:"name"`
+	Description    string   `json:"description,omitempty"`
+	Permissions    []string `json:"permissions,omitempty"`
+	Includes       []string `json:"includes,omitempty"`
+	PipelineIDs    []int64  `json:"pipeline_ids,omitempty"`
+	PipelineIDsSet bool     `json:"pipeline_ids_set,omitempty"`
 }
 
 // listRoles lists every role (built-in and custom). It requires
@@ -202,6 +207,7 @@ func (s *Server) createRole(w http.ResponseWriter, r *http.Request) {
 		Description: req.Description,
 		Permissions: req.Permissions,
 		Includes:    req.Includes,
+		PipelineIds: req.PipelineIDs,
 	})
 	if err != nil {
 		grpcError(w, err)
@@ -213,7 +219,7 @@ func (s *Server) createRole(w http.ResponseWriter, r *http.Request) {
 		TargetID:   role.GetName(),
 		TargetName: role.GetName(),
 		Outcome:    audit.OutcomeSuccess,
-		NewValue:   auditJSON(map[string]any{"description": role.GetDescription(), "permissions": role.GetPermissions(), "includes": role.GetIncludes()}),
+		NewValue:   auditJSON(map[string]any{"description": role.GetDescription(), "permissions": role.GetPermissions(), "includes": role.GetIncludes(), "pipeline_ids": role.GetPipelineIds()}),
 	})
 	s.publishRoleChange()
 	writeJSON(w, http.StatusCreated, role)
@@ -243,11 +249,13 @@ func (s *Server) updateRole(w http.ResponseWriter, r *http.Request) {
 		oldRole = old
 	}
 	role, err := s.clients.Database.UpdateRole(r.Context(), &dbpb.UpdateRoleRequest{
-		Name:        name,
-		Description: req.Description,
-		Permissions: req.Permissions,
-		Includes:    req.Includes,
-		NewName:     req.Name,
+		Name:           name,
+		Description:    req.Description,
+		Permissions:    req.Permissions,
+		Includes:       req.Includes,
+		PipelineIds:    req.PipelineIDs,
+		PipelineIdsSet: req.PipelineIDsSet,
+		NewName:        req.Name,
 	})
 	if err != nil {
 		grpcError(w, err)
@@ -303,14 +311,13 @@ func (s *Server) deleteRole(w http.ResponseWriter, r *http.Request) {
 // Role bindings (F-14, RBAC)
 // ---------------------------------------------------------------------------
 
-// bindingRequest is the JSON form of a role binding: the principal (kind and
-// id), the role to bind, and an optional pipeline scope (0 means unscoped /
-// platform-wide).
+// bindingRequest is the JSON form of a role binding: the principal (kind
+// and id) and the role to bind. The binding carries no scope of its own —
+// the role's pipeline_ids decide it.
 type bindingRequest struct {
 	PrincipalKind string `json:"principal_kind"`
 	PrincipalID   string `json:"principal_id"`
 	RoleName      string `json:"role_name"`
-	PipelineID    int64  `json:"pipeline_id,omitempty"`
 }
 
 // listBindings lists role bindings, optionally filtered by principal and/or
@@ -333,11 +340,10 @@ func (s *Server) listBindings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, nonNil(resp.GetBindings()))
 }
 
-// addBinding attaches a role to a principal, optionally scoped to a pipeline.
-// It requires roles.can-assign, and the delegation rule: the caller may bind
-// a role only if the caller already holds that role (unscoped, or with a
-// scope at least as wide as the one being granted). This is what keeps an
-// operator from promoting someone to admin.
+// addBinding attaches a role to a principal. It requires roles.can-assign,
+// and the delegation rule: the caller may bind a role only if the caller
+// already holds that role. This is what keeps an operator from promoting
+// someone to admin.
 func (s *Server) addBinding(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePermission(w, r, authz.PermRolesAssign, authz.Resource{}) {
 		return
@@ -351,17 +357,16 @@ func (s *Server) addBinding(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "role_name is required")
 		return
 	}
-	// Delegation rule: the caller must hold the role being granted, with a
-	// scope at least as wide as the one being granted.
+	// Delegation rule: the caller must hold the role being granted.
 	if s.rbacEnabled && s.authz != nil {
 		caller := s.principalFromContext(r.Context())
-		ok, err := s.authz.CanGrant(r.Context(), caller, req.RoleName, req.PipelineID)
+		ok, err := s.authz.CanGrant(r.Context(), caller, req.RoleName)
 		if err != nil {
 			httpError(w, http.StatusInternalServerError, "authorization: %v", err)
 			return
 		}
 		if !ok {
-			httpError(w, http.StatusForbidden, "cannot grant role %q: caller does not hold it with sufficient scope", req.RoleName)
+			httpError(w, http.StatusForbidden, "cannot grant role %q: caller does not hold it", req.RoleName)
 			return
 		}
 	}
@@ -373,7 +378,6 @@ func (s *Server) addBinding(w http.ResponseWriter, r *http.Request) {
 		PrincipalKind: kind,
 		PrincipalId:   req.PrincipalID,
 		RoleName:      req.RoleName,
-		PipelineId:    req.PipelineID,
 	})
 	if err != nil {
 		grpcError(w, err)
@@ -384,17 +388,78 @@ func (s *Server) addBinding(w http.ResponseWriter, r *http.Request) {
 		TargetKind: audit.TargetRoleBinding,
 		TargetID:   strconv.FormatInt(binding.GetId(), 10),
 		TargetName: binding.GetRoleName(),
-		PipelineID: binding.GetPipelineId(),
 		Outcome:    audit.OutcomeSuccess,
 		NewValue: auditJSON(map[string]any{
 			"principal_kind": binding.GetPrincipalKind(),
 			"principal_id":   binding.GetPrincipalId(),
 			"role_name":      binding.GetRoleName(),
-			"pipeline_id":    binding.GetPipelineId(),
 		}),
 	})
 	s.publishRoleChange()
 	writeJSON(w, http.StatusCreated, binding)
+}
+
+// updateBinding replaces a binding's principal and role wholesale. It
+// requires roles.can-assign, and the delegation rule applies to the new
+// role: the caller must hold it.
+func (s *Server) updateBinding(w http.ResponseWriter, r *http.Request) {
+	if !s.requirePermission(w, r, authz.PermRolesAssign, authz.Resource{}) {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		httpError(w, http.StatusBadRequest, "invalid binding id %q", r.PathValue("id"))
+		return
+	}
+	var req bindingRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httpError(w, http.StatusBadRequest, "invalid body: %v", err)
+		return
+	}
+	if req.RoleName == "" {
+		httpError(w, http.StatusBadRequest, "role_name is required")
+		return
+	}
+	if s.rbacEnabled && s.authz != nil {
+		caller := s.principalFromContext(r.Context())
+		ok, err := s.authz.CanGrant(r.Context(), caller, req.RoleName)
+		if err != nil {
+			httpError(w, http.StatusInternalServerError, "authorization: %v", err)
+			return
+		}
+		if !ok {
+			httpError(w, http.StatusForbidden, "cannot grant role %q: caller does not hold it", req.RoleName)
+			return
+		}
+	}
+	kind := req.PrincipalKind
+	if kind == "" {
+		kind = "user"
+	}
+	binding, err := s.clients.Database.UpdateRoleBinding(r.Context(), &dbpb.UpdateRoleBindingRequest{
+		Id:            id,
+		PrincipalKind: kind,
+		PrincipalId:   req.PrincipalID,
+		RoleName:      req.RoleName,
+	})
+	if err != nil {
+		grpcError(w, err)
+		return
+	}
+	s.recordAudit(r, audit.Event{
+		Action:     audit.ActionBindingUpdate,
+		TargetKind: audit.TargetRoleBinding,
+		TargetID:   strconv.FormatInt(binding.GetId(), 10),
+		TargetName: binding.GetRoleName(),
+		Outcome:    audit.OutcomeSuccess,
+		NewValue: auditJSON(map[string]any{
+			"principal_kind": binding.GetPrincipalKind(),
+			"principal_id":   binding.GetPrincipalId(),
+			"role_name":      binding.GetRoleName(),
+		}),
+	})
+	s.publishRoleChange()
+	writeJSON(w, http.StatusOK, binding)
 }
 
 // deleteBinding removes a role binding by id. It requires roles.can-assign.
@@ -427,13 +492,11 @@ func (s *Server) deleteBinding(w http.ResponseWriter, r *http.Request) {
 		TargetKind: audit.TargetRoleBinding,
 		TargetID:   strconv.FormatInt(id, 10),
 		TargetName: oldBinding.GetRoleName(),
-		PipelineID: oldBinding.GetPipelineId(),
 		Outcome:    audit.OutcomeSuccess,
 		OldValue: auditJSON(map[string]any{
 			"principal_kind": oldBinding.GetPrincipalKind(),
 			"principal_id":   oldBinding.GetPrincipalId(),
 			"role_name":      oldBinding.GetRoleName(),
-			"pipeline_id":    oldBinding.GetPipelineId(),
 		}),
 	})
 	s.publishRoleChange()
