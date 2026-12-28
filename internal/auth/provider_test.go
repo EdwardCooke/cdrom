@@ -251,7 +251,62 @@ func TestDiscoveryDocument(t *testing.T) {
 	if doc.AuthorizationEndpoint == "" || doc.TokenEndpoint == "" || doc.JwksURI == "" {
 		t.Errorf("endpoints incomplete: %+v", doc)
 	}
+	// Unbranded provider: display name falls back to the name, shown in UI.
+	if doc.DisplayName != "idp" || !doc.ShowInUI || doc.AutoLogin || doc.Description != "" || doc.Icon != "" {
+		t.Errorf("presentation = %+v, want default idp/shown", doc)
+	}
 }
+
+// TestDiscoveryPresentation verifies the ui: metadata rides the discovery
+// documents (display name, description, icon, visibility, auto-login).
+func TestDiscoveryPresentation(t *testing.T) {
+	idp := newFakeIDP(t)
+	second := newFakeIDP(t)
+	cfg := config.AuthConfig{
+		Enabled: true,
+		IdP: config.OIDCProviderConfig{
+			Name: "idp", Issuer: idp.issuer, ClientID: "idp-client",
+			RedirectURL: "http://localhost:8080/api/auth/callback",
+			UI:          config.ProviderUIConfig{DisplayName: "Cdrom IdP", Description: "Local accounts.", Icon: "key", ShowInUI: boolPtr(true)},
+		},
+		Providers: []config.OIDCProviderConfig{
+			{
+				Name: "corp", Issuer: second.issuer, ClientID: "corp-client",
+				RedirectURL: "http://localhost:8080/api/auth/callback",
+				UI: config.ProviderUIConfig{
+					DisplayName: "Corporate SSO", Description: "Use your @corp.example account.",
+					Icon: "https://example.com/corp.png", AutoLogin: true,
+				},
+			},
+		},
+	}
+	a, err := New(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("auth.New: %v", err)
+	}
+	var all []DiscoveryDocument
+	rec := httptest.NewRecorder()
+	a.ServeDiscovery(rec, httptest.NewRequest(http.MethodGet, "/api/auth/oidc?list=1", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&all); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("documents = %d, want 2", len(all))
+	}
+	if all[0].DisplayName != "Cdrom IdP" || all[0].Description != "Local accounts." ||
+		all[0].Icon != "key" || !all[0].ShowInUI || all[0].AutoLogin {
+		t.Errorf("idp presentation = %+v", all[0])
+	}
+	if all[1].DisplayName != "Corporate SSO" || all[1].Description != "Use your @corp.example account." ||
+		all[1].Icon != "https://example.com/corp.png" || !all[1].ShowInUI || !all[1].AutoLogin {
+		t.Errorf("corp presentation = %+v", all[1])
+	}
+}
+
+func boolPtr(b bool) *bool { return &b }
 
 // TestMultiProviderMiddleware verifies a token from ANY configured provider
 // (built-in IdP or external) authenticates, and each provider's own claim

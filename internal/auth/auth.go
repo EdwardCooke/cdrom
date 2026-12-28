@@ -629,6 +629,15 @@ type DiscoveryDocument struct {
 	Scopes                []string `json:"scopes"`
 	ResponseType          string   `json:"response_type"`
 	CodeChallengeMethod   string   `json:"code_challenge_method"`
+	// Presentation metadata for the sign-in page (config.ui): the display
+	// label (falls back to Name), the explanatory line, the icon reference
+	// (URL or Primer Octicon name), and the visibility/auto-login flags.
+	// Always emitted so a login page can render every provider uniformly.
+	DisplayName string `json:"display_name"`
+	Description string `json:"description,omitempty"`
+	Icon        string `json:"icon,omitempty"`
+	ShowInUI    bool   `json:"show_in_ui"`
+	AutoLogin   bool   `json:"auto_login,omitempty"`
 }
 
 // DiscoveryDocument returns the OIDC discovery document for this provider.
@@ -655,6 +664,11 @@ func (p *Provider) DiscoveryDocument() *DiscoveryDocument {
 		Scopes:                p.cfg.EffectiveScopes(),
 		ResponseType:          "code",
 		CodeChallengeMethod:   "S256",
+		DisplayName:           p.cfg.EffectiveDisplayName(),
+		Description:           p.cfg.UI.Description,
+		Icon:                  p.cfg.UI.Icon,
+		ShowInUI:              p.cfg.UI.EffectiveShowInUI(),
+		AutoLogin:             p.cfg.UI.AutoLogin,
 	}
 }
 

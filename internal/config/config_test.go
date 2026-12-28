@@ -470,6 +470,12 @@ auth:
         role_mappings:
           platform-ops: operator
         role_claim_as_names: true
+      ui:
+        display_name: Corporate SSO
+        description: Use your @corp.example account.
+        icon: shield
+        show_in_ui: true
+        auto_login: true
     - issuer: https://second.example
       client_id: second-client
       redirect_url: http://localhost:8080/api/auth/callback
@@ -498,9 +504,21 @@ auth:
 		!corp.Roles.RoleClaimAsNames {
 		t.Errorf("corp roles = %+v, want groups mapping", corp.Roles)
 	}
+	if corp.UI.DisplayName != "Corporate SSO" || corp.UI.Description != "Use your @corp.example account." ||
+		corp.UI.Icon != "shield" || !corp.UI.AutoLogin || !corp.UI.EffectiveShowInUI() {
+		t.Errorf("corp ui = %+v, want branded auto-login provider", corp.UI)
+	}
+	if corp.EffectiveDisplayName() != "Corporate SSO" {
+		t.Errorf("corp EffectiveDisplayName = %q, want Corporate SSO", corp.EffectiveDisplayName())
+	}
 	second := cfg.Auth.Providers[1]
 	if second.Name != "provider-1" || second.Issuer != "https://second.example" || second.ClientID != "second-client" {
 		t.Errorf("second provider = %+v, want unnamed provider-1", second)
+	}
+	// Unbranded providers default: shown in UI, display name falls back to
+	// the provider name.
+	if !second.UI.EffectiveShowInUI() || second.EffectiveDisplayName() != "provider-1" {
+		t.Errorf("second ui = %+v, want default shown/name fallback", second.UI)
 	}
 	all := cfg.Auth.AllProviders()
 	if len(all) != 3 || all[0].Name != "idp" || all[1].Name != "corp" || all[2].Name != "provider-1" {
@@ -560,6 +578,11 @@ func TestAuthProvidersLegacyEnv(t *testing.T) {
 	t.Setenv("CDROM_AUTH_ROLE_CLAIM", "groups")
 	t.Setenv("CDROM_AUTH_ROLE_CLAIM_AS_NAMES", "true")
 	t.Setenv("CDROM_AUTH_ROLE_MAPPINGS", "ops=operator,view=viewer")
+	t.Setenv("CDROM_AUTH_DISPLAY_NAME", "Env IdP")
+	t.Setenv("CDROM_AUTH_DESCRIPTION", "From the environment.")
+	t.Setenv("CDROM_AUTH_ICON", "https://example.com/icon.png")
+	t.Setenv("CDROM_AUTH_SHOW_IN_UI", "false")
+	t.Setenv("CDROM_AUTH_AUTO_LOGIN", "true")
 
 	cfg, err := Load()
 	if err != nil {
@@ -576,6 +599,10 @@ func TestAuthProvidersLegacyEnv(t *testing.T) {
 	if p.Roles.RoleClaim != "groups" || !p.Roles.RoleClaimAsNames ||
 		p.Roles.RoleMappings["ops"] != "operator" || p.Roles.RoleMappings["view"] != "viewer" {
 		t.Errorf("IdP roles = %+v", p.Roles)
+	}
+	if p.UI.DisplayName != "Env IdP" || p.UI.Description != "From the environment." ||
+		p.UI.Icon != "https://example.com/icon.png" || p.UI.EffectiveShowInUI() || !p.UI.AutoLogin {
+		t.Errorf("IdP ui = %+v, want env-branded hidden auto-login provider", p.UI)
 	}
 
 	// With a file-defined idp section and external providers, the env vars
@@ -606,6 +633,29 @@ auth:
 	}
 	if len(cfg.Auth.Providers) != 1 || cfg.Auth.Providers[0].Issuer != "https://corp.example" {
 		t.Errorf("Providers = %+v, want untouched corp provider", cfg.Auth.Providers)
+	}
+}
+
+// TestAutoLoginProvider verifies the single-flag rule: exactly one
+// auto_login provider wins; zero or several fall back to the choice list.
+func TestAutoLoginProvider(t *testing.T) {
+	base := func(auto map[string]bool) AuthConfig {
+		cfg := AuthConfig{IdP: OIDCProviderConfig{Name: "idp", Issuer: "http://idp"}}
+		cfg.IdP.UI.AutoLogin = auto["idp"]
+		cfg.Providers = []OIDCProviderConfig{
+			{Name: "corp", Issuer: "http://corp", UI: ProviderUIConfig{AutoLogin: auto["corp"]}},
+			{Name: "other", Issuer: "http://other", UI: ProviderUIConfig{AutoLogin: auto["other"]}},
+		}
+		return cfg
+	}
+	if _, ok := base(nil).AutoLoginProvider(); ok {
+		t.Error("no flags: expected no auto-login provider")
+	}
+	if p, ok := base(map[string]bool{"corp": true}).AutoLoginProvider(); !ok || p.Name != "corp" {
+		t.Errorf("one flag: got %+v/%v, want corp", p, ok)
+	}
+	if _, ok := base(map[string]bool{"idp": true, "other": true}).AutoLoginProvider(); ok {
+		t.Error("two flags: expected ambiguous (choice list)")
 	}
 }
 

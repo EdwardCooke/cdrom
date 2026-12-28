@@ -171,6 +171,21 @@ db:
 #  #    # Treat each claim value as a role name directly (in addition to
 #  #    # any role_mappings).
 #  #    role_claim_as_names: false
+#  #  # SIGN-IN PAGE PRESENTATION (ui): how this provider shows on the login
+#  #  # page. Presentation only — verification is unaffected. All optional:
+#  #  # display_name falls back to the provider name, show_in_ui defaults to
+#  #  # true, and auto_login implies shown. Env equivalents (auth.idp only):
+#  #  # CDROM_AUTH_DISPLAY_NAME / _DESCRIPTION / _ICON / _SHOW_IN_UI /
+#  #  # _AUTO_LOGIN.
+#  #  ui:
+#  #    display_name: Cdrom IdP
+#  #    description: Sign in with your local Cdrom account.
+#  #    # Icon: a URL (rendered as an image) or a Primer Octicon name
+#  #    # (e.g. "shield", "organization", "globe"); unknown names fall back
+#  #    # to a generic key icon.
+#  #    icon: key
+#  #    show_in_ui: true
+#  #    auto_login: false
 #
 #  # EXTERNAL OIDC PROVIDERS (auth.providers): an ordered ARRAY of identity
 #  # providers beyond the built-in IdP. A presented token is accepted when
@@ -207,6 +222,19 @@ db:
 #  #      # Treat each claim value as a role name directly (in addition to
 #  #      # any role_mappings).
 #  #      role_claim_as_names: false
+#  #    # SIGN-IN PAGE PRESENTATION (ui): display_name (falls back to the
+#  #    # provider name), description (shown under the sign-in button), icon
+#  #    # (a URL rendered as an image, or a Primer Octicon name such as
+#  #    # "shield" / "organization" / "globe"), show_in_ui (default true;
+#  #    # false keeps the provider verifiable but hidden from the login
+#  #    # page), and auto_login (the login page redirects straight here;
+#  #    # honored only when exactly one provider is flagged).
+#  #    ui:
+#  #      display_name: Corporate SSO
+#  #      description: Use your @corp.example account.
+#  #      icon: shield
+#  #      show_in_ui: true
+#  #      auto_login: true
 
 # Local OIDC identity provider (used by the idp binary, cmd/idp). It acts as a
 # JWT issuer for the API's OIDC authentication. It serves the standard OIDC

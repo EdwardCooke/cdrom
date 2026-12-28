@@ -794,6 +794,16 @@ flowchart TB
   and, when the provider's `token_audience` is set, checks the token's `aud`
   against it (otherwise against the provider's `client_id`). Username/password
   logins are stamped for the built-in IdP provider.
+- **Sign-in-page presentation (`ui:`).** Each provider carries optional
+  presentation metadata for the login page: `display_name` (falls back to the
+  provider name), `description` (under the sign-in button), `icon` (a URL
+  rendered as an image, or a Primer Octicon name such as `shield` /
+  `organization` / `globe`), `show_in_ui` (default true; false keeps the
+  provider verifiable but hidden), and `auto_login` (the login page redirects
+  straight to that provider; honored only when exactly one provider is
+  flagged). The metadata rides every discovery document and the
+  `auth.providers` segment of `GET /api/system/info`; the Authentication
+  admin view previews it. Presentation only — verification is unaffected.
 - **Middleware:** when enabled, every `/api/*` request (including the
   WebSocket upgrade) must carry a valid `Authorization: Bearer <token>` or it
   gets a 401 JSON response; the authenticated user is available to handlers
@@ -1241,6 +1251,7 @@ plaintext. `make certs` generates a local set.
 | `CDROM_AUTH_SERVICEACCOUNT_ENABLED`, `CDROM_AUTH_SERVICEACCOUNT_MAX_FAILURES`, `CDROM_AUTH_SERVICEACCOUNT_LOCKOUT_DURATION`, `CDROM_AUTH_SERVICEACCOUNT_PEPPER` | service accounts (F-26) |
 | `CDROM_AUTH_ROLE_CLAIM`, `CDROM_AUTH_ROLE_MAPPINGS`, `CDROM_AUTH_ROLE_CLAIM_AS_NAMES` | map an external IdP's group claim onto Cdrom roles (F-14; `auth.idp` only) |
 | `CDROM_AUTH_SUBJECT_CLAIM` | the token claim the admission gate correlates on (F-28.4 S3; default `sub`; `auth.idp` only) |
+| `CDROM_AUTH_DISPLAY_NAME`, `CDROM_AUTH_DESCRIPTION`, `CDROM_AUTH_ICON`, `CDROM_AUTH_SHOW_IN_UI`, `CDROM_AUTH_AUTO_LOGIN` | sign-in-page presentation of the `auth.idp` provider (see `ui:` below) |
 
 ### Job-token auth (target gRPC surface, `CDROM_GRPC_AUTH_*`)
 

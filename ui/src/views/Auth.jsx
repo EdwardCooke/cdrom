@@ -1,12 +1,14 @@
 import React from 'react';
 import {Banner} from '@primer/react';
-import {InfoIcon, LockIcon} from '@primer/octicons-react';
+import {InfoIcon, KeyIcon, LockIcon} from '@primer/octicons-react';
 
-// The authentication / JWT claim-mapping view. The claim mapping (F-14) is
-// DEPLOYMENT config (env/config file), so it is READ-ONLY here — shown for
-// transparency; changing it is a deployment concern. The API exposes it via
-// GET /api/system/info (the auth.roles segment: one entry per configured
-// OIDC provider).
+// The authentication view: the OIDC providers' sign-in-page presentation
+// metadata (display name, description, icon, visibility, auto-login) and the
+// JWT claim mapping (F-14). Both are DEPLOYMENT config (env/config file), so
+// they are READ-ONLY here — shown for transparency; changing them is a
+// deployment concern. The API exposes them via GET /api/system/info (the
+// auth.providers and auth.roles segments: one entry per configured OIDC
+// provider).
 
 // The API marshals protobuf messages with encoding/json, so proto fields
 // arrive in their Go struct form (PascalCase); read either casing.
@@ -19,9 +21,14 @@ function field(object, ...names) {
 
 function Auth({systemInfo}) {
   const auth = systemInfo ? field(systemInfo, 'auth', 'Auth') : null;
-  // auth.roles is one entry per configured OIDC provider (deployment config).
+  // auth.providers / auth.roles are one entry per configured OIDC provider
+  // (deployment config), joined by provider name.
+  const providerMeta = auth ? field(auth, 'providers', 'Providers') : null;
   const providerRoles = auth ? field(auth, 'roles', 'Roles') : null;
-  const providers = Array.isArray(providerRoles) ? providerRoles : [];
+  const providers = Array.isArray(providerMeta) ? providerMeta : [];
+  const rolesByName = new Map(
+    (Array.isArray(providerRoles) ? providerRoles : []).map(entry => [field(entry, 'name', 'Name') || 'unnamed', entry]),
+  );
 
   return (
     <>
@@ -34,8 +41,49 @@ function Auth({systemInfo}) {
       </div>
 
       <Banner variant="info" title="Deployment configuration">
-        The JWT claim mapping is deployment configuration (environment / config file), so it is read-only here. Change it by updating the API's configuration and restarting.
+        Provider presentation and JWT claim mapping are deployment configuration (environment / config file), so they are read-only here. Change them by updating the API's configuration and restarting.
       </Banner>
+
+      <div className="section-heading"><h2>OIDC providers</h2></div>
+      <section className="pipeline-list" aria-live="polite">
+        {!systemInfo && <div className="message">Loading authentication configuration...</div>}
+        {systemInfo && providers.length === 0 && (
+          <div className="auth-row">
+            <span className="pipeline-icon"><LockIcon size={16} /></span>
+            <div className="auth-main">
+              <strong>No OIDC providers configured</strong>
+              <div className="source-meta">
+                <span className="source-credential">Configure auth.idp in the API's config file to enable OIDC authentication.</span>
+              </div>
+            </div>
+          </div>
+        )}
+        {systemInfo && providers.map((provider) => {
+          const name = field(provider, 'name', 'Name') || 'unnamed';
+          const displayName = field(provider, 'display_name', 'DisplayName', 'displayName') || name;
+          const description = field(provider, 'description', 'Description') || '';
+          const icon = field(provider, 'icon', 'Icon') || '';
+          const showInUI = field(provider, 'show_in_ui', 'ShowInUI', 'showInUI') !== false;
+          const autoLogin = Boolean(field(provider, 'auto_login', 'AutoLogin', 'autoLogin'));
+          return (
+            <div key={name}>
+              <div className="auth-row">
+                <span className="pipeline-icon"><KeyIcon size={16} /></span>
+                <div className="auth-main">
+                  <strong>OIDC provider: <code>{name}</code></strong>
+                  <div className="source-meta">
+                    <span className="source-credential">Sign-in display name: <code>{displayName}</code></span>
+                    {description && <span className="source-credential">Description: {description}</span>}
+                    {icon && <span className="source-credential">Icon: <code>{icon}</code></span>}
+                    {!showInUI && <span className="source-credential">Hidden from the sign-in page (tokens still authenticate).</span>}
+                    {autoLogin && <span className="source-credential">Auto-login: the sign-in page redirects straight here.</span>}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </section>
 
       <div className="section-heading"><h2>JWT claim mapping</h2></div>
       <section className="pipeline-list" aria-live="polite">
@@ -46,16 +94,17 @@ function Auth({systemInfo}) {
             <div className="auth-main">
               <strong>No OIDC providers configured</strong>
               <div className="source-meta">
-                <span className="source-credential">Configure auth.providers in the API's config file to enable OIDC authentication.</span>
+                <span className="source-credential">Configure auth.idp in the API's config file to enable OIDC authentication.</span>
               </div>
             </div>
           </div>
         )}
         {systemInfo && providers.map((provider) => {
           const name = field(provider, 'name', 'Name') || 'unnamed';
-          const roleClaim = field(provider, 'role_claim', 'RoleClaim', 'roleClaim') || '';
-          const roleMappings = field(provider, 'role_mappings', 'RoleMappings', 'roleMappings') || {};
-          const roleClaimAsNames = Boolean(field(provider, 'role_claim_as_names', 'RoleClaimAsNames', 'roleClaimAsNames'));
+          const rolesEntry = rolesByName.get(name) || {};
+          const roleClaim = field(rolesEntry, 'role_claim', 'RoleClaim', 'roleClaim') || '';
+          const roleMappings = field(rolesEntry, 'role_mappings', 'RoleMappings', 'roleMappings') || {};
+          const roleClaimAsNames = Boolean(field(rolesEntry, 'role_claim_as_names', 'RoleClaimAsNames', 'roleClaimAsNames'));
           const mappingEntries = Object.entries(roleMappings);
           return (
             <div key={name}>

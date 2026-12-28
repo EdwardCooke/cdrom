@@ -249,6 +249,19 @@ func TestSystemInfoShape(t *testing.T) {
 	cfg.Auth.UserPassEnabled = true
 	cfg.Auth.APIKey.Enabled = true
 	cfg.Auth.ServiceAccount.Enabled = false
+	cfg.Auth.IdP = config.OIDCProviderConfig{
+		Name: "idp", Issuer: "http://127.0.0.1:7104",
+		UI: config.ProviderUIConfig{DisplayName: "Cdrom IdP", Icon: "key"},
+	}
+	cfg.Auth.Providers = []config.OIDCProviderConfig{
+		{
+			Name: "corp", Issuer: "https://idp.corp.example",
+			UI: config.ProviderUIConfig{
+				DisplayName: "Corporate SSO", Description: "Use your @corp.example account.",
+				Icon: "shield", AutoLogin: true,
+			},
+		},
+	}
 
 	ts := systemInfoServer(t, cfg,
 		&fakeIdpDesc{resp: &idppb.DescribeSystemResponse{ScimEnabled: true, LocalLoginEnabled: true, BreakGlassEnabled: true}},
@@ -264,6 +277,22 @@ func TestSystemInfoShape(t *testing.T) {
 	}
 	if authSeg["oidc"] != true || authSeg["userpass"] != true || authSeg["api_keys"] != true || authSeg["service_accounts"] != false {
 		t.Errorf("auth segment = %v, want oidc/userpass/api_keys true, service_accounts false", authSeg)
+	}
+	// The providers segment carries the sign-in-page presentation metadata.
+	providers, _ := authSeg["providers"].([]any)
+	if len(providers) != 2 {
+		t.Fatalf("auth.providers = %v, want 2 entries", authSeg["providers"])
+	}
+	idpProv, _ := providers[0].(map[string]any)
+	if idpProv["name"] != "idp" || idpProv["display_name"] != "Cdrom IdP" ||
+		idpProv["icon"] != "key" || idpProv["show_in_ui"] != true || idpProv["auto_login"] != false {
+		t.Errorf("idp provider segment = %v", idpProv)
+	}
+	corpProv, _ := providers[1].(map[string]any)
+	if corpProv["name"] != "corp" || corpProv["display_name"] != "Corporate SSO" ||
+		corpProv["description"] != "Use your @corp.example account." ||
+		corpProv["icon"] != "shield" || corpProv["auto_login"] != true {
+		t.Errorf("corp provider segment = %v", corpProv)
 	}
 	idpSeg, _ := doc["idp"].(map[string]any)
 	if idpSeg == nil {

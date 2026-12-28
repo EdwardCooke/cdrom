@@ -57,6 +57,7 @@ func (s *Server) systemInfo(w http.ResponseWriter, r *http.Request) {
 		authSeg["api_keys"] = s.cfg.Auth.APIKey.Enabled
 		authSeg["service_accounts"] = s.cfg.Auth.ServiceAccount.Enabled
 		authSeg["roles"] = s.describeRoleClaimMapping()
+		authSeg["providers"] = s.describeProviders()
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -65,6 +66,31 @@ func (s *Server) systemInfo(w http.ResponseWriter, r *http.Request) {
 		"artifacts":       s.describeArtifactsSegment(r.Context()),
 		"pipeline_source": s.describePipelineSourceSegment(),
 	})
+}
+
+// describeProviders returns the sign-in-page presentation metadata of every
+// configured OIDC provider (name, display_name, description, icon,
+// show_in_ui, auto_login) — the same fields the discovery documents carry,
+// served here so the Authentication admin view can show them without
+// performing OIDC discovery. Deployment config, hence always present (never
+// a null segment).
+func (s *Server) describeProviders() []map[string]any {
+	if s.cfg == nil {
+		return []map[string]any{}
+	}
+	all := s.cfg.Auth.AllProviders()
+	out := make([]map[string]any, 0, len(all))
+	for _, p := range all {
+		out = append(out, map[string]any{
+			"name":         p.Name,
+			"display_name": p.EffectiveDisplayName(),
+			"description":  p.UI.Description,
+			"icon":         p.UI.Icon,
+			"show_in_ui":   p.UI.EffectiveShowInUI(),
+			"auto_login":   p.UI.AutoLogin,
+		})
+	}
+	return out
 }
 
 // describeRoleClaimMapping returns the JWT claim-mapping configurations

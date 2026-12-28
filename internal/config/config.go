@@ -625,6 +625,75 @@ type OIDCProviderConfig struct {
 	// Cdrom's user directory knowing the user at all. When RoleClaim is
 	// empty, claim mapping is disabled for this provider.
 	Roles RolesConfig
+	// UI configures how the provider presents itself on the sign-in page
+	// (and in the Authentication admin view). Presentation only: it never
+	// affects verification. See ProviderUIConfig.
+	UI ProviderUIConfig
+}
+
+// ProviderUIConfig is the PRESENTATION metadata of one OIDC provider for
+// the sign-in page (and the Authentication admin view). It is deployment
+// config (env/config file), so operators brand each provider without a
+// code change. All fields are optional: an unset ShowInUI defaults to
+// true (see EffectiveShowInUI), and the login page falls back to the
+// provider's name when DisplayName is empty.
+type ProviderUIConfig struct {
+	// DisplayName is the human-friendly label the sign-in page shows for
+	// this provider (e.g. "Continue with Corporate SSO"). When empty the
+	// login page falls back to the provider's Name.
+	DisplayName string
+	// Description is a short explanatory line shown under the provider's
+	// sign-in button (e.g. "Use your @corp.example account"). Empty omits
+	// the line.
+	Description string
+	// Icon is the provider's icon reference for the sign-in button. Either
+	// a URL (http/https/data:) rendered as an <img>, or a Primer Octicon
+	// name (e.g. "shield", "organization", "globe") rendered as an octicon.
+	// Unknown names fall back to a generic key icon. Empty omits the icon.
+	Icon string
+	// ShowInUI controls whether the provider appears on the sign-in page.
+	// Nil (unset) means shown. Set false to keep a provider verifiable
+	// (tokens still authenticate) but hidden from the sign-in page — e.g.
+	// a legacy provider kept for existing sessions only.
+	ShowInUI *bool
+	// AutoLogin, when true, makes the sign-in page redirect straight to
+	// this provider's authorization endpoint instead of showing the choice
+	// list (honored only when exactly one provider is flagged; multiple
+	// flags fall back to the choice list). Implies ShowInUI.
+	AutoLogin bool
+}
+
+// EffectiveShowInUI reports whether the provider appears on the sign-in
+// page: true unless ShowInUI is explicitly false.
+func (u ProviderUIConfig) EffectiveShowInUI() bool {
+	return u.ShowInUI == nil || *u.ShowInUI
+}
+
+// EffectiveDisplayName returns the display label for the sign-in page:
+// DisplayName when set, otherwise the provider's Name.
+func (p OIDCProviderConfig) EffectiveDisplayName() string {
+	if p.UI.DisplayName != "" {
+		return p.UI.DisplayName
+	}
+	return p.Name
+}
+
+// AutoLoginProvider returns the provider flagged auto_login, or the zero
+// value and false when none is flagged or more than one is (ambiguous —
+// the login page shows the choice list instead).
+func (a AuthConfig) AutoLoginProvider() (OIDCProviderConfig, bool) {
+	var found OIDCProviderConfig
+	count := 0
+	for _, p := range a.AllProviders() {
+		if p.UI.AutoLogin {
+			found = p
+			count++
+		}
+	}
+	if count != 1 {
+		return OIDCProviderConfig{}, false
+	}
+	return found, true
 }
 
 // AllProviders returns every configured OIDC provider in verification
@@ -2049,6 +2118,17 @@ func applyEnv(cfg *Config) {
 		if v := os.Getenv("CDROM_AUTH_ROLE_MAPPINGS"); v != "" {
 			cfg.Auth.IdP.Roles.RoleMappings = parseRoleMappings(v)
 		}
+		// Sign-in-page presentation metadata for the IdP provider.
+		cfg.Auth.IdP.UI.DisplayName = envOr("CDROM_AUTH_DISPLAY_NAME", cfg.Auth.IdP.UI.DisplayName)
+		cfg.Auth.IdP.UI.Description = envOr("CDROM_AUTH_DESCRIPTION", cfg.Auth.IdP.UI.Description)
+		cfg.Auth.IdP.UI.Icon = envOr("CDROM_AUTH_ICON", cfg.Auth.IdP.UI.Icon)
+		if v := os.Getenv("CDROM_AUTH_SHOW_IN_UI"); v != "" {
+			b := v == "true" || v == "1"
+			cfg.Auth.IdP.UI.ShowInUI = &b
+		}
+		if v := os.Getenv("CDROM_AUTH_AUTO_LOGIN"); v != "" {
+			cfg.Auth.IdP.UI.AutoLogin = v == "true" || v == "1"
+		}
 	}
 	cfg.IdP.Issuer = envOr("CDROM_IDP_ISSUER", cfg.IdP.Issuer)
 	cfg.IdP.GRPCAddress = envOr("CDROM_IDP_GRPC_ADDR", cfg.IdP.GRPCAddress)
@@ -2202,6 +2282,8 @@ func anyLegacyAuthEnvSet() bool {
 		"CDROM_AUTH_TOKEN_AUDIENCE", "CDROM_AUTH_SUBJECT_CLAIM",
 		"CDROM_AUTH_ROLE_CLAIM", "CDROM_AUTH_ROLE_CLAIM_AS_NAMES",
 		"CDROM_AUTH_ROLE_MAPPINGS",
+		"CDROM_AUTH_DISPLAY_NAME", "CDROM_AUTH_DESCRIPTION", "CDROM_AUTH_ICON",
+		"CDROM_AUTH_SHOW_IN_UI", "CDROM_AUTH_AUTO_LOGIN",
 	} {
 		if os.Getenv(key) != "" {
 			return true
@@ -2237,18 +2319,30 @@ func parseRoleMappings(s string) map[string]string {
 }
 
 // oidcProviderFileSection is one entry of the config file's
-// auth.providers array: one OIDC identity provider. Scalar fields are
-// pointers so a present-but-empty value still overrides (matching the
-// house convention); a present roles map replaces wholesale.
+// auth.providers array (or the auth.idp section): one OIDC identity
+// provider. Scalar fields are pointers so a present-but-empty value still
+// overrides (matching the house convention); a present roles map replaces
+// wholesale.
 type oidcProviderFileSection struct {
-	Name          *string           `yaml:"name"`
-	Issuer        *string           `yaml:"issuer"`
-	ClientID      *string           `yaml:"client_id"`
-	RedirectURL   *string           `yaml:"redirect_url"`
-	Scopes        []string          `yaml:"scopes"`
-	TokenAudience *string           `yaml:"token_audience"`
-	SubjectClaim  *string           `yaml:"subject_claim"`
-	Roles         *rolesFileSection `yaml:"roles"`
+	Name          *string                `yaml:"name"`
+	Issuer        *string                `yaml:"issuer"`
+	ClientID      *string                `yaml:"client_id"`
+	RedirectURL   *string                `yaml:"redirect_url"`
+	Scopes        []string               `yaml:"scopes"`
+	TokenAudience *string                `yaml:"token_audience"`
+	SubjectClaim  *string                `yaml:"subject_claim"`
+	Roles         *rolesFileSection      `yaml:"roles"`
+	UI            *providerUIFileSection `yaml:"ui"`
+}
+
+// providerUIFileSection is the nullable ui subsection of one OIDC provider
+// (sign-in-page presentation metadata).
+type providerUIFileSection struct {
+	DisplayName *string `yaml:"display_name"`
+	Description *string `yaml:"description"`
+	Icon        *string `yaml:"icon"`
+	ShowInUI    *bool   `yaml:"show_in_ui"`
+	AutoLogin   *bool   `yaml:"auto_login"`
 }
 
 // rolesFileSection is the nullable roles subsection of one OIDC provider
@@ -2296,6 +2390,23 @@ func mergeOIDCProviderFromFile(dst *OIDCProviderConfig, src *oidcProviderFileSec
 		}
 		if src.Roles.RoleClaimAsNames != nil {
 			dst.Roles.RoleClaimAsNames = *src.Roles.RoleClaimAsNames
+		}
+	}
+	if src.UI != nil {
+		if src.UI.DisplayName != nil {
+			dst.UI.DisplayName = *src.UI.DisplayName
+		}
+		if src.UI.Description != nil {
+			dst.UI.Description = *src.UI.Description
+		}
+		if src.UI.Icon != nil {
+			dst.UI.Icon = *src.UI.Icon
+		}
+		if src.UI.ShowInUI != nil {
+			dst.UI.ShowInUI = src.UI.ShowInUI
+		}
+		if src.UI.AutoLogin != nil {
+			dst.UI.AutoLogin = *src.UI.AutoLogin
 		}
 	}
 }
