@@ -36,7 +36,7 @@ func signTokenWithClaims(t *testing.T, idp *fakeIDP, subject, audience string, e
 func TestRoleClaimMapping(t *testing.T) {
 	idp := newFakeIDP(t)
 	cfg := testAuthConfig(idp)
-	cfg.Roles = config.RolesConfig{
+	cfg.IdP.Roles = config.RolesConfig{
 		RoleClaim: "groups",
 		RoleMappings: map[string]string{
 			"platform-ops": "operator",
@@ -79,7 +79,7 @@ func TestRoleClaimMapping(t *testing.T) {
 func TestRoleClaimAsNames(t *testing.T) {
 	idp := newFakeIDP(t)
 	cfg := testAuthConfig(idp)
-	cfg.Roles = config.RolesConfig{
+	cfg.IdP.Roles = config.RolesConfig{
 		RoleClaim:        "groups",
 		RoleClaimAsNames: true,
 	}
@@ -118,7 +118,7 @@ func TestRoleClaimAsNames(t *testing.T) {
 func TestRoleClaimUnmappedIgnored(t *testing.T) {
 	idp := newFakeIDP(t)
 	cfg := testAuthConfig(idp)
-	cfg.Roles = config.RolesConfig{
+	cfg.IdP.Roles = config.RolesConfig{
 		RoleClaim:    "groups",
 		RoleMappings: map[string]string{"known-group": "operator"},
 	}
@@ -190,7 +190,7 @@ func TestRoleClaimDisabled(t *testing.T) {
 func TestRoleClaimCoexistsWithTokenRoles(t *testing.T) {
 	idp := newFakeIDP(t)
 	cfg := testAuthConfig(idp)
-	cfg.Roles = config.RolesConfig{
+	cfg.IdP.Roles = config.RolesConfig{
 		RoleClaim:    "groups",
 		RoleMappings: map[string]string{"ops": "operator"},
 	}
@@ -231,7 +231,7 @@ func TestRoleClaimCoexistsWithTokenRoles(t *testing.T) {
 func TestRoleClaimScalar(t *testing.T) {
 	idp := newFakeIDP(t)
 	cfg := testAuthConfig(idp)
-	cfg.Roles = config.RolesConfig{
+	cfg.IdP.Roles = config.RolesConfig{
 		RoleClaim:    "department",
 		RoleMappings: map[string]string{"engineering": "operator"},
 	}

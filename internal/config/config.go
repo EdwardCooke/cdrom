@@ -533,6 +533,15 @@ func (r RollbackConfig) EffectiveCooldown() time.Duration {
 // AuthConfig configures OIDC authentication for the API's HTTP surface (the
 // UI) and its WebSocket endpoint. When Enabled is false the API is open and
 // no identity provider is required.
+//
+// Two kinds of OIDC providers may be configured: the built-in IdP
+// (AuthConfig.IdP, the auth.idp section) and any number of EXTERNAL
+// providers (AuthConfig.Providers, the auth.providers array). A presented
+// token is accepted when ANY provider verifies it, and each provider
+// carries its own issuer, client, audience, subject-claim, and role-claim
+// mapping. The IdP provider is the anchor: it is the provider the API's
+// /api/auth/oidc discovery document describes by default and the one
+// username/password logins are stamped for.
 type AuthConfig struct {
 	// Enabled turns OIDC authentication on. When false (the default) the API
 	// does not require authentication.
@@ -543,40 +552,14 @@ type AuthConfig struct {
 	// password without a full OIDC client; set it to false to disable the
 	// password endpoints (e.g. when using an external identity provider).
 	UserPassEnabled bool
-	// Issuer is the OIDC issuer URL (the identity provider's base URL, e.g.
-	// https://accounts.example.com or a Keycloak realm URL). Required when
-	// Enabled is true.
-	Issuer string
-	// ClientID is the OIDC client ID registered with the identity provider.
-	// Required when Enabled is true.
-	ClientID string
-	// RedirectURL is the absolute URL the identity provider redirects back to
-	// after the client completes the authorization flow. It is advertised in
-	// the API's /api/auth/oidc discovery document so a client (the UI or the
-	// OpenAPI viewer) knows where to send the IdP's redirect. Required when
-	// Enabled is true.
-	RedirectURL string
-	// Scopes are the OIDC scopes to request. Defaults to openid profile email.
-	Scopes []string
-	// TokenAudience is the audience the API accepts on the OAuth tokens it
-	// verifies (the IdP stamps this on the tokens it issues for the UI). When
-	// empty the API accepts the token's audience as-is (the verifier checks
-	// it against ClientID). Optional.
-	TokenAudience string
-	// SubjectClaim is the TOKEN CLAIM NAME the API reads for the principal's
-	// subject (F-28.4 Slice 3 — the admission gate's correlation key). Most
-	// issuers stamp `sub`; a corporate IdP may use a different claim (e.g.
-	// `preferred_username`). When empty the default `sub` is used. A missing
-	// subject claim on a presented token is a DENIAL (the gate cannot
-	// correlate the principal).
-	SubjectClaim string
-	// Roles configures JWT claim mapping for role-based access control (F-14):
-	// a configurable claim (e.g. groups, roles, scope) is read from a token
-	// from any IdP and its values mapped to role names, so group membership in
-	// an enterprise IdP drives Cdrom roles without Cdrom's user directory
-	// knowing the user at all. When RoleClaim is empty, claim mapping is
-	// disabled.
-	Roles RolesConfig
+	// IdP configures the built-in IdP as an OIDC provider (the auth.idp
+	// section). Its name is fixed to "idp". Required when Enabled is true;
+	// the legacy CDROM_AUTH_* environment variables fill it.
+	IdP OIDCProviderConfig
+	// Providers is the ordered list of EXTERNAL OIDC identity providers
+	// (the auth.providers array). Configure via the config file only; the
+	// legacy CDROM_AUTH_* environment variables fill IdP, not this list.
+	Providers []OIDCProviderConfig
 	// APIKey configures API-key authentication (F-25): long-lived credentials
 	// that authenticate a user to the API in place of a JWT, presented as
 	// `Authorization: Bearer <username>:<apikey>`. Enabled by default so a
@@ -593,6 +576,104 @@ type AuthConfig struct {
 	// generation, salted hashing, verification, and lockout) lives in the IdP;
 	// the API is a thin proxy.
 	ServiceAccount ServiceAccountConfig
+}
+
+// OIDCProviderConfig configures ONE OIDC identity provider. AuthConfig
+// carries one for the built-in IdP (auth.idp) plus an ordered list of
+// external providers (auth.providers): a presented token is accepted when
+// ANY provider verifies it, and each provider carries its own issuer,
+// client, audience, subject-claim, and role-claim mapping — so a corporate
+// IdP and the built-in IdP (or two realms) can coexist, each with its own
+// claim dialect.
+type OIDCProviderConfig struct {
+	// Name identifies the provider (unique across AuthConfig.IdP and
+	// AuthConfig.Providers). It keys the per-provider discovery document
+	// (GET /api/auth/oidc?name=<name>) and is reported in diagnostics. The
+	// IdP provider's name is fixed to "idp"; unnamed external entries get
+	// "provider-<index>" from the loader.
+	Name string
+	// Issuer is the OIDC issuer URL (the identity provider's base URL, e.g.
+	// https://accounts.example.com or a Keycloak realm URL). Required.
+	Issuer string
+	// ClientID is the OIDC client ID registered with the identity provider.
+	// Required.
+	ClientID string
+	// RedirectURL is the absolute URL the identity provider redirects back to
+	// after the client completes the authorization flow. It is advertised in
+	// the provider's discovery document so a client (the UI or the OpenAPI
+	// viewer) knows where to send the IdP's redirect. Required.
+	RedirectURL string
+	// Scopes are the OIDC scopes to request. Defaults to openid profile
+	// email (see EffectiveScopes).
+	Scopes []string
+	// TokenAudience is the audience the API accepts on the OAuth tokens it
+	// verifies from this provider (the IdP stamps this on the tokens it
+	// issues for the UI). When empty the API accepts the token's audience
+	// as-is (the verifier checks it against ClientID). Optional.
+	TokenAudience string
+	// SubjectClaim is the TOKEN CLAIM NAME the API reads for the principal's
+	// subject (F-28.4 Slice 3 — the admission gate's correlation key). Most
+	// issuers stamp `sub`; a corporate IdP may use a different claim (e.g.
+	// `preferred_username`). When empty the default `sub` is used. A missing
+	// subject claim on a presented token is a DENIAL (the gate cannot
+	// correlate the principal).
+	SubjectClaim string
+	// Roles configures JWT claim mapping for role-based access control
+	// (F-14): a configurable claim (e.g. groups, roles, scope) is read from
+	// a token from this provider and its values mapped to role names, so
+	// group membership in an enterprise IdP drives Cdrom roles without
+	// Cdrom's user directory knowing the user at all. When RoleClaim is
+	// empty, claim mapping is disabled for this provider.
+	Roles RolesConfig
+}
+
+// AllProviders returns every configured OIDC provider in verification
+// order: the built-in IdP provider first (when configured), then the
+// external providers in config order.
+func (a AuthConfig) AllProviders() []OIDCProviderConfig {
+	var out []OIDCProviderConfig
+	if a.IdP.Issuer != "" {
+		out = append(out, a.IdP)
+	}
+	return append(out, a.Providers...)
+}
+
+// ProviderByName returns the provider with the given name, or the zero value
+// and false when no provider carries it.
+func (a AuthConfig) ProviderByName(name string) (OIDCProviderConfig, bool) {
+	for _, p := range a.AllProviders() {
+		if p.Name == name {
+			return p, true
+		}
+	}
+	return OIDCProviderConfig{}, false
+}
+
+// EffectiveScopes returns the configured scopes, or the defaults when none
+// are set.
+func (p OIDCProviderConfig) EffectiveScopes() []string {
+	if len(p.Scopes) == 0 {
+		return defaultAuthScopes
+	}
+	return p.Scopes
+}
+
+// Validate checks that the provider is complete.
+func (p OIDCProviderConfig) Validate() error {
+	label := p.Name
+	if label == "" {
+		label = "(unnamed)"
+	}
+	if p.Issuer == "" {
+		return fmt.Errorf("auth: provider %q: issuer is required when auth is enabled", label)
+	}
+	if p.ClientID == "" {
+		return fmt.Errorf("auth: provider %q: client_id is required when auth is enabled", label)
+	}
+	if p.RedirectURL == "" {
+		return fmt.Errorf("auth: provider %q: redirect_url is required when auth is enabled", label)
+	}
+	return nil
 }
 
 // ServiceAccountConfig configures service-account authentication (F-26).
@@ -1062,31 +1143,37 @@ func (c IdPConfig) Validate() error {
 	return nil
 }
 
-// defaultAuthScopes are requested when AuthConfig.Scopes is empty.
+// defaultAuthScopes are requested when a provider's Scopes is empty.
 var defaultAuthScopes = []string{"openid", "profile", "email"}
 
-// EffectiveScopes returns the configured scopes, or the defaults when none
-// are set.
-func (a AuthConfig) EffectiveScopes() []string {
-	if len(a.Scopes) == 0 {
-		return defaultAuthScopes
-	}
-	return a.Scopes
-}
-
-// Validate checks that the auth configuration is complete when enabled.
+// Validate checks that the auth configuration is complete when enabled:
+// the built-in IdP provider (auth.idp) must be complete, and every external
+// provider must be complete with a unique name (none may shadow "idp").
 func (a AuthConfig) Validate() error {
 	if !a.Enabled {
 		return nil
 	}
-	if a.Issuer == "" {
-		return fmt.Errorf("auth: issuer is required when auth is enabled")
+	if a.IdP.Issuer == "" {
+		return fmt.Errorf("auth: idp.issuer is required when auth is enabled")
 	}
-	if a.ClientID == "" {
-		return fmt.Errorf("auth: client_id is required when auth is enabled")
+	if a.IdP.ClientID == "" {
+		return fmt.Errorf("auth: idp.client_id is required when auth is enabled")
 	}
-	if a.RedirectURL == "" {
-		return fmt.Errorf("auth: redirect_url is required when auth is enabled")
+	if a.IdP.RedirectURL == "" {
+		return fmt.Errorf("auth: idp.redirect_url is required when auth is enabled")
+	}
+	seen := map[string]bool{"idp": true}
+	for i, p := range a.Providers {
+		if p.Name == "" {
+			return fmt.Errorf("auth: provider %d: name is required", i)
+		}
+		if seen[p.Name] {
+			return fmt.Errorf("auth: duplicate provider name %q", p.Name)
+		}
+		seen[p.Name] = true
+		if err := p.Validate(); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -1352,20 +1439,15 @@ type fileConfig struct {
 		KeyFile  *string `yaml:"key_file"`
 	} `yaml:"tls"`
 	Auth *struct {
-		Enabled         *bool    `yaml:"enabled"`
-		UserPassEnabled *bool    `yaml:"userpass_enabled"`
-		Issuer          *string  `yaml:"issuer"`
-		ClientID        *string  `yaml:"client_id"`
-		RedirectURL     *string  `yaml:"redirect_url"`
-		Scopes          []string `yaml:"scopes"`
-		TokenAudience   *string  `yaml:"token_audience"`
-		SubjectClaim    *string  `yaml:"subject_claim"`
-		Roles           *struct {
-			RoleClaim        *string           `yaml:"role_claim"`
-			RoleMappings     map[string]string `yaml:"role_mappings"`
-			RoleClaimAsNames *bool             `yaml:"role_claim_as_names"`
-		} `yaml:"roles"`
-		APIKey *struct {
+		Enabled         *bool `yaml:"enabled"`
+		UserPassEnabled *bool `yaml:"userpass_enabled"`
+		// IdP is the built-in IdP provider section (auth.idp); its name is
+		// fixed to "idp".
+		IdP *oidcProviderFileSection `yaml:"idp"`
+		// Providers is the ordered list of EXTERNAL OIDC identity providers
+		// (auth.providers).
+		Providers []*oidcProviderFileSection `yaml:"providers"`
+		APIKey    *struct {
 			Enabled         *bool   `yaml:"enabled"`
 			MaxFailures     *int    `yaml:"max_failures"`
 			LockoutDuration *string `yaml:"lockout_duration"`
@@ -1583,34 +1665,27 @@ func applyFile(cfg *Config, path string) error {
 		if f.Auth.UserPassEnabled != nil {
 			cfg.Auth.UserPassEnabled = *f.Auth.UserPassEnabled
 		}
-		if f.Auth.Issuer != nil {
-			cfg.Auth.Issuer = *f.Auth.Issuer
+		if f.Auth.IdP != nil {
+			// The built-in IdP provider section (auth.idp); its name is
+			// fixed to "idp" regardless of any name key in the section.
+			mergeOIDCProviderFromFile(&cfg.Auth.IdP, f.Auth.IdP)
+			cfg.Auth.IdP.Name = "idp"
 		}
-		if f.Auth.ClientID != nil {
-			cfg.Auth.ClientID = *f.Auth.ClientID
-		}
-		if f.Auth.RedirectURL != nil {
-			cfg.Auth.RedirectURL = *f.Auth.RedirectURL
-		}
-		if f.Auth.Scopes != nil {
-			cfg.Auth.Scopes = f.Auth.Scopes
-		}
-		if f.Auth.SubjectClaim != nil {
-			cfg.Auth.SubjectClaim = *f.Auth.SubjectClaim
-		}
-		if f.Auth.TokenAudience != nil {
-			cfg.Auth.TokenAudience = *f.Auth.TokenAudience
-		}
-		if f.Auth.Roles != nil {
-			if f.Auth.Roles.RoleClaim != nil {
-				cfg.Auth.Roles.RoleClaim = *f.Auth.Roles.RoleClaim
+		if f.Auth.Providers != nil {
+			// The file's external-provider array replaces the (empty)
+			// default list wholesale; each entry becomes one
+			// OIDCProviderConfig. Names are assigned here so Validate can
+			// demand uniqueness: unnamed entries are "provider-<index>".
+			providers := make([]OIDCProviderConfig, 0, len(f.Auth.Providers))
+			for i, entry := range f.Auth.Providers {
+				var p OIDCProviderConfig
+				mergeOIDCProviderFromFile(&p, entry)
+				if p.Name == "" {
+					p.Name = fmt.Sprintf("provider-%d", i)
+				}
+				providers = append(providers, p)
 			}
-			if f.Auth.Roles.RoleMappings != nil {
-				cfg.Auth.Roles.RoleMappings = f.Auth.Roles.RoleMappings
-			}
-			if f.Auth.Roles.RoleClaimAsNames != nil {
-				cfg.Auth.Roles.RoleClaimAsNames = *f.Auth.Roles.RoleClaimAsNames
-			}
+			cfg.Auth.Providers = providers
 		}
 		if f.Auth.APIKey != nil {
 			if f.Auth.APIKey.Enabled != nil {
@@ -1953,20 +2028,27 @@ func applyEnv(cfg *Config) {
 		}
 	}
 	cfg.Auth.ServiceAccount.Pepper = envOr("CDROM_AUTH_SERVICEACCOUNT_PEPPER", cfg.Auth.ServiceAccount.Pepper)
-	cfg.Auth.Issuer = envOr("CDROM_AUTH_ISSUER", cfg.Auth.Issuer)
-	cfg.Auth.ClientID = envOr("CDROM_AUTH_CLIENT_ID", cfg.Auth.ClientID)
-	cfg.Auth.RedirectURL = envOr("CDROM_AUTH_REDIRECT_URL", cfg.Auth.RedirectURL)
-	cfg.Auth.TokenAudience = envOr("CDROM_AUTH_TOKEN_AUDIENCE", cfg.Auth.TokenAudience)
-	cfg.Auth.SubjectClaim = envOr("CDROM_AUTH_SUBJECT_CLAIM", cfg.Auth.SubjectClaim)
-	// JWT claim mapping for RBAC (F-14): a configurable claim is read from a
-	// token and its values mapped to role names. CDROM_AUTH_ROLE_MAPPINGS is a
-	// comma-separated list of "claimValue=roleName" pairs.
-	cfg.Auth.Roles.RoleClaim = envOr("CDROM_AUTH_ROLE_CLAIM", cfg.Auth.Roles.RoleClaim)
-	if v := os.Getenv("CDROM_AUTH_ROLE_CLAIM_AS_NAMES"); v != "" {
-		cfg.Auth.Roles.RoleClaimAsNames = v == "true" || v == "1"
-	}
-	if v := os.Getenv("CDROM_AUTH_ROLE_MAPPINGS"); v != "" {
-		cfg.Auth.Roles.RoleMappings = parseRoleMappings(v)
+	// Legacy env vars (CDROM_AUTH_ISSUER, ...) fill the built-in IdP
+	// provider (auth.idp); external providers are configured only in the
+	// file's auth.providers array.
+	if anyLegacyAuthEnvSet() {
+		cfg.Auth.IdP.Name = "idp"
+		cfg.Auth.IdP.Issuer = envOr("CDROM_AUTH_ISSUER", cfg.Auth.IdP.Issuer)
+		cfg.Auth.IdP.ClientID = envOr("CDROM_AUTH_CLIENT_ID", cfg.Auth.IdP.ClientID)
+		cfg.Auth.IdP.RedirectURL = envOr("CDROM_AUTH_REDIRECT_URL", cfg.Auth.IdP.RedirectURL)
+		cfg.Auth.IdP.TokenAudience = envOr("CDROM_AUTH_TOKEN_AUDIENCE", cfg.Auth.IdP.TokenAudience)
+		cfg.Auth.IdP.SubjectClaim = envOr("CDROM_AUTH_SUBJECT_CLAIM", cfg.Auth.IdP.SubjectClaim)
+		// JWT claim mapping for RBAC (F-14): a configurable claim is read
+		// from a token and its values mapped to role names.
+		// CDROM_AUTH_ROLE_MAPPINGS is a comma-separated list of
+		// "claimValue=roleName" pairs.
+		cfg.Auth.IdP.Roles.RoleClaim = envOr("CDROM_AUTH_ROLE_CLAIM", cfg.Auth.IdP.Roles.RoleClaim)
+		if v := os.Getenv("CDROM_AUTH_ROLE_CLAIM_AS_NAMES"); v != "" {
+			cfg.Auth.IdP.Roles.RoleClaimAsNames = v == "true" || v == "1"
+		}
+		if v := os.Getenv("CDROM_AUTH_ROLE_MAPPINGS"); v != "" {
+			cfg.Auth.IdP.Roles.RoleMappings = parseRoleMappings(v)
+		}
 	}
 	cfg.IdP.Issuer = envOr("CDROM_IDP_ISSUER", cfg.IdP.Issuer)
 	cfg.IdP.GRPCAddress = envOr("CDROM_IDP_GRPC_ADDR", cfg.IdP.GRPCAddress)
@@ -2111,6 +2193,23 @@ func applyEnv(cfg *Config) {
 	cfg.Metrics.Addr = envOr("CDROM_METRICS_ADDR", cfg.Metrics.Addr)
 }
 
+// anyLegacyAuthEnvSet reports whether any of the legacy single-provider
+// CDROM_AUTH_* env vars is set (so applyEnv synthesizes/overlays a provider
+// only when the operator actually used them).
+func anyLegacyAuthEnvSet() bool {
+	for _, key := range []string{
+		"CDROM_AUTH_ISSUER", "CDROM_AUTH_CLIENT_ID", "CDROM_AUTH_REDIRECT_URL",
+		"CDROM_AUTH_TOKEN_AUDIENCE", "CDROM_AUTH_SUBJECT_CLAIM",
+		"CDROM_AUTH_ROLE_CLAIM", "CDROM_AUTH_ROLE_CLAIM_AS_NAMES",
+		"CDROM_AUTH_ROLE_MAPPINGS",
+	} {
+		if os.Getenv(key) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func envOr(key, def string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
@@ -2135,6 +2234,70 @@ func parseRoleMappings(s string) map[string]string {
 		out[strings.TrimSpace(key)] = strings.TrimSpace(value)
 	}
 	return out
+}
+
+// oidcProviderFileSection is one entry of the config file's
+// auth.providers array: one OIDC identity provider. Scalar fields are
+// pointers so a present-but-empty value still overrides (matching the
+// house convention); a present roles map replaces wholesale.
+type oidcProviderFileSection struct {
+	Name          *string           `yaml:"name"`
+	Issuer        *string           `yaml:"issuer"`
+	ClientID      *string           `yaml:"client_id"`
+	RedirectURL   *string           `yaml:"redirect_url"`
+	Scopes        []string          `yaml:"scopes"`
+	TokenAudience *string           `yaml:"token_audience"`
+	SubjectClaim  *string           `yaml:"subject_claim"`
+	Roles         *rolesFileSection `yaml:"roles"`
+}
+
+// rolesFileSection is the nullable roles subsection of one OIDC provider
+// (F-14 claim mapping).
+type rolesFileSection struct {
+	RoleClaim        *string           `yaml:"role_claim"`
+	RoleMappings     map[string]string `yaml:"role_mappings"`
+	RoleClaimAsNames *bool             `yaml:"role_claim_as_names"`
+}
+
+// mergeOIDCProviderFromFile folds one file entry into dst (a provider
+// synthesized from the legacy env vars, or a fresh one). Nil entries are
+// no-ops; a present roles map replaces.
+func mergeOIDCProviderFromFile(dst *OIDCProviderConfig, src *oidcProviderFileSection) {
+	if src == nil {
+		return
+	}
+	if src.Name != nil {
+		dst.Name = *src.Name
+	}
+	if src.Issuer != nil {
+		dst.Issuer = *src.Issuer
+	}
+	if src.ClientID != nil {
+		dst.ClientID = *src.ClientID
+	}
+	if src.RedirectURL != nil {
+		dst.RedirectURL = *src.RedirectURL
+	}
+	if src.Scopes != nil {
+		dst.Scopes = src.Scopes
+	}
+	if src.TokenAudience != nil {
+		dst.TokenAudience = *src.TokenAudience
+	}
+	if src.SubjectClaim != nil {
+		dst.SubjectClaim = *src.SubjectClaim
+	}
+	if src.Roles != nil {
+		if src.Roles.RoleClaim != nil {
+			dst.Roles.RoleClaim = *src.Roles.RoleClaim
+		}
+		if src.Roles.RoleMappings != nil {
+			dst.Roles.RoleMappings = src.Roles.RoleMappings
+		}
+		if src.Roles.RoleClaimAsNames != nil {
+			dst.Roles.RoleClaimAsNames = *src.Roles.RoleClaimAsNames
+		}
+	}
 }
 
 // approvalFileSection is the nullable approval section of the config file

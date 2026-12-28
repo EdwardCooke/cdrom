@@ -20,6 +20,7 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -28,14 +29,22 @@ import (
 	"cdrom/internal/config"
 )
 
-// Auth bundles the OIDC provider (token verifier) for the API's HTTP surface.
-// It is always non-nil; when authentication is disabled the Provider is nil
-// and Enabled reports false. It may also carry an API-key verifier (F-25),
+// Auth bundles the OIDC providers (token verifiers) for the API's HTTP
+// surface. It is always non-nil; when authentication is disabled Providers
+// is empty and Enabled reports false. A presented token is accepted when
+// ANY provider verifies it. It may also carry an API-key verifier (F-25),
 // which authenticates `Authorization: Bearer <username>:<apikey>` credentials
 // in place of a JWT, and a service-account verifier (F-26), which
 // authenticates `Authorization: Bearer <login-name>:cdrom-sa-…` credentials.
 type Auth struct {
-	Provider *Provider
+	// Providers holds one Provider per configured OIDC provider, in
+	// verification order (the built-in IdP provider first, then external
+	// providers). Empty when auth is disabled.
+	Providers []*Provider
+	// idpProvider is the built-in IdP provider (name "idp"): the one the
+	// default discovery document describes. Nil when auth is disabled or
+	// no IdP provider is configured.
+	idpProvider *Provider
 	// apiKeys verifies API-key credentials (F-25). It is nil when API-key
 	// authentication is disabled.
 	apiKeys APIKeyVerifier
@@ -177,7 +186,7 @@ func (a *Auth) ServiceAccountEnabled() bool {
 }
 
 // New builds the auth components from config. When auth is disabled it
-// returns an Auth with a nil Provider. It performs OIDC discovery (a network
+// returns an Auth with no providers. It performs OIDC discovery (a network
 // call) when enabled. It uses the default HTTP client; use NewWithClient to
 // talk to an IdP that serves TLS.
 func New(ctx context.Context, cfg config.AuthConfig) (*Auth, error) {
@@ -191,16 +200,48 @@ func NewWithClient(ctx context.Context, cfg config.AuthConfig, httpClient *http.
 	if !cfg.Enabled {
 		return &Auth{}, nil
 	}
-	provider, err := NewProviderWithClient(ctx, cfg, httpClient)
-	if err != nil {
-		return nil, err
+	all := cfg.AllProviders()
+	providers := make([]*Provider, 0, len(all))
+	var idpProvider *Provider
+	for _, pcfg := range all {
+		provider, err := NewProviderWithClient(ctx, pcfg, httpClient)
+		if err != nil {
+			return nil, err
+		}
+		if pcfg.Name == "idp" {
+			idpProvider = provider
+		}
+		providers = append(providers, provider)
 	}
-	return &Auth{Provider: provider}, nil
+	return &Auth{Providers: providers, idpProvider: idpProvider}, nil
 }
 
 // Enabled reports whether authentication is active.
 func (a *Auth) Enabled() bool {
-	return a != nil && a.Provider != nil && a.Provider.Enabled()
+	return a != nil && len(a.Providers) > 0 && a.Providers[0].Enabled()
+}
+
+// IdPProvider returns the built-in IdP provider (name "idp"), or nil when
+// auth is disabled or no IdP provider is configured.
+func (a *Auth) IdPProvider() *Provider {
+	if a == nil {
+		return nil
+	}
+	return a.idpProvider
+}
+
+// ProviderByName returns the provider with the given name, or nil when no
+// provider carries it.
+func (a *Auth) ProviderByName(name string) *Provider {
+	if a == nil {
+		return nil
+	}
+	for _, p := range a.Providers {
+		if p.Name() == name {
+			return p
+		}
+	}
+	return nil
 }
 
 // User is the authenticated principal extracted from a verified token (or an
@@ -356,7 +397,7 @@ func (a *Auth) MiddlewareExempt(next http.Handler, exempt ...string) http.Handle
 			next.ServeHTTP(w, r)
 			return
 		}
-		user, err := a.Provider.UserFromRequest(r)
+		user, err := a.UserFromRequest(r)
 		if err != nil {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)
@@ -370,6 +411,30 @@ func (a *Auth) MiddlewareExempt(next http.Handler, exempt ...string) http.Handle
 		}
 		next.ServeHTTP(w, r.WithContext(WithUser(r.Context(), user)))
 	})
+}
+
+// UserFromRequest extracts the OAuth token from the request's
+// `Authorization: Bearer <token>` header and verifies it against EACH
+// configured provider in turn; the first provider that validates the token
+// (signature, issuer, audience, expiry) wins, and its claim mapping shapes
+// the returned user. It returns an error when the header is missing or
+// malformed, or no provider accepts the token.
+func (a *Auth) UserFromRequest(r *http.Request) (User, error) {
+	if _, ok := bearerToken(r); !ok {
+		return User{}, fmt.Errorf("auth: missing or malformed Authorization header")
+	}
+	var lastErr error
+	for _, p := range a.Providers {
+		user, err := p.UserFromRequest(r)
+		if err == nil {
+			return user, nil
+		}
+		lastErr = err
+	}
+	if lastErr != nil {
+		return User{}, lastErr
+	}
+	return User{}, fmt.Errorf("auth: no OIDC providers configured")
 }
 
 // apiKeyPrefix is the shape marker of an API key: a bearer value of the form
@@ -436,7 +501,7 @@ func parseServiceAccountBearer(r *http.Request) (loginName, apiKey string, ok bo
 // roles claim (stamped by the built-in IdP) is always read; the configured
 // claim mapping is additive, so a principal can have token-stamped and
 // claim-mapped roles at once.
-func userFromIDToken(idToken *oidc.IDToken, cfg config.AuthConfig) User {
+func userFromIDToken(idToken *oidc.IDToken, cfg config.OIDCProviderConfig) User {
 	var claims struct {
 		Subject string   `json:"sub"`
 		UserID  string   `json:"user_id"`
@@ -548,11 +613,13 @@ func appendRole(roles []string, role string) []string {
 }
 
 // DiscoveryDocument is the OIDC discovery document the API serves at
-// /api/auth/oidc. It points a client at the identity provider's endpoints
+// /api/auth/oidc. It points a client at one identity provider's endpoints
 // (discovered from the configured issuer) plus the API's own client_id and
 // redirect_uri, so the client can run the authorization-code + PKCE flow
-// against the IdP and then present the resulting token to the API.
+// against the IdP and then present the resulting token to the API. Name
+// identifies which configured provider the document describes.
 type DiscoveryDocument struct {
+	Name                  string   `json:"name,omitempty"`
 	Issuer                string   `json:"issuer"`
 	AuthorizationEndpoint string   `json:"authorization_endpoint"`
 	TokenEndpoint         string   `json:"token_endpoint"`
@@ -564,8 +631,8 @@ type DiscoveryDocument struct {
 	CodeChallengeMethod   string   `json:"code_challenge_method"`
 }
 
-// DiscoveryDocument returns the OIDC discovery document the API serves at
-// /api/auth/oidc. It is nil when authentication is disabled.
+// DiscoveryDocument returns the OIDC discovery document for this provider.
+// It is nil when the provider is not active.
 func (p *Provider) DiscoveryDocument() *DiscoveryDocument {
 	if p == nil || !p.Enabled() {
 		return nil
@@ -578,6 +645,7 @@ func (p *Provider) DiscoveryDocument() *DiscoveryDocument {
 	}
 	_ = p.oidcProvider.Claims(&metadata)
 	return &DiscoveryDocument{
+		Name:                  p.cfg.Name,
 		Issuer:                p.cfg.Issuer,
 		AuthorizationEndpoint: endpoint.AuthURL,
 		TokenEndpoint:         endpoint.TokenURL,
@@ -590,8 +658,27 @@ func (p *Provider) DiscoveryDocument() *DiscoveryDocument {
 	}
 }
 
+// DiscoveryDocuments returns one discovery document per configured provider,
+// in config order. It is nil when authentication is disabled.
+func (a *Auth) DiscoveryDocuments() []*DiscoveryDocument {
+	if !a.Enabled() {
+		return nil
+	}
+	docs := make([]*DiscoveryDocument, 0, len(a.Providers))
+	for _, p := range a.Providers {
+		if doc := p.DiscoveryDocument(); doc != nil {
+			docs = append(docs, doc)
+		}
+	}
+	return docs
+}
+
 // ServeDiscovery writes the OIDC discovery document to w (or a 404 when
-// authentication is disabled).
+// authentication is disabled). Without a query parameter it describes the
+// built-in IdP provider; ?name=<provider> selects a specific provider by
+// name (an unknown name is a 404). ?list=1 instead returns the discovery
+// documents of ALL configured providers as a JSON array, so a client can
+// offer a choice of sign-in providers.
 func (a *Auth) ServeDiscovery(w http.ResponseWriter, r *http.Request) {
 	if !a.Enabled() {
 		w.Header().Set("Content-Type", "application/json")
@@ -600,6 +687,25 @@ func (a *Auth) ServeDiscovery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if r.URL.Query().Has("list") {
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(a.DiscoveryDocuments())
+		return
+	}
+	var provider *Provider
+	if name := r.URL.Query().Get("name"); name != "" {
+		provider = a.ProviderByName(name)
+		if provider == nil {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":"unknown OIDC provider"}`))
+			return
+		}
+	} else {
+		provider = a.IdPProvider()
+		if provider == nil && len(a.Providers) > 0 {
+			provider = a.Providers[0]
+		}
+	}
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(a.Provider.DiscoveryDocument())
+	_ = json.NewEncoder(w).Encode(provider.DiscoveryDocument())
 }

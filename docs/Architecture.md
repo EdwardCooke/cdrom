@@ -772,18 +772,28 @@ flowchart TB
 ### OIDC (UI)
 
 - **Disabled by default.** With no `auth` config the API is open. Enable it
-  with `auth.enabled: true`; `issuer`, `client_id`, and `redirect_url` are
-  then required and validated at startup.
+  with `auth.enabled: true` and configure the `auth.idp` section (the
+  built-in IdP as an OIDC provider, name fixed to `idp`); its `issuer`,
+  `client_id`, and `redirect_url` are then required and validated at startup.
+- **Multiple providers.** A presented token is accepted when ANY configured
+  provider verifies it (signature, issuer, audience, expiry); each provider
+  carries its own issuer, client, audience, subject claim, and F-14
+  role-claim mapping, so external providers (`auth.providers`, e.g. a
+  corporate IdP or two realms) can coexist with the built-in IdP. The legacy
+  `CDROM_AUTH_*` env vars fill the `auth.idp` section.
 - **Flow:** the API is a pure token verifier — it does not run the OIDC
   sign-in itself. A client (the UI, curl, an OpenAPI reference) performs the
-  OIDC authorization-code + PKCE flow against the identity provider and then
-  presents the resulting OAuth token on every request as
-  `Authorization: Bearer <token>`. `GET /api/auth/oidc` advertises the IdP's
-  discovery document (issuer, authorization/token endpoints, JWKS URI,
-  client_id, redirect_uri) so a client can start the flow; a 404 means auth
-  is disabled. The API verifies each token against the IdP's JWKS (via
-  `github.com/coreos/go-oidc/v3`) and, when `token_audience` is set, checks
-  the token's `aud` against it (otherwise against `client_id`).
+  OIDC authorization-code + PKCE flow against one of the configured identity
+  providers and then presents the resulting OAuth token on every request as
+  `Authorization: Bearer <token>`. `GET /api/auth/oidc` advertises the
+  built-in IdP provider's discovery document (issuer, authorization/token
+  endpoints, JWKS URI, client_id, redirect_uri); `?name=<provider>` selects
+  another provider and `?list=1` returns all providers' documents; a 404
+  means auth is disabled (or the named provider is unknown). The API verifies
+  each token against its provider's JWKS (via `github.com/coreos/go-oidc/v3`)
+  and, when the provider's `token_audience` is set, checks the token's `aud`
+  against it (otherwise against the provider's `client_id`). Username/password
+  logins are stamped for the built-in IdP provider.
 - **Middleware:** when enabled, every `/api/*` request (including the
   WebSocket upgrade) must carry a valid `Authorization: Bearer <token>` or it
   gets a 401 JSON response; the authenticated user is available to handlers
@@ -813,8 +823,9 @@ may do. It is a deny-by-default authorization layer evaluated in the API
 - **Roles reach a principal through three mechanisms that compose** (effective
   permissions are the union): the token's `roles` claim (the fast path for
   built-in-IdP users, F-24), a configured **JWT claim mapping**
-  (`auth.roles.role_claim` + `role_mappings` / `role_claim_as_names`, so an
-  external enterprise IdP's group claim drives roles), and stored bindings.
+  (`auth.idp.roles.role_claim` / `auth.providers[].roles.role_claim` +
+  `role_mappings` / `role_claim_as_names` — per provider, so an external
+  enterprise IdP's group claim drives roles), and stored bindings.
 - **Evaluation & caching.** Each API replica resolves a principal's roles,
   expands composition, and answers `Check` / `PermissionsFor` locally from a
   cache. The cache is invalidated by `role_change` events on the shared event
@@ -1155,9 +1166,9 @@ provider and point the API at it:
 ./bin/idp         # OIDC IdP / JWT issuer on :7104 (auto key rotation;
                   # requires the db service to be running — it stores its
                   # signing keys and auth codes there)
-# in the API's config: auth.enabled: true, auth.issuer: http://127.0.0.1:7104,
-#   auth.client_id: cdrom-ui,
-#   auth.redirect_url: http://127.0.0.1:8080/api/auth/callback
+# in the API's config: auth.enabled: true and an auth.providers entry with
+#   issuer: http://127.0.0.1:7104, client_id: cdrom-ui,
+#   redirect_url: http://127.0.0.1:8080/api/auth/callback
 # Clients sign in against the IdP (authorization-code + PKCE) and then call
 # the API with `Authorization: Bearer <access_token>`.
 ```
@@ -1224,12 +1235,12 @@ plaintext. `make certs` generates a local set.
 | Var | Meaning |
 |-----|---------|
 | `CDROM_AUTH_ENABLED` | enable OIDC Bearer verification on the UI surface (off by default; passthrough as synthetic admin) |
-| `CDROM_AUTH_ISSUER`, `CDROM_AUTH_CLIENT_ID`, `CDROM_AUTH_REDIRECT_URL`, `CDROM_AUTH_TOKEN_AUDIENCE` | OIDC verifier settings (required when enabled) |
+| `CDROM_AUTH_ISSUER`, `CDROM_AUTH_CLIENT_ID`, `CDROM_AUTH_REDIRECT_URL`, `CDROM_AUTH_TOKEN_AUDIENCE` | legacy OIDC settings filling the `auth.idp` section (required when enabled) |
 | `CDROM_AUTH_USERPASS_ENABLED` | username/password sign-in (on by default; F-24) |
 | `CDROM_AUTH_APIKEY_ENABLED`, `CDROM_AUTH_APIKEY_MAX_FAILURES`, `CDROM_AUTH_APIKEY_LOCKOUT_DURATION`, `CDROM_AUTH_APIKEY_PEPPER` | per-user API keys (F-25) |
 | `CDROM_AUTH_SERVICEACCOUNT_ENABLED`, `CDROM_AUTH_SERVICEACCOUNT_MAX_FAILURES`, `CDROM_AUTH_SERVICEACCOUNT_LOCKOUT_DURATION`, `CDROM_AUTH_SERVICEACCOUNT_PEPPER` | service accounts (F-26) |
-| `CDROM_AUTH_ROLE_CLAIM`, `CDROM_AUTH_ROLE_MAPPINGS`, `CDROM_AUTH_ROLE_CLAIM_AS_NAMES` | map an external IdP's group claim onto Cdrom roles (F-14) |
-| `CDROM_AUTH_SUBJECT_CLAIM` | the token claim the admission gate correlates on (F-28.4 S3; default `sub`) |
+| `CDROM_AUTH_ROLE_CLAIM`, `CDROM_AUTH_ROLE_MAPPINGS`, `CDROM_AUTH_ROLE_CLAIM_AS_NAMES` | map an external IdP's group claim onto Cdrom roles (F-14; `auth.idp` only) |
+| `CDROM_AUTH_SUBJECT_CLAIM` | the token claim the admission gate correlates on (F-28.4 S3; default `sub`; `auth.idp` only) |
 
 ### Job-token auth (target gRPC surface, `CDROM_GRPC_AUTH_*`)
 

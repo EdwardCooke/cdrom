@@ -2467,14 +2467,13 @@ func (s *Server) isAuthorizedApprover(ctx context.Context, user auth.User, refs 
 	for _, ro := range user.Roles {
 		effRoles[ro] = struct{}{}
 	}
-	roleClaim := s.roleClaimName()
-	if roleClaim != "" {
-		for _, cv := range user.Claims[roleClaim] {
+	for _, rc := range s.roleClaimConfigs() {
+		for _, cv := range user.Claims[rc.RoleClaim] {
 			if role := s.claimMappedRole(cv); role != "" {
 				effRoles[role] = struct{}{}
 			}
 		}
-		if vals, err := s.observedClaimValues(ctx, user.Subject, roleClaim); err == nil {
+		if vals, err := s.observedClaimValues(ctx, user.Subject, rc.RoleClaim); err == nil {
 			for _, cv := range vals {
 				if role := s.claimMappedRole(cv); role != "" {
 					effRoles[role] = struct{}{}
@@ -2547,28 +2546,38 @@ func (s *Server) distinctApprovedActors(ctx context.Context, jobID int64, step s
 	return out, nil
 }
 
-// roleClaimName returns the configured F-14 role-claim name ("" when unset or
-// the config is unavailable).
-func (s *Server) roleClaimName() string {
+// roleClaimConfigs returns the F-14 role-claim configurations of every
+// configured OIDC provider (nil when the config is unavailable). Claim
+// mapping is per-provider: a token from one provider is shaped by that
+// provider's mapping, but approval authorization looks at the actor's
+// claims generically, so every provider's mapping is consulted.
+func (s *Server) roleClaimConfigs() []config.RolesConfig {
 	if s.cfg == nil {
-		return ""
+		return nil
 	}
-	return s.cfg.Auth.Roles.RoleClaim
+	all := s.cfg.Auth.AllProviders()
+	out := make([]config.RolesConfig, 0, len(all))
+	for _, p := range all {
+		if p.Roles.RoleClaim != "" {
+			out = append(out, p.Roles)
+		}
+	}
+	return out
 }
 
-// claimMappedRole returns the role name a claim VALUE maps to under the
-// configured F-14 mapping (the explicit RoleMappings entry when present,
-// otherwise the value itself when RoleClaimAsNames is set, otherwise "").
+// claimMappedRole returns the role name a claim VALUE maps to under any of
+// the configured providers' F-14 mappings (the explicit RoleMappings entry
+// when present, otherwise the value itself when RoleClaimAsNames is set,
+// otherwise ""). The first provider (in config order) that maps the value
+// wins.
 func (s *Server) claimMappedRole(value string) string {
-	if s.cfg == nil {
-		return ""
-	}
-	roles := s.cfg.Auth.Roles
-	if role, ok := roles.RoleMappings[value]; ok {
-		return role
-	}
-	if roles.RoleClaimAsNames {
-		return value
+	for _, roles := range s.roleClaimConfigs() {
+		if role, ok := roles.RoleMappings[value]; ok {
+			return role
+		}
+		if roles.RoleClaimAsNames {
+			return value
+		}
 	}
 	return ""
 }

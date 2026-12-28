@@ -123,11 +123,11 @@ removed. `admin` is grantable only by an `admin`.
 - `internal/auth` — `User` already carries `Roles` from the token's `roles`
   claim; add the claim-mapping step (read the configured claim, map values to
   role names, append to `User.Roles`).
-- `internal/config` — an `auth.roles` section: `role_claim` (the claim to
-  read, e.g. `groups`; empty = claim mapping disabled) and `role_mappings`
-  (claim value → role name; unmapped values are ignored unless
-  `role_claim_as_names: true`, in which case each value is itself a role
-  name).
+- `internal/config` — an `auth.idp.roles` / `auth.providers[].roles` section (one per OIDC
+  provider): `role_claim` (the claim to read, e.g. `groups`; empty = claim
+  mapping disabled for that provider) and `role_mappings` (claim value →
+  role name; unmapped values are ignored unless `role_claim_as_names: true`,
+  in which case each value is itself a role name).
 - `internal/api/server.go` — enforce `authz.Check` on the relevant endpoints
   before acting; new management endpoints: `GET/POST /api/roles`,
   `GET/PUT/DELETE /api/roles/{name}`, `GET/POST /api/role-bindings`,
@@ -158,9 +158,9 @@ removed. `admin` is grantable only by an `admin`.
 - [x] A pipeline-scoped binding grants the role's resource-scoped permissions
       only for that pipeline (trigger on pipeline X succeeds, on pipeline Y
       403s); platform-wide permissions are never granted by a scoped binding.
-- [x] With `auth.roles.role_claim` set, a token whose claim carries a mapped
-      value is authorized as the mapped role — including tokens from an
-      external IdP that Cdrom's user directory knows nothing about.
+- [x] With `auth.idp.roles.role_claim` / `auth.providers[].roles.role_claim` set, a token whose claim
+  carries a mapped value is authorized as the mapped role — including tokens
+  from an external IdP that Cdrom's user directory knows nothing about.
 - [x] Delegation: a non-admin cannot grant a role they do not hold, cannot
       grant a wider scope than they hold, and `admin` is grantable only by an
       admin. (A role reached only by composition does not let a principal
@@ -213,7 +213,7 @@ engine is still wired in but bypassed).
   request. Stored bindings and claim mapping cover the rest: external-IdP
   users, service accounts (F-26), and scoped grants. The mechanisms compose —
   a principal can have token-stamped and bound roles at once.
-- **Claim mapping is config, not data.** `auth.roles.role_claim` +
+- **Claim mapping is config, not data.** `auth.idp.roles.role_claim` / `auth.providers[].roles.role_claim` +
   `role_mappings` are deployment config (env/config file), so an enterprise
   points Cdrom at its IdP's group claim without per-group database rows; the
   mapping is static and reviewed with the rest of the config.

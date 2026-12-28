@@ -69,8 +69,14 @@ func approvalTestServer(t *testing.T, user auth.User, db *fakeApprovalDB, gateRe
 		ApprovalApprovers: gateRefs, ApprovalQuorum: quorum,
 	}}}, nil)
 	svc.SetLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
-	svc.SetConfig(&config.Config{Auth: config.AuthConfig{Roles: config.RolesConfig{
-		RoleClaim: "team", RoleMappings: map[string]string{"lead": "lead"},
+	svc.SetConfig(&config.Config{Auth: config.AuthConfig{Providers: []config.OIDCProviderConfig{
+		{
+			Name: "default",
+			Roles: config.RolesConfig{
+				RoleClaim:    "team",
+				RoleMappings: map[string]string{"lead": "lead"},
+			},
+		},
 	}}})
 	svc.SetAuthz(authz.New(&staticRoleSource{roles: []authz.Role{{
 		Name: authz.RoleOperator, BuiltIn: true,

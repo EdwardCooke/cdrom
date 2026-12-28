@@ -16,14 +16,15 @@ import (
 	"cdrom/internal/config"
 )
 
-// Provider wraps an OIDC identity provider: it performs discovery, builds the
-// authorization redirect (with PKCE), exchanges the callback code for a
+// Provider wraps ONE OIDC identity provider: it performs discovery, builds
+// the authorization redirect (with PKCE), exchanges the callback code for a
 // validated ID token, and verifies the OAuth token a client presents to the
-// API.
+// API. An Auth bundle holds one Provider per configured provider
+// (config.AuthConfig.Providers) and accepts a token from any of them.
 type Provider struct {
 	oidcProvider *oidc.Provider
 	verifier     *oidc.IDTokenVerifier
-	cfg          config.AuthConfig
+	cfg          config.OIDCProviderConfig
 	httpClient   *http.Client
 	// audiences are the audience values accepted on a presented token. When
 	// empty the verifier's built-in client_id check is used (the token's aud
@@ -36,14 +37,14 @@ type Provider struct {
 // provider. It makes a network call to fetch the provider's metadata and
 // signing keys. It uses the default HTTP client; use NewProviderWithClient to
 // talk to an IdP that serves TLS.
-func NewProvider(ctx context.Context, cfg config.AuthConfig) (*Provider, error) {
+func NewProvider(ctx context.Context, cfg config.OIDCProviderConfig) (*Provider, error) {
 	return NewProviderWithClient(ctx, cfg, nil)
 }
 
 // NewProviderWithClient is NewProvider with an explicit HTTP client, used to
 // reach an IdP that serves TLS (the client must trust the IdP's CA). A nil
 // client falls back to the default.
-func NewProviderWithClient(ctx context.Context, cfg config.AuthConfig, httpClient *http.Client) (*Provider, error) {
+func NewProviderWithClient(ctx context.Context, cfg config.OIDCProviderConfig, httpClient *http.Client) (*Provider, error) {
 	if httpClient == nil {
 		httpClient = http.DefaultClient
 	}
@@ -69,9 +70,18 @@ func NewProviderWithClient(ctx context.Context, cfg config.AuthConfig, httpClien
 	}, nil
 }
 
+// Name returns the provider's configured name (unique within the auth
+// config's provider list).
+func (p *Provider) Name() string {
+	if p == nil {
+		return ""
+	}
+	return p.cfg.Name
+}
+
 // audiencesFromConfig returns the audience values accepted on a presented
 // token: the configured TokenAudience when set, otherwise the client_id.
-func audiencesFromConfig(cfg config.AuthConfig) []string {
+func audiencesFromConfig(cfg config.OIDCProviderConfig) []string {
 	if cfg.TokenAudience != "" {
 		return []string{cfg.TokenAudience}
 	}

@@ -105,12 +105,14 @@ db:
 # OIDC authentication for the API's UI-facing HTTP surface and its WebSocket
 # endpoint. Disabled by default: when enabled is false (or unset) the API is
 # open and no identity provider is required. When enabled, the API is a pure
-# token verifier: a client signs in against the identity provider via the
-# authorization-code + PKCE flow (issuer/client_id/redirect_url) and then
-# presents the resulting OAuth token on every request as
-# `Authorization: Bearer <token>`. The API verifies the token against the
-# IdP's JWKS — there is no session cookie. GET /api/auth/oidc advertises the
-# IdP's discovery document so a client can start the flow.
+# token verifier: a client signs in against the built-in IdP (auth.idp) or
+# one of the external OIDC providers (auth.providers) via the
+# authorization-code + PKCE flow and then presents the resulting OAuth token
+# on every request as `Authorization: Bearer <token>`. The API verifies the
+# token against the provider's JWKS — there is no session cookie. GET
+# /api/auth/oidc advertises the built-in IdP's discovery document
+# (?name=<name> selects another provider, ?list=1 returns all) so a client
+# can start the flow.
 #
 # userpass_enabled (default: true) turns on username/password authentication:
 # the API exposes unauthenticated POST /api/login and POST /api/register
@@ -135,37 +137,76 @@ db:
 #  #  max_failures: 5        # failed attempts that lock a user out (0 = never)
 #  #  lockout_duration: 1h   # how long a lockout lasts (0 = until an admin resets it)
 #  #  pepper: ""             # optional secret mixed into the key's hash
-#  issuer: https://accounts.example.com/realms/cdrom
-#  client_id: cdrom-ui
-#  redirect_url: http://localhost:8080/api/auth/callback
-#  # scopes: [openid, profile, email]   # defaults to these when omitted
-#  # Audience accepted on verified tokens. When set, the verifier checks the
-#  # token's aud against this value; when empty it checks against client_id.
-#  # token_audience: cdrom-api
 #
-#  # Role-based access control (F-14). RBAC is enforced whenever auth is
-#  # enabled: a request is allowed only if the caller's roles grant the
-#  # required permission (with a scope that covers the target resource). Roles
-#  # reach a principal through the token's roles claim (stamped by the built-in
-#  # IdP), the claim mapping below, and stored role bindings (managed via
-#  # /api/roles and /api/role-bindings).
-#  #
-#  # JWT claim mapping: read a configurable claim from a token from ANY IdP
-#  # (including an external enterprise IdP) and map its values to role names,
-#  # so group membership in the corporate IdP drives Cdrom roles without
-#  # Cdrom's user directory knowing the user at all. When role_claim is empty,
-#  # claim mapping is disabled.
-#  #roles:
-#  #  # The token claim to read (e.g. "groups", "roles", or "scope").
-#  #  role_claim: groups
-#  #  # Map a claim value to a role name (unmapped values are ignored unless
-#  #  # role_claim_as_names is true).
-#  #  role_mappings:
-#  #    platform-ops: operator
-#  #    platform-admins: admin
-#  #  # Treat each claim value as a role name directly (in addition to any
-#  #  # role_mappings).
-#  #  role_claim_as_names: false
+#  # BUILT-IN IdP PROVIDER (auth.idp): the OIDC face of the local IdP
+#  # (cmd/idp, below). Its name is fixed to "idp". GET /api/auth/oidc
+#  # describes it by default, and username/password logins are stamped for
+#  # it. Required when enabled. (The legacy CDROM_AUTH_* env vars fill this
+#  # section; external providers are configured only in auth.providers.)
+#  #idp:
+#  #  issuer: http://127.0.0.1:7104
+#  #  client_id: cdrom-ui
+#  #  redirect_url: http://localhost:8080/api/auth/callback
+#  #  # scopes: [openid, profile, email]   # defaults to these when omitted
+#  #  # Audience accepted on verified tokens. When set, the verifier checks
+#  #  # the token's aud against this value; when empty it checks against
+#  #  # client_id.
+#  #  token_audience: cdrom-api
+#  #  # The token claim read for the principal's subject (default "sub";
+#  #  # e.g. "preferred_username" for a corporate IdP).
+#  #  subject_claim: preferred_username
+#  #  # JWT claim mapping (F-14): read a configurable claim from a token
+#  #  # from this provider and map its values to role names, so group
+#  #  # membership in the corporate IdP drives Cdrom roles without Cdrom's
+#  #  # user directory knowing the user at all. When role_claim is empty,
+#  #  # claim mapping is disabled for this provider.
+#  #  roles:
+#  #    # The token claim to read (e.g. "groups", "roles", or "scope").
+#  #    role_claim: groups
+#  #    # Map a claim value to a role name (unmapped values are ignored
+#  #    # unless role_claim_as_names is true).
+#  #    role_mappings:
+#  #      platform-ops: operator
+#  #      platform-admins: admin
+#  #    # Treat each claim value as a role name directly (in addition to
+#  #    # any role_mappings).
+#  #    role_claim_as_names: false
+#
+#  # EXTERNAL OIDC PROVIDERS (auth.providers): an ordered ARRAY of identity
+#  # providers beyond the built-in IdP. A presented token is accepted when
+#  # ANY provider verifies it; each provider carries its own issuer, client,
+#  # audience, subject claim, and role-claim mapping, so a corporate IdP (or
+#  # two realms) can coexist with the built-in IdP. Select one with
+#  # GET /api/auth/oidc?name=<name>; ?list=1 returns all providers.
+#  #providers:
+#  #  - name: corp
+#  #    issuer: https://accounts.example.com/realms/cdrom
+#  #    client_id: cdrom-ui
+#  #    redirect_url: http://localhost:8080/api/auth/callback
+#  #    # scopes: [openid, profile, email]   # defaults to these when omitted
+#  #    # Audience accepted on verified tokens. When set, the verifier checks
+#  #    # the token's aud against this value; when empty it checks against
+#  #    # client_id.
+#  #    token_audience: cdrom-api
+#  #    # The token claim read for the principal's subject (default "sub";
+#  #    # e.g. "preferred_username" for a corporate IdP).
+#  #    subject_claim: preferred_username
+#  #    # JWT claim mapping (F-14): read a configurable claim from a token
+#  #    # from this provider and map its values to role names, so group
+#  #    # membership in the corporate IdP drives Cdrom roles without Cdrom's
+#  #    # user directory knowing the user at all. When role_claim is empty,
+#  #    # claim mapping is disabled for this provider.
+#  #    roles:
+#  #      # The token claim to read (e.g. "groups", "roles", or "scope").
+#  #      role_claim: groups
+#  #      # Map a claim value to a role name (unmapped values are ignored
+#  #      # unless role_claim_as_names is true).
+#  #      role_mappings:
+#  #        platform-ops: operator
+#  #        platform-admins: admin
+#  #      # Treat each claim value as a role name directly (in addition to
+#  #      # any role_mappings).
+#  #      role_claim_as_names: false
 
 # Local OIDC identity provider (used by the idp binary, cmd/idp). It acts as a
 # JWT issuer for the API's OIDC authentication. It serves the standard OIDC
@@ -181,9 +222,9 @@ db:
 # on the IdP's local filesystem. This makes the IdP horizontally scalable:
 # multiple IdP replicas share the same keys, codes, and users and can run
 # behind a load balancer. The IdP therefore requires the db service to be
-# running. Point the API's auth.issuer at this IdP's HTTP address (default
-# 127.0.0.1:7104) and the API's idp_grpc_address at its gRPC address (default
-# 127.0.0.1:7106).
+# running. Point the API's auth.idp.issuer at this IdP's HTTP address
+# (default 127.0.0.1:7104) and the API's idp_grpc_address at its gRPC
+# address (default 127.0.0.1:7106).
 #
 # The IdP's gRPC surface (job-token minting and user management) is reached
 # only by the API, which authenticates with its mTLS client certificate when the

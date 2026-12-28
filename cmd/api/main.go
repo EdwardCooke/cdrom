@@ -226,20 +226,18 @@ func main() {
 		apiServer.SetAuthz(authzEngine, true)
 	}
 	if cfg.Auth.UserPassEnabled {
-		// The OIDC issuer the API's verifier checks on a presented token
-		// (auth.issuer, falling back to the default IdP address). It is passed
-		// to the IdP so a login token is stamped with an issuer the API will
-		// accept.
-		idpBase := cfg.Auth.Issuer
+		// Login tokens are stamped for the built-in IdP provider (auth.idp):
+		// its issuer (falling back to the default IdP address) and its
+		// audience (token_audience when set, else client_id) are passed to
+		// the IdP so a login token is stamped with an issuer/audience the
+		// API's verifier will accept.
+		idpBase := cfg.Auth.IdP.Issuer
 		if idpBase == "" {
 			idpBase = config.DefaultIdPAddress
 		}
-		// The audience the API's OIDC verifier checks on a presented token
-		// (token_audience when set, else client_id). It is passed to the IdP
-		// so a login token is stamped with an audience the API will accept.
-		audience := cfg.Auth.TokenAudience
+		audience := cfg.Auth.IdP.TokenAudience
 		if audience == "" {
-			audience = cfg.Auth.ClientID
+			audience = cfg.Auth.IdP.ClientID
 		}
 		apiServer.SetUserPassClient(api.NewUserPassClient(idpClient, audience, idpBase))
 	}

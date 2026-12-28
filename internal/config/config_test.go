@@ -444,6 +444,171 @@ grpc_auth:
 	}
 }
 
+// TestAuthProvidersFromFile verifies the auth.idp section and the
+// auth.providers array: the idp section becomes the built-in IdP provider
+// (name fixed to "idp"), each array entry becomes one OIDCProviderConfig
+// (with its own issuer/client/roles), and unnamed entries get deterministic
+// names.
+func TestAuthProvidersFromFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	content := `
+auth:
+  enabled: true
+  idp:
+    issuer: http://127.0.0.1:7104
+    client_id: cdrom-local
+    redirect_url: http://localhost:8080/api/auth/callback
+  providers:
+    - name: corp
+      issuer: https://idp.corp.example/realms/cdrom
+      client_id: cdrom-ui
+      redirect_url: http://localhost:8080/api/auth/callback
+      token_audience: cdrom-api
+      subject_claim: preferred_username
+      roles:
+        role_claim: groups
+        role_mappings:
+          platform-ops: operator
+        role_claim_as_names: true
+    - issuer: https://second.example
+      client_id: second-client
+      redirect_url: http://localhost:8080/api/auth/callback
+`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	cfg, err := LoadWithFile(path)
+	if err != nil {
+		t.Fatalf("LoadWithFile: %v", err)
+	}
+	if cfg.Auth.IdP.Name != "idp" || cfg.Auth.IdP.Issuer != "http://127.0.0.1:7104" ||
+		cfg.Auth.IdP.ClientID != "cdrom-local" {
+		t.Errorf("IdP provider = %+v, want fixed-name idp provider", cfg.Auth.IdP)
+	}
+	if len(cfg.Auth.Providers) != 2 {
+		t.Fatalf("Providers = %d, want 2", len(cfg.Auth.Providers))
+	}
+	corp := cfg.Auth.Providers[0]
+	if corp.Name != "corp" || corp.Issuer != "https://idp.corp.example/realms/cdrom" ||
+		corp.ClientID != "cdrom-ui" || corp.TokenAudience != "cdrom-api" ||
+		corp.SubjectClaim != "preferred_username" {
+		t.Errorf("corp provider = %+v, want corp provider", corp)
+	}
+	if corp.Roles.RoleClaim != "groups" || corp.Roles.RoleMappings["platform-ops"] != "operator" ||
+		!corp.Roles.RoleClaimAsNames {
+		t.Errorf("corp roles = %+v, want groups mapping", corp.Roles)
+	}
+	second := cfg.Auth.Providers[1]
+	if second.Name != "provider-1" || second.Issuer != "https://second.example" || second.ClientID != "second-client" {
+		t.Errorf("second provider = %+v, want unnamed provider-1", second)
+	}
+	all := cfg.Auth.AllProviders()
+	if len(all) != 3 || all[0].Name != "idp" || all[1].Name != "corp" || all[2].Name != "provider-1" {
+		t.Errorf("AllProviders = %+v, want [idp corp provider-1]", all)
+	}
+	if _, ok := cfg.Auth.ProviderByName("idp"); !ok {
+		t.Error("ProviderByName(idp) not found")
+	}
+	if _, ok := cfg.Auth.ProviderByName("provider-1"); !ok {
+		t.Error("ProviderByName(provider-1) not found")
+	}
+	if _, ok := cfg.Auth.ProviderByName("nope"); ok {
+		t.Error("ProviderByName(nope) found, want missing")
+	}
+}
+
+// TestAuthProvidersValidation verifies the enabled-auth invariants: the
+// built-in IdP provider must be complete, external providers must be
+// complete with unique names (none shadowing "idp").
+func TestAuthProvidersValidation(t *testing.T) {
+	load := func(content string) error {
+		path := filepath.Join(t.TempDir(), "config.yaml")
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatalf("write config: %v", err)
+		}
+		_, err := LoadWithFile(path)
+		return err
+	}
+	idp := "  idp:\n    issuer: http://127.0.0.1:7104\n    client_id: cdrom-ui\n    redirect_url: http://x/cb\n"
+	if err := load("auth:\n  enabled: true\n"); err == nil {
+		t.Error("enabled with no idp section: expected error")
+	}
+	if err := load("auth:\n  enabled: true\n" + idp + "  providers:\n    - name: a\n      client_id: x\n      redirect_url: http://x/cb\n"); err == nil {
+		t.Error("provider missing issuer: expected error")
+	}
+	if err := load("auth:\n  enabled: true\n" + idp + "  providers:\n    - name: dup\n      issuer: http://a\n      client_id: x\n      redirect_url: http://x/cb\n    - name: dup\n      issuer: http://b\n      client_id: y\n      redirect_url: http://x/cb\n"); err == nil {
+		t.Error("duplicate provider names: expected error")
+	}
+	if err := load("auth:\n  enabled: true\n" + idp + "  providers:\n    - name: idp\n      issuer: http://a\n      client_id: x\n      redirect_url: http://x/cb\n"); err == nil {
+		t.Error("provider shadowing idp: expected error")
+	}
+	// Disabled auth tolerates an empty provider list.
+	if err := load("auth:\n  enabled: false\n"); err != nil {
+		t.Errorf("disabled with no providers: unexpected error %v", err)
+	}
+}
+
+// TestAuthProvidersLegacyEnv verifies the legacy CDROM_AUTH_* env vars fill
+// the built-in IdP provider (auth.idp), leaving external providers alone.
+func TestAuthProvidersLegacyEnv(t *testing.T) {
+	t.Setenv("CDROM_AUTH_ENABLED", "true")
+	t.Setenv("CDROM_AUTH_ISSUER", "https://env.example")
+	t.Setenv("CDROM_AUTH_CLIENT_ID", "env-client")
+	t.Setenv("CDROM_AUTH_REDIRECT_URL", "http://localhost:8080/api/auth/callback")
+	t.Setenv("CDROM_AUTH_TOKEN_AUDIENCE", "env-aud")
+	t.Setenv("CDROM_AUTH_SUBJECT_CLAIM", "preferred_username")
+	t.Setenv("CDROM_AUTH_ROLE_CLAIM", "groups")
+	t.Setenv("CDROM_AUTH_ROLE_CLAIM_AS_NAMES", "true")
+	t.Setenv("CDROM_AUTH_ROLE_MAPPINGS", "ops=operator,view=viewer")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.Auth.Providers) != 0 {
+		t.Fatalf("Providers = %d, want 0 (env fills only the IdP provider)", len(cfg.Auth.Providers))
+	}
+	p := cfg.Auth.IdP
+	if p.Name != "idp" || p.Issuer != "https://env.example" || p.ClientID != "env-client" ||
+		p.TokenAudience != "env-aud" || p.SubjectClaim != "preferred_username" {
+		t.Errorf("IdP provider = %+v", p)
+	}
+	if p.Roles.RoleClaim != "groups" || !p.Roles.RoleClaimAsNames ||
+		p.Roles.RoleMappings["ops"] != "operator" || p.Roles.RoleMappings["view"] != "viewer" {
+		t.Errorf("IdP roles = %+v", p.Roles)
+	}
+
+	// With a file-defined idp section and external providers, the env vars
+	// overlay only the IdP provider.
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	content := `
+auth:
+  enabled: true
+  idp:
+    issuer: https://file-idp.example
+    client_id: file-idp-client
+    redirect_url: http://localhost:8080/api/auth/callback
+  providers:
+    - name: corp
+      issuer: https://corp.example
+      client_id: corp-client
+      redirect_url: http://localhost:8080/api/auth/callback
+`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	cfg, err = LoadWithFile(path)
+	if err != nil {
+		t.Fatalf("LoadWithFile: %v", err)
+	}
+	if cfg.Auth.IdP.Issuer != "https://env.example" || cfg.Auth.IdP.Name != "idp" {
+		t.Errorf("IdP = %+v, want env-overlaid idp", cfg.Auth.IdP)
+	}
+	if len(cfg.Auth.Providers) != 1 || cfg.Auth.Providers[0].Issuer != "https://corp.example" {
+		t.Errorf("Providers = %+v, want untouched corp provider", cfg.Auth.Providers)
+	}
+}
+
 func TestParseFlags(t *testing.T) {
 	got, err := ParseFlags([]string{"--config-file", "cfg.yaml"})
 	if err != nil {

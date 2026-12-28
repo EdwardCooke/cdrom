@@ -106,13 +106,17 @@ func jwksJSON(pub *rsa.PublicKey, kid string) string {
 	return string(b)
 }
 
-// testAuthConfig returns a complete, enabled auth config pointing at idp.
+// testAuthConfig returns a complete, enabled auth config whose built-in
+// IdP provider points at idp.
 func testAuthConfig(idp *fakeIDP) config.AuthConfig {
 	return config.AuthConfig{
-		Enabled:     true,
-		Issuer:      idp.issuer,
-		ClientID:    "test-client",
-		RedirectURL: "http://localhost:8080/api/auth/callback",
+		Enabled: true,
+		IdP: config.OIDCProviderConfig{
+			Name:        "idp",
+			Issuer:      idp.issuer,
+			ClientID:    "test-client",
+			RedirectURL: "http://localhost:8080/api/auth/callback",
+		},
 	}
 }
 
@@ -249,6 +253,135 @@ func TestDiscoveryDocument(t *testing.T) {
 	}
 }
 
+// TestMultiProviderMiddleware verifies a token from ANY configured provider
+// (built-in IdP or external) authenticates, and each provider's own claim
+// mapping shapes the user.
+func TestMultiProviderMiddleware(t *testing.T) {
+	idp := newFakeIDP(t)
+	second := newFakeIDP(t)
+	cfg := config.AuthConfig{
+		Enabled: true,
+		IdP: config.OIDCProviderConfig{
+			Name:        "idp",
+			Issuer:      idp.issuer,
+			ClientID:    "idp-client",
+			RedirectURL: "http://localhost:8080/api/auth/callback",
+			Roles:       config.RolesConfig{RoleClaim: "groups", RoleMappings: map[string]string{"ops": "operator"}},
+		},
+		Providers: []config.OIDCProviderConfig{
+			{
+				Name:        "second",
+				Issuer:      second.issuer,
+				ClientID:    "second-client",
+				RedirectURL: "http://localhost:8080/api/auth/callback",
+				Roles:       config.RolesConfig{RoleClaim: "teams", RoleMappings: map[string]string{"eng": "engineer"}},
+			},
+		},
+	}
+	a, err := New(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("auth.New: %v", err)
+	}
+	if len(a.Providers) != 2 {
+		t.Fatalf("Providers = %d, want 2", len(a.Providers))
+	}
+	var got User
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = UserFromContext(r.Context())
+	})
+	h := a.Middleware(next)
+
+	serve := func(token string) int {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	// Second provider's token, with its own claim mapping.
+	token := signTokenWithClaims(t, second, "second-user", "second-client", map[string]any{
+		"teams": []string{"eng"},
+	})
+	if code := serve(token); code != http.StatusOK {
+		t.Fatalf("second-provider token: status = %d, want 200", code)
+	}
+	if got.Subject != "second-user" || !got.HasRole("engineer") {
+		t.Errorf("user = %+v, want second-user with engineer role", got)
+	}
+
+	// IdP provider's token still works.
+	token = signTokenWithClaims(t, idp, "idp-user", "idp-client", map[string]any{
+		"groups": []string{"ops"},
+	})
+	if code := serve(token); code != http.StatusOK {
+		t.Fatalf("idp-provider token: status = %d, want 200", code)
+	}
+	if got.Subject != "idp-user" || !got.HasRole("operator") {
+		t.Errorf("user = %+v, want idp-user with operator role", got)
+	}
+
+	// A token signed by neither provider is rejected.
+	token = signTestToken(t, idp, "ghost", "second-client", time.Hour)
+	if code := serve(token); code != http.StatusUnauthorized {
+		t.Errorf("cross-provider token: status = %d, want 401", code)
+	}
+}
+
+// TestDiscoveryMultipleProviders verifies the discovery endpoint: default =
+// the built-in IdP provider, ?name= selects a provider, ?list=1 returns all
+// documents.
+func TestDiscoveryMultipleProviders(t *testing.T) {
+	idp := newFakeIDP(t)
+	second := newFakeIDP(t)
+	cfg := config.AuthConfig{
+		Enabled: true,
+		IdP:     config.OIDCProviderConfig{Name: "idp", Issuer: idp.issuer, ClientID: "idp-client", RedirectURL: "http://localhost:8080/api/auth/callback"},
+		Providers: []config.OIDCProviderConfig{
+			{Name: "second", Issuer: second.issuer, ClientID: "second-client", RedirectURL: "http://localhost:8080/api/auth/callback"},
+		},
+	}
+	a, err := New(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("auth.New: %v", err)
+	}
+	decode := func(target any, path string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		a.ServeDiscovery(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, want 200 (%s)", path, rec.Code, rec.Body.String())
+		}
+		if err := json.NewDecoder(rec.Body).Decode(target); err != nil {
+			t.Fatalf("%s: decode: %v", path, err)
+		}
+	}
+
+	var def DiscoveryDocument
+	decode(&def, "/api/auth/oidc")
+	if def.Name != "idp" || def.Issuer != idp.issuer || def.ClientID != "idp-client" {
+		t.Errorf("default discovery = %+v, want idp provider", def)
+	}
+
+	var selected DiscoveryDocument
+	decode(&selected, "/api/auth/oidc?name=second")
+	if selected.Name != "second" || selected.Issuer != second.issuer || selected.ClientID != "second-client" {
+		t.Errorf("named discovery = %+v, want second", selected)
+	}
+
+	var all []DiscoveryDocument
+	decode(&all, "/api/auth/oidc?list=1")
+	if len(all) != 2 || all[0].Name != "idp" || all[1].Name != "second" {
+		t.Errorf("listed discovery = %+v, want [idp second]", all)
+	}
+
+	rec := httptest.NewRecorder()
+	a.ServeDiscovery(rec, httptest.NewRequest(http.MethodGet, "/api/auth/oidc?name=nope", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("unknown provider: status = %d, want 404", rec.Code)
+	}
+}
+
 func TestNewPKCEStateRoundTrip(t *testing.T) {
 	state, verifier := NewPKCEState()
 	if verifier == "" {
@@ -276,7 +409,7 @@ func TestCodeChallenge(t *testing.T) {
 
 func TestAuthURL(t *testing.T) {
 	idp := newFakeIDP(t)
-	p, err := NewProvider(context.Background(), testAuthConfig(idp))
+	p, err := NewProvider(context.Background(), testAuthConfig(idp).IdP)
 	if err != nil {
 		t.Fatalf("NewProvider: %v", err)
 	}

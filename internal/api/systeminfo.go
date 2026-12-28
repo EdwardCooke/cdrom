@@ -67,26 +67,33 @@ func (s *Server) systemInfo(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// describeRoleClaimMapping returns the JWT claim-mapping configuration (F-14):
-// the token claim read for role mapping, the claim-value → role-name mappings,
-// and whether claim values are treated as role names directly. This is
-// deployment config (env/config file), so it is READ-ONLY here — the UI shows
-// it for transparency; changing it is a deployment concern. It is derived from
-// the API's own config, so it is always present (never a null segment).
-func (s *Server) describeRoleClaimMapping() map[string]any {
+// describeRoleClaimMapping returns the JWT claim-mapping configurations
+// (F-14), one per configured OIDC provider: the provider name, the token
+// claim read for role mapping, the claim-value → role-name mappings, and
+// whether claim values are treated as role names directly. This is
+// deployment config (env/config file), so it is READ-ONLY here — the UI
+// shows it for transparency; changing it is a deployment concern. It is
+// derived from the API's own config, so it is always present (never a null
+// segment).
+func (s *Server) describeRoleClaimMapping() []map[string]any {
 	if s.cfg == nil {
-		return map[string]any{"role_claim": "", "role_mappings": map[string]string{}, "role_claim_as_names": false}
+		return []map[string]any{}
 	}
-	roles := s.cfg.Auth.Roles
-	mappings := roles.RoleMappings
-	if mappings == nil {
-		mappings = map[string]string{}
+	all := s.cfg.Auth.AllProviders()
+	out := make([]map[string]any, 0, len(all))
+	for _, p := range all {
+		mappings := p.Roles.RoleMappings
+		if mappings == nil {
+			mappings = map[string]string{}
+		}
+		out = append(out, map[string]any{
+			"name":                p.Name,
+			"role_claim":          p.Roles.RoleClaim,
+			"role_mappings":       mappings,
+			"role_claim_as_names": p.Roles.RoleClaimAsNames,
+		})
 	}
-	return map[string]any{
-		"role_claim":          roles.RoleClaim,
-		"role_mappings":       mappings,
-		"role_claim_as_names": roles.RoleClaimAsNames,
-	}
+	return out
 }
 
 // describePipelineSourceSegment returns the pipeline-source refresh policy

@@ -438,7 +438,7 @@ make build
 ./bin/agent      # registers with the api, watches for jobs
 ```
 
-For auth also run `./bin/idp` and point the API's `auth.issuer` at
+For auth also run `./bin/idp` and set `auth.idp.issuer` to
 `http://127.0.0.1:7104`. Username/password sign-in is on by default: register
 the first user (`POST /api/register` → `admin`) and sign in with
 `POST /api/login`. Identification is by **username** (the unique login
