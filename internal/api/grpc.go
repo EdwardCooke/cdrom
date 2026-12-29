@@ -1075,6 +1075,21 @@ func (s *GRPCServer) StartJobExecution(ctx context.Context, req *apipb.StartJobE
 	if err != nil {
 		return nil, err
 	}
+	// Announce the pending→running flip: the Database start transaction
+	// flips the job row, but no status report follows until the worker
+	// finishes (its ReportRunning only updates the execution, and the
+	// scheduler's job-status loop only re-derives already-running jobs) —
+	// without this the UIs would sit on "pending" until the job ended.
+	// Fan out locally AND append to the shared event log (F-23), exactly
+	// like ReportJobStatus does for its transitions.
+	s.publish(Event{
+		Type:        EventJobStatus,
+		JobID:       req.GetJobId(),
+		Status:      jobStatusName(job.GetStatus()),
+		Attempt:     job.GetAttempt(),
+		MaxAttempts: job.GetMaxAttempts(),
+	})
+	s.publishJobStatus(ctx, req.GetJobId(), job.GetStatus(), job.GetAttempt(), job.GetMaxAttempts())
 	token := s.mintJobTokenForAgent(ctx, job, req.GetAgentName())
 	if token == "" {
 		// Minting failed (IdP outage): the execution EXISTS (recorded above)
