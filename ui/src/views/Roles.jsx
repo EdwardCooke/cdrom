@@ -1,5 +1,5 @@
-import React, {useEffect, useState} from 'react';
-import {Banner, Button, Checkbox, TextInput} from '@primer/react';
+import React, {useEffect, useRef, useState} from 'react';
+import {Banner, Button, TextInput} from '@primer/react';
 import {SelectPicker} from '../components/SelectPicker';
 import {TransferPicker} from '../components/TransferPicker';
 import {pipelineId, pipelineName} from '../lib/pipeline';
@@ -37,13 +37,34 @@ const rolePipelineIds = role => {
   return Array.isArray(raw) ? raw : [];
 };
 
-// A friendly label for a permission, derived from its namespaced name
-// (e.g. "pipelines.can-view" → "Pipelines · can view").
-function permissionLabel(permission) {
-  const [area, action] = permission.split('.');
-  const areaLabel = area ? area.charAt(0).toUpperCase() + area.slice(1).replace(/-/g, ' ') : permission;
-  const actionLabel = action ? action.replace(/^can-/, '').replace(/-/g, ' ') : '';
-  return actionLabel ? `${areaLabel} · ${actionLabel}` : areaLabel;
+// Humanizes a permission area ("service-accounts" → "Service accounts").
+function areaLabel(area) {
+  return area ? area.charAt(0).toUpperCase() + area.slice(1).replace(/-/g, ' ') : '';
+}
+
+// The action part of a permission, for display inside its category's
+// dropdown ("pipelines.can-view" → "view"); the category header already
+// names the area, so repeating it in every option would be noise.
+function permissionActionLabel(permission) {
+  const [, action] = permission.split('.');
+  return action ? action.replace(/^can-/, '').replace(/-/g, ' ') : permission;
+}
+
+// Groups permissions by their area prefix ("service-accounts.can-view" →
+// the "service-accounts" category), areas alphabetical and permissions
+// alphabetical within each area.
+function permissionCategories(permissions) {
+  const byArea = new Map();
+  for (const permission of [...permissions].sort((a, b) => a.localeCompare(b))) {
+    const area = permission.split('.')[0] || permission;
+    if (!byArea.has(area)) byArea.set(area, []);
+    byArea.get(area).push(permission);
+  }
+  return [...byArea.entries()].map(([area, areaPermissions]) => ({
+    area,
+    label: areaLabel(area),
+    permissions: areaPermissions,
+  }));
 }
 
 function RoleForm({existing, allPermissions, allRoles, allPipelines, onSaved, onCancel}) {
@@ -59,9 +80,24 @@ function RoleForm({existing, allPermissions, allRoles, allPipelines, onSaved, on
   const [pipelineIds, setPipelineIds] = useState(initialRole ? rolePipelineIds(initialRole).map(String) : []);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  // The parent mounts the form before the role list resolves
+  // (existing=null), so seed the form state once the real role arrives.
+  const seededRole = useRef(initialRole ? roleName(initialRole) : null);
+  useEffect(() => {
+    if (!existing || seededRole.current === roleName(existing)) return;
+    seededRole.current = roleName(existing);
+    setPermissions(rolePermissions(existing));
+    setIncludes(roleIncludes(existing));
+  }, [existing]);
 
-  function toggle(list, setList, value) {
-    setList(current => (current.includes(value) ? current.filter(item => item !== value) : [...current, value]));
+  // Replaces one category's selection wholesale (its dropdown's onChange):
+  // drop the category's current grants, then add the newly chosen ones in
+  // catalog order.
+  function setCategoryPermissions(category, chosen) {
+    setPermissions(current => [
+      ...current.filter(permission => !category.permissions.includes(permission)),
+      ...category.permissions.filter(permission => chosen.includes(permission)),
+    ]);
   }
 
   async function submit(event) {
@@ -113,7 +149,7 @@ function RoleForm({existing, allPermissions, allRoles, allPipelines, onSaved, on
               : "A role is a named set of permissions; a principal's effective permissions are the union of its roles."}
           </p>
         </div>
-        <Button onClick={onCancel} disabled={submitting}>Cancel</Button>
+        <Button onClick={onCancel} disabled={submitting}>{existing ? 'Back' : 'Cancel'}</Button>
       </div>
 
       {error && <Banner variant="critical" title={error} onDismiss={() => setError('')}/>}
@@ -132,16 +168,26 @@ function RoleForm({existing, allPermissions, allRoles, allPipelines, onSaved, on
 
       <div className="field">
         <label>Permissions</label>
-        <div className="permission-grid">
-          {allPermissions.map(permission => (
-            <label className="permission-checkbox" key={permission} title={permission}>
-              <Checkbox
-                checked={permissions.includes(permission)}
-                onChange={() => toggle(permissions, setPermissions, permission)}
+        <div className="permission-categories">
+          {permissionCategories(allPermissions).map(category => (
+            <div className="permission-category-row" key={category.area}>
+              <span className="permission-category-name" id={`permission-category-${category.area}`}>
+                {category.label}
+              </span>
+              <SelectPicker
+                aria-labelledby={`permission-category-${category.area}`}
+                multiple
                 disabled={builtIn}
+                placeholder="None selected"
+                value={category.permissions.filter(permission => permissions.includes(permission))}
+                onChange={event => setCategoryPermissions(category, event.target.value)}
+                options={category.permissions.map(permission => ({
+                  value: permission,
+                  label: permissionActionLabel(permission),
+                  title: permission,
+                }))}
               />
-              {permissionLabel(permission)}
-            </label>
+            </div>
           ))}
         </div>
         <span className="field-hint">{permissions.length} selected. A role that names an unknown permission is rejected.</span>

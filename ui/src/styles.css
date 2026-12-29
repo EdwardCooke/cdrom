@@ -20,6 +20,7 @@
   --app-error-strong: #a40e26;
   --app-gate: #0969da;
   --app-gate-bg: #ddf4ff;
+  --app-link-hover: #24292f;
 }
 [data-component='ThemeProvider'][data-color-mode='dark'] {
   color-scheme: dark;
@@ -38,6 +39,7 @@
   --app-error-strong: #f85149;
   --app-gate: #58a6ff;
   --app-gate-bg: rgba(88, 166, 255, 0.16);
+  --app-link-hover: #fff;
 }
 /* Auto mode: Primer leaves data-color-mode="auto" on its wrapper; resolve the
    custom properties from the OS preference instead. */
@@ -59,6 +61,7 @@
     --app-error-strong: #f85149;
     --app-gate: #58a6ff;
     --app-gate-bg: rgba(88, 166, 255, 0.16);
+    --app-link-hover: #fff;
   }
 }
 * { box-sizing: border-box; }
@@ -317,14 +320,13 @@ h2 { font-size: 16px; margin: 0; }
 .overview-table tbody tr:last-child th, .overview-table tbody tr:last-child td { border-bottom: 0; }
 .overview-table tbody th { font-weight: 600; white-space: nowrap; }
 .overview-table tbody th a { color: var(--app-text); text-decoration: none; }
-.overview-table tbody th a:hover { color: var(--app-accent-strong); text-decoration: underline; }
+.overview-table tbody th a:hover { color: var(--app-link-hover); text-decoration: underline; }
 .overview-cell { min-width: 170px; }
 /* A state-tinted TILE per cell: background encodes the state (matching the
    status-chips palette), stacking state text, release name, and completion
    time. Clicking navigates to the run's logs. */
 .overview-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 8px 10px; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-chip-bg); color: var(--app-text); font: inherit; text-align: left; cursor: pointer; }
 .overview-tile-static { cursor: default; }
-.overview-tile:hover:not(.overview-tile-static) { border-color: var(--app-accent); }
 .overview-tile:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 1px; }
 .overview-tile-state { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
 .overview-tile-release { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
@@ -344,6 +346,31 @@ h2 { font-size: 16px; margin: 0; }
 .overview-tile-gated { background: var(--app-gate-bg); border-color: var(--app-gate); }
 .overview-tile-gated .overview-tile-state { color: var(--app-gate); }
 .overview-tile-idle { background: transparent; border-color: transparent; color: var(--app-text-faint); }
+/* Hover: deepen each state's tint (background + border) so the tile reads
+   as clickable without losing its state color. Per-state selectors (after
+   the state rules above) beat the state border-colors; the generic accent
+   hover used to repaint every border green — including failed's. Dark/auto
+   variants mirror the running tile's treatment. */
+.overview-tile-running:hover:not(.overview-tile-static) { background: #ffe873; border-color: #bf8700; }
+[data-component='ThemeProvider'][data-color-mode='dark'] .overview-tile-running:hover:not(.overview-tile-static) { background: rgba(210, 153, 34, 0.28); border-color: #d29922; }
+@media (prefers-color-scheme: dark) {
+  [data-component='ThemeProvider'][data-color-mode='auto'] .overview-tile-running:hover:not(.overview-tile-static) { background: rgba(210, 153, 34, 0.28); border-color: #d29922; }
+}
+.overview-tile-deployed:hover:not(.overview-tile-static) { background: #cdeeda; border-color: var(--app-accent-strong); }
+[data-component='ThemeProvider'][data-color-mode='dark'] .overview-tile-deployed:hover:not(.overview-tile-static) { background: rgba(63, 185, 80, 0.22); }
+@media (prefers-color-scheme: dark) {
+  [data-component='ThemeProvider'][data-color-mode='auto'] .overview-tile-deployed:hover:not(.overview-tile-static) { background: rgba(63, 185, 80, 0.22); }
+}
+.overview-tile-failed:hover:not(.overview-tile-static) { background: #fddce3; border-color: var(--app-error-strong); }
+[data-component='ThemeProvider'][data-color-mode='dark'] .overview-tile-failed:hover:not(.overview-tile-static) { background: rgba(248, 81, 73, 0.28); }
+@media (prefers-color-scheme: dark) {
+  [data-component='ThemeProvider'][data-color-mode='auto'] .overview-tile-failed:hover:not(.overview-tile-static) { background: rgba(248, 81, 73, 0.28); }
+}
+.overview-tile-gated:hover:not(.overview-tile-static) { background: #bde5ff; border-color: var(--app-gate); }
+[data-component='ThemeProvider'][data-color-mode='dark'] .overview-tile-gated:hover:not(.overview-tile-static) { background: rgba(88, 166, 255, 0.28); }
+@media (prefers-color-scheme: dark) {
+  [data-component='ThemeProvider'][data-color-mode='auto'] .overview-tile-gated:hover:not(.overview-tile-static) { background: rgba(88, 166, 255, 0.28); }
+}
 /* The pipeline view's description line, under the name: muted body text with
    the same quiet pencil affordance; the placeholder keeps the line present
    (and editable) when no description is set. */
@@ -770,8 +797,10 @@ h2 { font-size: 16px; margin: 0; }
 .role-transfer-search input { width: 100%; }
 .scope-options { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
 .scope-option { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
-.permission-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 16px; max-height: 320px; overflow-y: auto; padding: 12px; border: 1px solid var(--app-border); border-radius: 6px; background: var(--app-surface); }
-.permission-checkbox { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.permission-categories { display: flex; flex-direction: column; gap: 8px; }
+.permission-category-row { display: flex; align-items: center; gap: 12px; }
+.permission-category-name { flex: 0 1 220px; font-size: 13px; font-weight: 600; color: var(--app-text); }
+.permission-category-row .select-picker-anchor { flex: 0 1 320px; width: auto; }
 /* The sign-in page: a centered card (no sidebar/topbar chrome — the gate
    renders it bare). Provider buttons stack full-width; the icon slot keeps
    a fixed footprint so URL images and octicons align. */

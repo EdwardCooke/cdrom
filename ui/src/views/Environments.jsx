@@ -180,7 +180,7 @@ function EnvironmentForm({existing, onSaved, onCancel, onDeleted}) {
               : 'Create a named deployment target with its approval and automation policy.'}
           </p>
         </div>
-        <Button onClick={onCancel} disabled={submitting}>Cancel</Button>
+        <Button onClick={onCancel} disabled={submitting}>{existing ? 'Back' : 'Cancel'}</Button>
       </div>
 
       {error && <Banner variant="critical" title={error} onDismiss={() => setError('')}/>}

@@ -104,7 +104,7 @@ function UserForm({existing, roles, onSaved, onCancel}) {
               : 'Create a local user and assign its roles.'}
           </p>
         </div>
-        <Button onClick={onCancel} disabled={submitting}>Cancel</Button>
+        <Button onClick={onCancel} disabled={submitting}>{existing ? 'Back' : 'Cancel'}</Button>
       </div>
 
       {error && <Banner variant="critical" title={error} onDismiss={() => setError('')}/>}
