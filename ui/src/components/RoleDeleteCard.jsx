@@ -1,6 +1,7 @@
 import React, {useState} from 'react';
 import {Button, Dialog, TextInput} from '@primer/react';
 import {TrashIcon} from '@primer/octicons-react';
+import {apiFetch} from '../lib/session';
 
 // The role's DELETE card, in the edit screen's Danger zone: a confirmation
 // dialog requiring the role's NAME to be typed (the name is shown in the
@@ -21,7 +22,7 @@ export default function RoleDeleteCard({name, onDeleted}) {
     setDeleting(true);
     setError('');
     try {
-      const response = await fetch(`/api/roles/${encodeURIComponent(name)}`, {method: 'DELETE'});
+      const response = await apiFetch(`/api/roles/${encodeURIComponent(name)}`, {method: 'DELETE'});
       if (!response.ok) {
         const detail = await response.json().catch(() => null);
         throw new Error(detail?.error || `Request failed (${response.status})`);

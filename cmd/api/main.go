@@ -321,6 +321,11 @@ func main() {
 	if cfg.Auth.UserPassEnabled {
 		exempt = append(exempt, "/api/login", "/api/register")
 	}
+	// The agent self-service renew endpoint judges its own Bearer credential
+	// (JWKS + row liveness, bound to the path) in the handler — a machine
+	// credential is not a human OIDC token, so the middleware must not 401
+	// it first. The handler falls back to agents.can-manage for humans.
+	exempt = append(exempt, "/api/agents/*/credentials/*/renew")
 	// The UI HTTP surface's metrics (F-20): the request/duration middleware
 	// wraps the inner mux (inside auth, so it observes authenticated requests
 	// and counts a 403 as a "forbidden" auth failure), and the auth-failure
@@ -342,6 +347,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle("/api/", apiHandler)
 	mux.HandleFunc("GET /api/auth/oidc", authBundle.ServeDiscovery)
+	mux.HandleFunc("POST /api/auth/exchange", authBundle.ServeExchange)
 
 	// HTTP server (UI).
 	httpSrv := &http.Server{Addr: httpAddr, Handler: mux}

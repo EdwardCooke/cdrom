@@ -804,6 +804,16 @@ flowchart TB
   flagged). The metadata rides every discovery document and the
   `auth.providers` segment of `GET /api/system/info`; the Authentication
   admin view previews it. Presentation only — verification is unaffected.
+- **Login workflow (UI).** With OIDC enabled and no live token, the UI gates
+  on the discovery documents (`GET /api/auth/oidc?list=1`): exactly one
+  `auto_login` provider redirects straight to its authorization endpoint;
+  otherwise the `/login` chooser lists the `show_in_ui` providers. Choosing
+  one starts the authorization-code + PKCE flow (state packs the verifier);
+  the provider redirects to `/auth/callback`, which posts the code to
+  `POST /api/auth/exchange` (the API exchanges it at the provider, validates
+  the id token, and returns a token set). The UI stores the access token and
+  presents it as a Bearer token on every request (`?token=` on `/api/ws`,
+  which cannot set headers). Signing out clears the token.
 - **Middleware:** when enabled, every `/api/*` request (including the
   WebSocket upgrade) must carry a valid `Authorization: Bearer <token>` or it
   gets a 401 JSON response; the authenticated user is available to handlers

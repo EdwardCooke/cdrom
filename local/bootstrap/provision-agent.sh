@@ -7,11 +7,12 @@
 # refuses to boot without one. Its registration retries with backoff until
 # the credential exists, so this script simply:
 #
-#   1. issues a credential via the API's management endpoint
-#      (POST /api/agents/{name}/credentials — the dev API runs with auth OFF,
-#      acting as a synthetic admin, so no bearer is needed),
-#   2. writes the plaintext JWT to the credential file (0600),
-#   3. execs the agent, which picks the file up on its FIRST registration
+#   1. signs in as admin/admin-password (retried until the seed has
+#      registered the first user — the seed and this script race on boot),
+#   2. issues a credential via the API's management endpoint
+#      (POST /api/agents/{name}/credentials, bearer-attached),
+#   3. writes the plaintext JWT to the credential file (0600),
+#   4. execs the agent, which picks the file up on its FIRST registration
 #      attempt (lazy read: a late-arriving credential settles without a
 #      restart).
 #
@@ -48,16 +49,23 @@ wait_for_api() {
   return 1
 }
 
-post_credentials() {
-  # Raw HTTP POST (no curl in the slim image): echoes the response BODY on
-  # 2xx; discards non-2xx bodies and fails. Whole exchange in a SUBSHELL so
-  # fd 3 never leaks into the script's descriptor table.
-  local path="/api/agents/${CDROM_AGENT_NAME}/credentials"
-  local body='{"description":"dev-stack bootstrap"}'
+# post_json PATH BODY — raw HTTP POST (no curl in the slim image): echoes
+# the response BODY on 2xx; discards non-2xx bodies and fails. Whole
+# exchange in a SUBSHELL so fd 3 never leaks into the script's descriptor
+# table. BEARER (when set) is sent as Authorization.
+post_json() {
+  local path="$1" body="$2"
   (
     exec 3<>"/dev/tcp/${API_HOST}/${API_PORT}" || exit 1
-    printf 'POST %s HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' \
-      "$path" "$API_HOST" "${#body}" "$body" >&3
+    # Emit the Authorization header only when signed in. (Building it via
+    # $(...) would eat the trailing CRLF and glue it to the next header.)
+    if [ -n "${BEARER:-}" ]; then
+      printf 'POST %s HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' \
+        "$path" "$API_HOST" "$BEARER" "${#body}" "$body" >&3
+    else
+      printf 'POST %s HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' \
+        "$path" "$API_HOST" "${#body}" "$body" >&3
+    fi
     line='' status='' resp=''
     while IFS= read -r line <&3; do
       line="${line%$'\r'}"
@@ -82,7 +90,18 @@ post_credentials() {
 if [ ! -s "$CDROM_AGENT_CREDENTIAL_FILE" ]; then
   echo "bootstrap: issuing credential for agent '${CDROM_AGENT_NAME}'..."
   wait_for_api
-  resp="$(post_credentials)" || { echo "bootstrap: credential issuance failed"; exit 1; }
+  # Sign in as admin (the seed registers it first; retry until the seed
+  # has landed — bounded, so a broken seed fails loudly instead of looping).
+  BEARER=""
+  for i in $(seq 1 60); do
+    if login_resp="$(post_json /api/login '{"username":"admin","password":"admin-password"}')"; then
+      BEARER="$(printf '%s' "$login_resp" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')"
+      [ -n "$BEARER" ] && break
+    fi
+    sleep 1
+  done
+  [ -n "$BEARER" ] || { echo "bootstrap: admin login never succeeded" >&2; exit 1; }
+  resp="$(post_json "/api/agents/${CDROM_AGENT_NAME}/credentials" '{"description":"dev-stack bootstrap"}')" || { echo "bootstrap: credential issuance failed"; exit 1; }
   # Extract the plaintext JWT from {"credential":{...},"jwt":"..."}.
   jwt="$(printf '%s' "$resp" | sed -n 's/.*"jwt":"\([^"]*\)".*/\1/p')"
   [ -n "$jwt" ] || { echo "bootstrap: response carried no jwt field" >&2; exit 1; }

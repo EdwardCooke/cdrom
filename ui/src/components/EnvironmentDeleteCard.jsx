@@ -1,6 +1,7 @@
 import React, {useState} from 'react';
 import {Button, Dialog, TextInput} from '@primer/react';
 import {TrashIcon} from '@primer/octicons-react';
+import {apiFetch} from '../lib/session';
 
 // The environment's DELETE card, in the edit screen's Danger zone: a
 // confirmation dialog requiring the environment's NAME to be typed (the name
@@ -22,7 +23,7 @@ export default function EnvironmentDeleteCard({name, onDeleted}) {
     setDeleting(true);
     setError('');
     try {
-      const response = await fetch(`/api/environments/${encodeURIComponent(name)}`, {method: 'DELETE'});
+      const response = await apiFetch(`/api/environments/${encodeURIComponent(name)}`, {method: 'DELETE'});
       if (!response.ok) {
         const detail = await response.json().catch(() => null);
         throw new Error(detail?.error || `Request failed (${response.status})`);

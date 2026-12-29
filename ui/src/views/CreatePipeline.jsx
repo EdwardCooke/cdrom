@@ -1,5 +1,6 @@
 import React, {useState} from 'react';
 import {Banner, Button, TextInput, Textarea} from '@primer/react';
+import {apiFetch} from '../lib/session';
 
 // The JSON body POST /api/pipelines accepts (internal/api pipelineRequest):
 // name and description. Jobs are NOT added here — a pipeline is created empty
@@ -20,7 +21,7 @@ function CreatePipeline({onCreated, onCancel}) {
     }
     setSubmitting(true);
     try {
-      const response = await fetch('/api/pipelines', {
+      const response = await apiFetch('/api/pipelines', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({name: trimmedName, description: description.trim() || undefined}),

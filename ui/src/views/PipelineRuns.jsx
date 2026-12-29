@@ -4,6 +4,7 @@ import {PlayIcon, RocketIcon, SyncIcon} from '@primer/octicons-react';
 import {navigate} from '../lib/router';
 import {ListPager, ListSearch, SortableHeader, filterItems, paginate, readStoredPageSize, sortItems, storePageSize} from '../components/ListControls';
 import {field} from '../lib/log-utils';
+import {apiFetch, apiWebSocketURL} from '../lib/session';
 
 const RUN_STATUS_LABELS = {
   1: 'pending',
@@ -112,15 +113,15 @@ export default function PipelineRuns({pipelineId, disabled}) {
     const controller = new AbortController();
     if (!hasLoaded.current) setStatus('loading');
     Promise.all([
-      fetch(`/api/pipelines/${pipelineId}/runs`, {signal: controller.signal}).then(response => {
+      apiFetch(`/api/pipelines/${pipelineId}/runs`, {signal: controller.signal}).then(response => {
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();
       }),
-      fetch(`/api/pipelines/${pipelineId}/versions`, {signal: controller.signal}).then(response => {
+      apiFetch(`/api/pipelines/${pipelineId}/versions`, {signal: controller.signal}).then(response => {
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();
       }),
-      fetch(`/api/jobs?pipeline_id=${pipelineId}`, {signal: controller.signal}).then(response => {
+      apiFetch(`/api/jobs?pipeline_id=${pipelineId}`, {signal: controller.signal}).then(response => {
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();
       }),
@@ -188,8 +189,7 @@ export default function PipelineRuns({pipelineId, disabled}) {
   useEffect(() => {
     let socket;
     try {
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      socket = new WebSocket(`${protocol}//${window.location.host}/api/ws`);
+      socket = new WebSocket(apiWebSocketURL());
     } catch {
       return undefined;
     }
@@ -228,7 +228,7 @@ export default function PipelineRuns({pipelineId, disabled}) {
     setReleasedRun(null);
     const body = {trigger: 'manual', release_name: trimmedName};
     try {
-      const response = await fetch(`/api/pipelines/${pipelineId}/runs`, {
+      const response = await apiFetch(`/api/pipelines/${pipelineId}/runs`, {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(body),

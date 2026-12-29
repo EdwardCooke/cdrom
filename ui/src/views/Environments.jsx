@@ -5,6 +5,7 @@ import {navigate, onRouteChange, parsePath} from '../lib/router';
 import {ListPager, ListSearch, SortableHeader, filterItems, paginate, readStoredPageSize, sortItems, storePageSize} from '../components/ListControls';
 import {SelectPicker} from '../components/SelectPicker';
 import EnvironmentDeleteCard from '../components/EnvironmentDeleteCard';
+import {apiFetch} from '../lib/session';
 
 // Environments (F-17): named deployment targets carrying the policy that
 // governs how work reaches them — an approval gate (requires_approval) and an
@@ -71,7 +72,7 @@ function EnvironmentForm({existing, onSaved, onCancel, onDeleted}) {
     setRestoring(true);
     setRestoreError('');
     try {
-      const response = await fetch(`/api/environments/${encodeURIComponent(envName(initialEnv))}/restore`, {method: 'POST'});
+      const response = await apiFetch(`/api/environments/${encodeURIComponent(envName(initialEnv))}/restore`, {method: 'POST'});
       if (!response.ok) {
         const detail = await response.json().catch(() => null);
         throw new Error(detail?.error || `Request failed (${response.status})`);
@@ -147,7 +148,7 @@ function EnvironmentForm({existing, onSaved, onCancel, onDeleted}) {
     if (!existing) body.name = name.trim();
     setSubmitting(true);
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         existing ? `/api/environments/${encodeURIComponent(envName(existing))}` : '/api/environments',
         {
           method: existing ? 'PUT' : 'POST',
@@ -333,7 +334,7 @@ export default function Environments() {
   useEffect(() => {
     const controller = new AbortController();
     setStatus('loading');
-    fetch('/api/environments', {signal: controller.signal}).then(response => {
+    apiFetch('/api/environments', {signal: controller.signal}).then(response => {
       if (!response.ok) throw new Error(`Request failed (${response.status})`);
       return response.json();
     })
@@ -366,7 +367,7 @@ export default function Environments() {
     setEnvironments(current);
     setActionError('');
     try {
-      const response = await fetch('/api/environments/order', {
+      const response = await apiFetch('/api/environments/order', {
         method: 'PUT',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({names: current.map(envName)}),

@@ -5,6 +5,7 @@ import {TransferPicker} from '../components/TransferPicker';
 import {navigate, onRouteChange, parsePath} from '../lib/router';
 import {ListPager, ListSearch, SortableHeader, filterItems, paginate, readStoredPageSize, sortItems, storePageSize} from '../components/ListControls';
 import UserDeleteCard from '../components/UserDeleteCard';
+import {apiFetch} from '../lib/session';
 
 // User management (F-28): the admin surface for the local user directory. The
 // API surface: GET /api/users (list; ?include_deleted=true for tombstoned),
@@ -71,7 +72,7 @@ function UserForm({existing, roles, onSaved, onCancel}) {
     }
     setSubmitting(true);
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         existing ? `/api/users/${encodeURIComponent(userId(existing))}` : '/api/users',
         {
           method: existing ? 'PUT' : 'POST',
@@ -234,11 +235,11 @@ function Users({systemInfo}) {
     const controller = new AbortController();
     setStatus('loading');
     Promise.all([
-      fetch('/api/users', {signal: controller.signal}).then(response => {
+      apiFetch('/api/users', {signal: controller.signal}).then(response => {
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();
       }),
-      fetch('/api/roles', {signal: controller.signal}).then(response => {
+      apiFetch('/api/roles', {signal: controller.signal}).then(response => {
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();
       }),

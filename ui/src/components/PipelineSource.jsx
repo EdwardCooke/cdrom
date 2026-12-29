@@ -2,6 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {Banner, Button, TextInput} from '@primer/react';
 import {SelectPicker} from '../components/SelectPicker';
 import {GitPullRequestIcon, SyncIcon, TrashIcon} from '@primer/octicons-react';
+import {apiFetch} from '../lib/session';
 
 // A pipeline's source (F-21.5.1): where its definition is pulled from. The
 // source is always tied to ONE pipeline, so it is managed from the pipeline
@@ -212,7 +213,7 @@ function SourceForm({pipelineId, existing, onSaved, onCancel}) {
   // failure to list them is non-fatal (the field falls back to free text).
   useEffect(() => {
     const controller = new AbortController();
-    fetch('/api/source-credentials', {signal: controller.signal})
+    apiFetch('/api/source-credentials', {signal: controller.signal})
       .then(response => (response.ok ? response.json() : []))
       .then(data => setCredentials(Array.isArray(data) ? data : []))
       .catch(() => {});
@@ -234,7 +235,7 @@ function SourceForm({pipelineId, existing, onSaved, onCancel}) {
     }
     setSubmitting(true);
     try {
-      const response = await fetch(`/api/pipelines/${pipelineId}/source`, {
+      const response = await apiFetch(`/api/pipelines/${pipelineId}/source`, {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({kind, reference: withTypePrefix(trimmedReference, kind), credential: credential.trim() || undefined}),
@@ -333,7 +334,7 @@ function PipelineSource({pipelineId, source, systemInfo, onChange}) {
 
   const loadView = () => {
     const controller = new AbortController();
-    fetch(`/api/pipelines/${pipelineId}/source`, {signal: controller.signal})
+    apiFetch(`/api/pipelines/${pipelineId}/source`, {signal: controller.signal})
       .then(response => {
         if (response.status === 404) return null; // no source attached
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
@@ -398,7 +399,7 @@ function PipelineSource({pipelineId, source, systemInfo, onChange}) {
       const policy = cadenceMode === 'cron'
         ? {schedule: cadenceSchedule.trim()}
         : {interval: cadenceInterval};
-      const response = await fetch(`/api/pipelines/${pipelineId}`, {
+      const response = await apiFetch(`/api/pipelines/${pipelineId}`, {
         method: 'PUT',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({periodicRefresh: policy}),
@@ -420,7 +421,7 @@ function PipelineSource({pipelineId, source, systemInfo, onChange}) {
     setBusy('detach');
     setError('');
     try {
-      const response = await fetch(`/api/pipelines/${pipelineId}/source`, {method: 'DELETE'});
+      const response = await apiFetch(`/api/pipelines/${pipelineId}/source`, {method: 'DELETE'});
       if (!response.ok) {
         const detail = await response.json().catch(() => null);
         throw new Error(detail?.error || `Request failed (${response.status})`);
@@ -438,7 +439,7 @@ function PipelineSource({pipelineId, source, systemInfo, onChange}) {
     setBusy('sync');
     setError('');
     try {
-      const response = await fetch(`/api/pipelines/${pipelineId}/source/refresh`, {method: 'POST'});
+      const response = await apiFetch(`/api/pipelines/${pipelineId}/source/refresh`, {method: 'POST'});
       if (!response.ok) {
         const detail = await response.json().catch(() => null);
         throw new Error(detail?.error || `Request failed (${response.status})`);

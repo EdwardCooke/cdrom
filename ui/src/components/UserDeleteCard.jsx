@@ -1,6 +1,7 @@
 import React, {useState} from 'react';
 import {Button, Dialog, TextInput} from '@primer/react';
 import {TrashIcon} from '@primer/octicons-react';
+import {apiFetch} from '../lib/session';
 
 // The user's DELETE card, in the edit screen's Danger zone: a confirmation
 // dialog requiring the user's USERNAME to be typed (the username is shown in
@@ -22,7 +23,7 @@ export default function UserDeleteCard({id, username, onDeleted}) {
     setDeleting(true);
     setError('');
     try {
-      const response = await fetch(`/api/users/${encodeURIComponent(id)}`, {method: 'DELETE'});
+      const response = await apiFetch(`/api/users/${encodeURIComponent(id)}`, {method: 'DELETE'});
       if (!response.ok) {
         const detail = await response.json().catch(() => null);
         throw new Error(detail?.error || `Request failed (${response.status})`);

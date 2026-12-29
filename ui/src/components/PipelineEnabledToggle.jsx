@@ -1,6 +1,7 @@
 import React, {useState} from 'react';
 import {ToggleSwitch} from '@primer/react';
 import {pipelineId, pipelineDisabled} from '../lib/pipeline';
+import {apiFetch} from '../lib/session';
 
 export default function PipelineEnabledToggle({pipeline, onChange}) {
   const [saving, setSaving] = useState(false);
@@ -11,7 +12,7 @@ export default function PipelineEnabledToggle({pipeline, onChange}) {
     setSaving(true);
     setError('');
     try {
-      const response = await fetch(`/api/pipelines/${encodeURIComponent(pipelineId(pipeline))}`, {
+      const response = await apiFetch(`/api/pipelines/${encodeURIComponent(pipelineId(pipeline))}`, {
         method: 'PATCH',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({disabled: next}),

@@ -6,6 +6,7 @@ import {ListSearch, filterItems} from '../components/ListControls';
 import {SelectPicker} from '../components/SelectPicker';
 import {field} from '../lib/log-utils';
 import {pipelineId, pipelineName, pipelineDescription, pipelineLabels} from '../lib/pipeline';
+import {apiFetch, apiWebSocketURL} from '../lib/session';
 
 // The OVERVIEW page (/overview): every pipeline × every environment, showing
 // what release is DEPLOYED or RUNNING in each environment. One aggregated
@@ -112,7 +113,7 @@ export default function Overview() {
   const refresh = useCallback(() => {
     const controller = new AbortController();
     setStatus('loading');
-    fetch('/api/overview', {signal: controller.signal})
+    apiFetch('/api/overview', {signal: controller.signal})
       .then(r => {
         if (!r.ok) throw new Error(`Request failed (${r.status})`);
         return r.json();
@@ -145,8 +146,7 @@ export default function Overview() {
   useEffect(() => {
     let socket;
     try {
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      socket = new WebSocket(`${protocol}//${window.location.host}/api/ws`);
+      socket = new WebSocket(apiWebSocketURL());
     } catch {
       return undefined;
     }

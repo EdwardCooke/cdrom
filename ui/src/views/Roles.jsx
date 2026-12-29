@@ -7,6 +7,7 @@ import {PlusIcon, ShieldIcon, SyncIcon} from '@primer/octicons-react';
 import {navigate, onRouteChange, parsePath} from '../lib/router';
 import {ListPager, ListSearch, SortableHeader, filterItems, paginate, readStoredPageSize, sortItems, storePageSize} from '../components/ListControls';
 import RoleDeleteCard from '../components/RoleDeleteCard';
+import {apiFetch} from '../lib/session';
 
 // Role management (F-14, RBAC): the role catalog. The API surface:
 // GET/POST /api/roles, GET/PUT/DELETE /api/roles/{name} (built-in roles
@@ -80,7 +81,7 @@ function RoleForm({existing, allPermissions, allRoles, allPipelines, onSaved, on
     };
     setSubmitting(true);
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         existing ? `/api/roles/${encodeURIComponent(roleName(existing))}` : '/api/roles',
         {
           method: existing ? 'PUT' : 'POST',
@@ -268,15 +269,15 @@ function Roles() {
     const controller = new AbortController();
     setStatus('loading');
     Promise.all([
-      fetch('/api/roles', {signal: controller.signal}).then(response => {
+      apiFetch('/api/roles', {signal: controller.signal}).then(response => {
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();
       }),
-      fetch('/api/me/permissions', {signal: controller.signal}).then(response => {
+      apiFetch('/api/me/permissions', {signal: controller.signal}).then(response => {
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();
       }),
-      fetch('/api/pipelines', {signal: controller.signal}).then(response => {
+      apiFetch('/api/pipelines', {signal: controller.signal}).then(response => {
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();
       }).catch(() => []),

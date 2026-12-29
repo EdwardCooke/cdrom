@@ -5,6 +5,7 @@ import {DashboardIcon, GitBranchIcon, KeyIcon, LockIcon, OrganizationIcon, Packa
 import Auth from './Auth';
 import CreatePipeline from './CreatePipeline';
 import Environments from './Environments';
+import Login, {AuthCallback} from './Login';
 import Overview from './Overview';
 import {ListSearch, filterItems} from '../components/ListControls';
 import {PipelineSource} from '../components/PipelineSource';
@@ -17,6 +18,7 @@ import {navigate, onRouteChange, parseLocation} from '../lib/router';
 import {field} from '../lib/log-utils';
 import {pipelineId, pipelineName, pipelineDescription, pipelineDisabled, pipelineLabels, sortedLabelEntries} from '../lib/pipeline';
 import PipelineView from './PipelineView';
+import {apiFetch, beginLogin, clearToken, getToken} from '../lib/session';
 
 const THEME_STORAGE_KEY = 'cdrom-ui-color-mode';
 
@@ -50,6 +52,14 @@ export default function App() {
   // (the admin gate + the system default), read once on load to decide what
   // the cadence editor may offer. Null while loading / on failure.
   const [systemInfo, setSystemInfo] = useState(null);
+  // Whether the UI holds a live OIDC token (the session). Gates the app
+  // shell: unsigned visitors see the login chooser (or an auto-login
+  // redirect) instead of the console. Null while undecided (system-info
+  // still loading) so the gate never flashes the wrong screen.
+  const [signedIn, setSignedIn] = useState(() => getToken() !== '');
+  // The discovery documents (GET /api/auth/oidc?list=1), fetched once when
+  // auth is enabled and no token is held, to decide auto-login vs chooser.
+  const [providers, setProviders] = useState(null);
 
   useEffect(() => onRouteChange(setRoute), []);
   // Route changes close the drawer (tap-anywhere navigation included).
@@ -76,6 +86,35 @@ export default function App() {
     return () => controller.abort();
   }, []);
 
+  // Fetch the discovery documents once auth is known enabled and no token is
+  // held, so the gate can decide auto-login vs chooser. Signed-in visits
+  // skip it entirely.
+  useEffect(() => {
+    if (signedIn || !systemInfo) return undefined;
+    const authSeg = field(systemInfo, 'auth', 'Auth');
+    if (!authSeg || field(authSeg, 'oidc', 'Oidc') !== true) return undefined;
+    const controller = new AbortController();
+    fetch('/api/auth/oidc?list=1', {signal: controller.signal})
+      .then(response => (response.ok ? response.json() : []))
+      .then(data => setProviders(Array.isArray(data) ? data : []))
+      .catch(() => setProviders([]));
+    return () => controller.abort();
+  }, [signedIn, systemInfo]);
+
+  // The auth gate: with OIDC enabled and no live token, exactly one
+  // auto_login provider redirects straight to it; otherwise the chooser
+  // shows. Runs once providers are known (and re-runs if the token drops).
+  useEffect(() => {
+    if (signedIn || !systemInfo || providers === null) return;
+    const authSeg = field(systemInfo, 'auth', 'Auth');
+    if (!authSeg || field(authSeg, 'oidc', 'Oidc') !== true) return;
+    if (route.page === 'auth-callback') return;
+    const autos = providers.filter(provider => field(provider, 'auto_login', 'AutoLogin', 'autoLogin') === true);
+    if (autos.length === 1) {
+      beginLogin(autos[0]);
+    }
+  }, [signedIn, systemInfo, providers, route.page]);
+
   useEffect(() => {
     try {
       window.localStorage.setItem(THEME_STORAGE_KEY, colorMode);
@@ -88,11 +127,11 @@ export default function App() {
     const controller = new AbortController();
     setStatus('loading');
     Promise.all([
-      fetch('/api/pipelines', {signal: controller.signal}).then(response => {
+      apiFetch('/api/pipelines', {signal: controller.signal}).then(response => {
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();
       }),
-      fetch('/api/pipeline-sources', {signal: controller.signal}).then(response => {
+      apiFetch('/api/pipeline-sources', {signal: controller.signal}).then(response => {
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();
       }),
@@ -133,6 +172,49 @@ export default function App() {
     pipeline => Object.entries(pipelineLabels(pipeline)).flatMap(([key, value]) => [key, value, `${key}=${value}`]),
   ]);
 
+  // The auth gate: while system-info is loading, hold a blank screen (the
+  // gate must not flash the console before it knows auth is on). Once
+  // known, OIDC-enabled + no token shows the chooser (or the auto-login
+  // redirect, fired above); the callback route exchanges its code first.
+  const authSeg = systemInfo ? field(systemInfo, 'auth', 'Auth') : null;
+  const oidcEnabled = authSeg ? field(authSeg, 'oidc', 'Oidc') === true : false;
+  const userpassEnabled = authSeg ? field(authSeg, 'userpass', 'Userpass') === true : false;
+  if (systemInfo === null) {
+    return (
+      <ThemeProvider colorMode={colorMode === 'dark' ? 'night' : colorMode === 'light' ? 'light' : 'auto'}>
+        <BaseStyles>
+          <div className="app-shell"><div className="message">Loading...</div></div>
+        </BaseStyles>
+      </ThemeProvider>
+    );
+  }
+  if (route.page === 'auth-callback') {
+    return (
+      <ThemeProvider colorMode={colorMode === 'dark' ? 'night' : colorMode === 'light' ? 'light' : 'auto'}>
+        <BaseStyles>
+          <AuthCallback onSignedIn={returnTo => {
+            setSignedIn(getToken() !== '');
+            // Full reload onto the remembered destination: the token is
+            // stored, so the gate passes and the app boots signed in.
+            window.location.assign(typeof returnTo === 'string' && returnTo.startsWith('/') ? returnTo : '/');
+          }} />
+        </BaseStyles>
+      </ThemeProvider>
+    );
+  }
+  if ((oidcEnabled || userpassEnabled) && !signedIn) {
+    return (
+      <ThemeProvider colorMode={colorMode === 'dark' ? 'night' : colorMode === 'light' ? 'light' : 'auto'}>
+        <BaseStyles>
+          <Login userpass={userpassEnabled} onSignedIn={returnTo => {
+            setSignedIn(getToken() !== '');
+            window.location.assign(typeof returnTo === 'string' && returnTo.startsWith('/') ? returnTo : '/');
+          }} />
+        </BaseStyles>
+      </ThemeProvider>
+    );
+  }
+
   return (
     <ThemeProvider colorMode={colorMode === 'dark' ? 'night' : colorMode === 'light' ? 'light' : 'auto'}>
       <BaseStyles>
@@ -150,6 +232,11 @@ export default function App() {
             </button>
             <div className="brand"><span className="brand-mark"><PackageIcon size={20} /></span><span>cdrom</span><span className="brand-divider" /><span className="brand-subtitle">Delivery console</span></div>
             <div className="topbar-actions">
+              {(oidcEnabled || userpassEnabled) && signedIn && (
+                <Button size="small" onClick={() => { clearToken(); setSignedIn(false); }}>
+                  Sign out
+                </Button>
+              )}
               <SelectPicker
                 aria-label="Color theme"
                 value={colorMode}

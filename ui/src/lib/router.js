@@ -27,6 +27,9 @@
 //   /service-accounts/new  the new-service-account form
 //   /service-accounts/<id> the service-account detail / edit view
 //   /auth                  the authentication / JWT claim-mapping view
+//   /login                 the sign-in provider chooser (OIDC enabled, no
+//                          single auto_login provider)
+//   /auth/callback         the OIDC redirect target (?code=&state=)
 //
 // The pathname is the single source of truth: navigation pushes a new history
 // entry, and a `popstate` listener (plus the notify() call in navigate, so
@@ -52,6 +55,8 @@ export const ROUTES = {
   serviceAccounts: 'service-accounts',
   newServiceAccount: 'service-accounts/new',
   auth: 'auth',
+  login: 'login',
+  authCallback: 'auth/callback',
 };
 
 // Parse the current location INTO a route object. The QUERY STRING is
@@ -99,7 +104,9 @@ export function parsePath(pathname) {
     if (segments[1]) return {page: 'service-accounts', view: 'edit', id: decodeURIComponent(segments[1])};
     return {page: 'service-accounts', view: null};
   }
+  if (segments[0] === 'auth' && segments[1] === 'callback') return {page: 'auth-callback', view: null};
   if (segments[0] === 'auth') return {page: 'auth', view: null};
+  if (segments[0] === 'login') return {page: 'login', view: null};
   if (segments[0] === 'overview') return {page: 'overview', view: null};
   // Default to the pipelines page.
   if (segments[0] === 'pipelines' && segments[1] === 'new') return {page: 'pipelines', view: 'new'};
@@ -149,6 +156,8 @@ export function buildPath(route) {
     return '/service-accounts';
   }
   if (route.page === 'auth') return '/auth';
+  if (route.page === 'login') return '/login';
+  if (route.page === 'auth-callback') return '/auth/callback';
   if (route.page === 'overview') return '/overview';
   if (route.view === 'new') return '/pipelines/new';
   if (route.view === 'view' && route.id) {

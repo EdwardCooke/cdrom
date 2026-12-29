@@ -8,6 +8,7 @@ import PipelineEnabledToggle from '../components/PipelineEnabledToggle';
 import PipelineRenameCard from '../components/PipelineRenameCard';
 import PipelineDeleteCard from '../components/PipelineDeleteCard';
 import {pipelineId, pipelineName, pipelineDescription, pipelineDisabled} from '../lib/pipeline';
+import {apiFetch} from '../lib/session';
 
 export default function PipelineView({id, tab, pipelines, sourceByPipeline, systemInfo, onChange, onBack}) {
   const pipeline = pipelines.find(candidate => String(pipelineId(candidate)) === String(id));
@@ -50,7 +51,7 @@ export default function PipelineView({id, tab, pipelines, sourceByPipeline, syst
     setSavingPipelineName(true);
     setPipelineNameError('');
     try {
-      const response = await fetch(`/api/pipelines/${encodeURIComponent(id)}`, {
+      const response = await apiFetch(`/api/pipelines/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({name: trimmed}),
@@ -72,7 +73,7 @@ export default function PipelineView({id, tab, pipelines, sourceByPipeline, syst
     setRestoring(true);
     setRestoreError('');
     try {
-      const response = await fetch(`/api/pipelines/${encodeURIComponent(id)}/restore`, {method: 'POST'});
+      const response = await apiFetch(`/api/pipelines/${encodeURIComponent(id)}/restore`, {method: 'POST'});
       if (!response.ok) {
         const detail = await response.json().catch(() => null);
         throw new Error(detail?.error || `Request failed (${response.status})`);
@@ -90,7 +91,7 @@ export default function PipelineView({id, tab, pipelines, sourceByPipeline, syst
     setSavingDescription(true);
     setDescriptionError('');
     try {
-      const response = await fetch(`/api/pipelines/${encodeURIComponent(id)}`, {
+      const response = await apiFetch(`/api/pipelines/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         headers: {'Content-Type': 'application/json'},
         // An empty description is a legitimate CLEAR (the API distinguishes

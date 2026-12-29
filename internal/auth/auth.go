@@ -330,6 +330,11 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 // API-key authentication is active it passes all requests through unchanged
 // (they act as a synthetic admin).
 //
+// An exempt entry may contain `*` segments (matched against one path segment
+// each, e.g. "/api/agents/*/credentials/*/renew") for routes whose authority
+// is the presented credential itself rather than a human token — the agent
+// self-service renew endpoint judges its own Bearer token in the handler.
+//
 // API-key authentication (F-25) is independent of OIDC: a bearer credential of
 // the form `<username>:cdrom-…` is verified against the key directory even
 // when OIDC is disabled, so API keys work in a local run that has no identity
@@ -339,12 +344,17 @@ func (a *Auth) MiddlewareExempt(next http.Handler, exempt ...string) http.Handle
 	if !a.Enabled() && !a.APIKeyEnabled() && !a.ServiceAccountEnabled() {
 		return next
 	}
-	exemptSet := make(map[string]bool, len(exempt))
+	exact := make(map[string]bool, len(exempt))
+	var patterns []string
 	for _, p := range exempt {
-		exemptSet[p] = true
+		if strings.Contains(p, "*") {
+			patterns = append(patterns, p)
+		} else {
+			exact[p] = true
+		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if exemptSet[r.URL.Path] {
+		if exact[r.URL.Path] || pathMatchesAny(patterns, r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -411,6 +421,35 @@ func (a *Auth) MiddlewareExempt(next http.Handler, exempt ...string) http.Handle
 		}
 		next.ServeHTTP(w, r.WithContext(WithUser(r.Context(), user)))
 	})
+}
+
+// pathMatchesAny reports whether path matches any of the exempt patterns:
+// a `*` segment matches exactly one path segment, every other segment must
+// match literally, and the segment counts must agree.
+func pathMatchesAny(patterns []string, path string) bool {
+	pathSegs := strings.Split(strings.Trim(path, "/"), "/")
+	for _, pattern := range patterns {
+		patSegs := strings.Split(strings.Trim(pattern, "/"), "/")
+		if len(patSegs) != len(pathSegs) {
+			continue
+		}
+		match := true
+		for i, seg := range patSegs {
+			if seg == "*" {
+				if pathSegs[i] == "" {
+					match = false
+					break
+				}
+			} else if seg != pathSegs[i] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
 }
 
 // UserFromRequest extracts the OAuth token from the request's
@@ -685,6 +724,64 @@ func (a *Auth) DiscoveryDocuments() []*DiscoveryDocument {
 		}
 	}
 	return docs
+}
+
+// ServeExchange exchanges an authorization code for a token set
+// (POST /api/auth/exchange). The UI posts {provider, code, code_verifier};
+// the provider is selected by name (defaulting to the built-in IdP), the
+// code is exchanged at the provider's token endpoint with PKCE, and the
+// validated token set is returned as JSON. Registered on the parent mux
+// (outside the auth middleware) so the UI can call it before it holds a
+// token.
+func (a *Auth) ServeExchange(w http.ResponseWriter, r *http.Request) {
+	if !a.Enabled() {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":"authentication is disabled"}`))
+		return
+	}
+	var req struct {
+		Provider     string `json:"provider"`
+		Code         string `json:"code"`
+		CodeVerifier string `json:"code_verifier"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"invalid request body"}`))
+		return
+	}
+	if req.Code == "" || req.CodeVerifier == "" {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"code and code_verifier are required"}`))
+		return
+	}
+	var provider *Provider
+	if req.Provider != "" {
+		provider = a.ProviderByName(req.Provider)
+		if provider == nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":"unknown OIDC provider"}`))
+			return
+		}
+	} else {
+		provider = a.IdPProvider()
+		if provider == nil && len(a.Providers) > 0 {
+			provider = a.Providers[0]
+		}
+	}
+	set, err := provider.ExchangeCallback(r.Context(), req.Code, req.CodeVerifier)
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadGateway)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "token exchange failed: " + err.Error()})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(set)
 }
 
 // ServeDiscovery writes the OIDC discovery document to w (or a 404 when

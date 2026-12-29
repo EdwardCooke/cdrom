@@ -4,6 +4,7 @@ import {SelectPicker} from '../components/SelectPicker';
 import SourceCredentialDeleteCard from '../components/SourceCredentialDeleteCard';
 import {KeyIcon, PlusIcon, SyncIcon, TrashIcon, UploadIcon} from '@primer/octicons-react';
 import {navigate, onRouteChange, parsePath} from '../lib/router';
+import {apiFetch} from '../lib/session';
 
 // Source credentials (F-21.3): named credentials that authenticate a fetch of
 // a private source. The API surface: GET /api/source-credentials (list, secret
@@ -96,7 +97,7 @@ function CredentialForm({existing, onSaved, onCancel}) {
     let attempts = 0;
     let timer = null;
     const load = () => {
-      fetch(`/api/source-credentials/${encodeURIComponent(existingName)}`, {signal: controller.signal})
+      apiFetch(`/api/source-credentials/${encodeURIComponent(existingName)}`, {signal: controller.signal})
         .then(response => {
           if (!response.ok) throw Object.assign(new Error(`Request failed (${response.status})`), {status: response.status});
           return response.json();
@@ -195,7 +196,7 @@ function CredentialForm({existing, onSaved, onCancel}) {
     }
     setSubmitting(true);
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         existing ? `/api/source-credentials/${encodeURIComponent(credName(existing))}` : '/api/source-credentials',
         {
           method: existing ? 'PUT' : 'POST',
@@ -423,7 +424,7 @@ function SourceCredentials() {
   useEffect(() => {
     const controller = new AbortController();
     setStatus('loading');
-    fetch('/api/source-credentials', {signal: controller.signal})
+    apiFetch('/api/source-credentials', {signal: controller.signal})
       .then(response => {
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();

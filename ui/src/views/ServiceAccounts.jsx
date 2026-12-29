@@ -4,6 +4,7 @@ import {KeyIcon, OrganizationIcon, PlusIcon, SyncIcon, TrashIcon} from '@primer/
 import {TransferPicker} from '../components/TransferPicker';
 import {navigate, onRouteChange, parsePath} from '../lib/router';
 import {ListPager, ListSearch, SortableHeader, filterItems, paginate, readStoredPageSize, sortItems, storePageSize} from '../components/ListControls';
+import {apiFetch} from '../lib/session';
 
 // Service account management (F-26): the admin surface for non-human
 // identities used by automation. The API surface (thin proxies to the IdP):
@@ -128,7 +129,7 @@ function ServiceAccountForm({roles, canAssignRoles, onCreated, onCancel}) {
     if (selectedRoles.length > 0) body.roles = selectedRoles;
     setSubmitting(true);
     try {
-      const response = await fetch('/api/service-accounts', {
+      const response = await apiFetch('/api/service-accounts', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(body),
@@ -219,7 +220,7 @@ function ServiceAccountDetail({id, roles, can, onBack}) {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`/api/service-accounts/${encodeURIComponent(id)}`, {signal: controller.signal})
+    apiFetch(`/api/service-accounts/${encodeURIComponent(id)}`, {signal: controller.signal})
       .then(jsonOrThrow)
       .then(data => {
         setAccount(data);
@@ -239,7 +240,7 @@ function ServiceAccountDetail({id, roles, can, onBack}) {
     setSaving(true);
     setError('');
     try {
-      const response = await fetch(`/api/service-accounts/${encodeURIComponent(id)}`, {
+      const response = await apiFetch(`/api/service-accounts/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({display_name: displayName.trim(), description: description.trim()}),
@@ -264,14 +265,14 @@ function ServiceAccountDetail({id, roles, can, onBack}) {
     try {
       let updated = null;
       if (added.length > 0) {
-        updated = await jsonOrThrow(await fetch(`/api/service-accounts/${encodeURIComponent(id)}/roles`, {
+        updated = await jsonOrThrow(await apiFetch(`/api/service-accounts/${encodeURIComponent(id)}/roles`, {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({roles: added}),
         }));
       }
       for (const role of removed) {
-        updated = await jsonOrThrow(await fetch(`/api/service-accounts/${encodeURIComponent(id)}/roles/${encodeURIComponent(role)}`, {method: 'DELETE'})) || updated;
+        updated = await jsonOrThrow(await apiFetch(`/api/service-accounts/${encodeURIComponent(id)}/roles/${encodeURIComponent(role)}`, {method: 'DELETE'})) || updated;
       }
       if (updated) setAccount(updated);
     } catch (reason) {
@@ -285,7 +286,7 @@ function ServiceAccountDetail({id, roles, can, onBack}) {
     setBusy(`rotate-${slot}`);
     setActionError('');
     try {
-      const response = await fetch(`/api/service-accounts/${encodeURIComponent(id)}/keys/${slot}/rotate`, {method: 'POST'});
+      const response = await apiFetch(`/api/service-accounts/${encodeURIComponent(id)}/keys/${slot}/rotate`, {method: 'POST'});
       const result = await jsonOrThrow(response);
       setAccount(result.account);
       setRevealedKey({slot: slotNumber(result.key), key: field(result.key, 'key', 'Key')});
@@ -300,7 +301,7 @@ function ServiceAccountDetail({id, roles, can, onBack}) {
     setBusy(action);
     setActionError('');
     try {
-      const response = await fetch(`/api/service-accounts/${encodeURIComponent(id)}/${action}`, {method: 'POST'});
+      const response = await apiFetch(`/api/service-accounts/${encodeURIComponent(id)}/${action}`, {method: 'POST'});
       setAccount(await jsonOrThrow(response));
     } catch (reason) {
       setActionError(reason.message);
@@ -313,7 +314,7 @@ function ServiceAccountDetail({id, roles, can, onBack}) {
     setBusy('lockout');
     setActionError('');
     try {
-      await jsonOrThrow(await fetch(`/api/service-accounts/${encodeURIComponent(id)}/lockout/reset`, {method: 'POST'}));
+      await jsonOrThrow(await apiFetch(`/api/service-accounts/${encodeURIComponent(id)}/lockout/reset`, {method: 'POST'}));
     } catch (reason) {
       setActionError(reason.message);
     } finally {
@@ -344,7 +345,7 @@ function ServiceAccountDetail({id, roles, can, onBack}) {
     setBusy('delete');
     setActionError('');
     try {
-      await jsonOrThrow(await fetch(`/api/service-accounts/${encodeURIComponent(id)}`, {method: 'DELETE'}));
+      await jsonOrThrow(await apiFetch(`/api/service-accounts/${encodeURIComponent(id)}`, {method: 'DELETE'}));
       onBack();
     } catch (reason) {
       setActionError(reason.message);
@@ -698,16 +699,16 @@ function ServiceAccounts({systemInfo}) {
     const controller = new AbortController();
     setStatus('loading');
     Promise.all([
-      fetch(`/api/service-accounts${includeDeleted ? '?include_deleted=true' : ''}`, {signal: controller.signal}).then(response => {
+      apiFetch(`/api/service-accounts${includeDeleted ? '?include_deleted=true' : ''}`, {signal: controller.signal}).then(response => {
         if (response.status === 403) throw new Error('You do not have permission to view service accounts (service-accounts.can-view).');
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();
       }),
-      fetch('/api/roles', {signal: controller.signal}).then(response => {
+      apiFetch('/api/roles', {signal: controller.signal}).then(response => {
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();
       }),
-      fetch('/api/me/permissions', {signal: controller.signal}).then(response => {
+      apiFetch('/api/me/permissions', {signal: controller.signal}).then(response => {
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();
       }),

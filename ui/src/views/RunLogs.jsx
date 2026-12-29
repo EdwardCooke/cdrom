@@ -17,6 +17,7 @@ import {
   stripLogStamps,
   localizeLogStamps,
 } from '../lib/log-utils';
+import {apiFetch, apiWebSocketURL} from '../lib/session';
 
 // The LOGS page (/pipelines/<id>/runs/<runId>): ONE pipeline run's output,
 // presented as a full-page log viewer instead of the cramped inline pane the
@@ -342,7 +343,7 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSe
   const loadLogFile = useCallback((name) => {
     const seq = ++bodySeq.current;
     setLogName(name);
-    fetch(`/api/jobs/${jobId}/logs/${encodeURIComponent(name)}`)
+    apiFetch(`/api/jobs/${jobId}/logs/${encodeURIComponent(name)}`)
       .then(response => (response.ok ? response.text() : null))
       .then(text => {
         if (seq !== bodySeq.current) return;
@@ -364,7 +365,7 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSe
     // arrive, with no manual refresh.
     const loadOnce = () => {
       const seq = ++bodySeq.current;
-      fetch(`/api/jobs/${jobId}/logs`)
+      apiFetch(`/api/jobs/${jobId}/logs`)
         .then(response => (response.ok ? response.json() : []))
         .then(list => {
           if (!mounted) return;
@@ -405,7 +406,7 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSe
             return null;
           }
           setLogName(preferred.name);
-          return fetch(`/api/jobs/${jobId}/logs/${encodeURIComponent(preferred.name)}`)
+          return apiFetch(`/api/jobs/${jobId}/logs/${encodeURIComponent(preferred.name)}`)
             .then(response => (response.ok ? response.text() : ''));
         })
         .then(text => {
@@ -427,7 +428,7 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSe
     // that legitimately produces no output does not spin forever.
     retryTimer = setTimeout(function retry(pass) {
       if (!mounted) return;
-      fetch(`/api/jobs/${jobId}/logs`)
+      apiFetch(`/api/jobs/${jobId}/logs`)
         .then(response => (response.ok ? response.json() : []))
         .then(list => {
           if (!mounted) return;
@@ -481,7 +482,7 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSe
       && bodyEl.scrollHeight - bodyEl.scrollTop - bodyEl.clientHeight < 24;
     const prevScrollTop = bodyEl ? bodyEl.scrollTop : 0;
     const seq = ++bodySeq.current;
-    fetch(`/api/jobs/${jobId}/logs/${encodeURIComponent(name)}`)
+    apiFetch(`/api/jobs/${jobId}/logs/${encodeURIComponent(name)}`)
       .then(response => (response.ok ? response.text() : null))
       .then(text => {
         if (seq !== bodySeq.current || text === null) return;
@@ -504,7 +505,7 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSe
   // and becomes clickable. The body and picks are untouched.
   const listingTimer = useRef(null);
   const refreshListing = useCallback(() => {
-    fetch(`/api/jobs/${jobId}/logs`)
+    apiFetch(`/api/jobs/${jobId}/logs`)
       .then(response => (response.ok ? response.json() : null))
       .then(list => { if (Array.isArray(list)) setLogs(list); })
       .catch(() => {});
@@ -546,7 +547,7 @@ function JobLogViewer({job, onEvent, onSelectStep, focusStep, onFocusStep, urlSe
         && bodyEl.scrollHeight - bodyEl.scrollTop - bodyEl.clientHeight < 24;
       const prevScrollTop = bodyEl ? bodyEl.scrollTop : 0;
       const seq = ++bodySeq.current;
-      fetch(`/api/jobs/${jobId}/logs/${encodeURIComponent(name)}`)
+      apiFetch(`/api/jobs/${jobId}/logs/${encodeURIComponent(name)}`)
         .then(response => (response.ok ? response.text() : null))
         .then(text => {
           if (seq !== bodySeq.current || text === null) return;
@@ -1043,11 +1044,11 @@ export default function RunLogs({pipelineId, runId, job, step, onBack}) {
   const refresh = useCallback(() => {
     const controller = new AbortController();
     Promise.all([
-      fetch(`/api/pipelines/${pipelineId}/runs`, {signal: controller.signal}).then(response => {
+      apiFetch(`/api/pipelines/${pipelineId}/runs`, {signal: controller.signal}).then(response => {
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();
       }),
-      fetch(`/api/jobs?pipeline_id=${pipelineId}`, {signal: controller.signal}).then(response => {
+      apiFetch(`/api/jobs?pipeline_id=${pipelineId}`, {signal: controller.signal}).then(response => {
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();
       }),
@@ -1087,8 +1088,7 @@ export default function RunLogs({pipelineId, runId, job, step, onBack}) {
   useEffect(() => {
     let socket;
     try {
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      socket = new WebSocket(`${protocol}//${window.location.host}/api/ws`);
+      socket = new WebSocket(apiWebSocketURL());
     } catch {
       return undefined;
     }
@@ -1128,7 +1128,7 @@ export default function RunLogs({pipelineId, runId, job, step, onBack}) {
     setSavingName(true);
     setRenameError('');
     try {
-      const response = await fetch(`/api/runs/${encodeURIComponent(runId)}`, {
+      const response = await apiFetch(`/api/runs/${encodeURIComponent(runId)}`, {
         method: 'PUT',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({release_name: trimmed}),
@@ -1162,7 +1162,7 @@ export default function RunLogs({pipelineId, runId, job, step, onBack}) {
     setActing(verb);
     setActionError('');
     try {
-      const response = await fetch(`/api/jobs/${jobId}/${verb}`, {
+      const response = await apiFetch(`/api/jobs/${jobId}/${verb}`, {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(body || {}),

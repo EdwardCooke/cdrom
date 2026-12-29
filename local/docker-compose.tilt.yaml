@@ -43,6 +43,12 @@ services:
       # which is what the API's verifier expects.
       CDROM_IDP_ISSUER: http://idp:7104
       CDROM_DB_ADDR: database:7101
+    # Publish the IdP's HTTP surface on the HOST as `idp:7104` (add
+    # `127.0.0.1 idp` to /etc/hosts): the browser drives the OIDC flow
+    # against the same issuer the API discovers, so tokens stamped
+    # iss=http://idp:7104 verify identically from both sides.
+    ports:
+      - "127.0.0.1:7104:7104"
     restart: on-failure
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/7104'"]
@@ -70,7 +76,20 @@ services:
       CDROM_ARTIFACTS_ADDR: artifacts:7103
       CDROM_IDP_GRPC_ADDR: idp:7106
       CDROM_PIPELINE_SOURCE_ADDR: pipelinesource:7107
-      CDROM_AUTH_ENABLED: "false"
+      # Dev stack runs AUTH ON: the UI shows the sign-in chooser and the
+      # seed signs in as admin/admin-password (reset the database volume
+      # for a fresh known-password login). The issuer is the
+      # container-relative IdP address — the browser resolves `idp`
+      # via /etc/hosts to the published 127.0.0.1:7104 port, so both
+      # sides agree on iss=http://idp:7104. No token_audience: the
+      # login token's aud falls back to the client_id, which the
+      # verifier accepts.
+      CDROM_AUTH_ENABLED: "true"
+      CDROM_AUTH_ISSUER: http://idp:7104
+      CDROM_AUTH_CLIENT_ID: cdrom-ui
+      CDROM_AUTH_REDIRECT_URL: http://localhost:3000/auth/callback
+      CDROM_AUTH_DISPLAY_NAME: Cdrom IdP
+      CDROM_AUTH_ICON: key
       # Job-token auth (F-30.4): the API mints a job token per execution via
       # the IdP and the worker spends it on GetJob/report calls. Point the
       # discovery at the CONTAINER-RELATIVE IdP address (the house default
@@ -80,6 +99,7 @@ services:
       CDROM_GRPC_AUTH_ENABLED: "true"
       CDROM_GRPC_AUTH_IDP_ADDR: http://idp:7104
       CDROM_GRPC_AUTH_AUDIENCES: cdrom-api
+      CDROM_AUTH_SHOW_IN_UI: "false"
     depends_on:
       database:
         condition: service_started

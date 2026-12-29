@@ -2,6 +2,7 @@ import React, {useState} from 'react';
 import {Button, Dialog, TextInput} from '@primer/react';
 import {PencilIcon} from '@primer/octicons-react';
 import {pipelineId, pipelineName} from '../lib/pipeline';
+import {apiFetch} from '../lib/session';
 
 // The pipeline's RENAME card, in the Settings tab's Danger zone: a dialog
 // asking for a new name, with the consequence spelled out — the name is the
@@ -30,7 +31,7 @@ export default function PipelineRenameCard({pipeline, onChanged}) {
     setRenaming(true);
     setError('');
     try {
-      const response = await fetch(`/api/pipelines/${encodeURIComponent(pipelineId(pipeline))}`, {
+      const response = await apiFetch(`/api/pipelines/${encodeURIComponent(pipelineId(pipeline))}`, {
         method: 'PATCH',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({name: trimmed}),

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -434,6 +435,75 @@ func TestDiscoveryMultipleProviders(t *testing.T) {
 	a.ServeDiscovery(rec, httptest.NewRequest(http.MethodGet, "/api/auth/oidc?name=nope", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("unknown provider: status = %d, want 404", rec.Code)
+	}
+}
+
+// TestExchangeCallback verifies the code exchange returns a token set
+// (access token + validated id token) from the provider's token endpoint.
+func TestExchangeCallback(t *testing.T) {
+	idp := newFakeIDP(t)
+	p, err := NewProvider(context.Background(), testAuthConfig(idp).IdP)
+	if err != nil {
+		t.Fatalf("NewProvider: %v", err)
+	}
+	set, err := p.ExchangeCallback(context.Background(), "some-code", "verifier-123")
+	if err != nil {
+		t.Fatalf("ExchangeCallback: %v", err)
+	}
+	if set.AccessToken != "fake-access-token" {
+		t.Errorf("AccessToken = %q, want fake-access-token", set.AccessToken)
+	}
+	if set.TokenType != "Bearer" {
+		t.Errorf("TokenType = %q, want Bearer", set.TokenType)
+	}
+	if set.IDToken == "" {
+		t.Error("IDToken empty, want a signed id token")
+	}
+}
+
+// TestServeExchange verifies the POST /api/auth/exchange handler: it
+// exchanges the code for the named provider and returns the token set, and
+// rejects missing fields / unknown providers.
+func TestServeExchange(t *testing.T) {
+	idp := newFakeIDP(t)
+	a, err := New(context.Background(), testAuthConfig(idp))
+	if err != nil {
+		t.Fatalf("auth.New: %v", err)
+	}
+	post := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		a.ServeExchange(rec, httptest.NewRequest(http.MethodPost, "/api/auth/exchange", strings.NewReader(body)))
+		return rec
+	}
+	rec := post(`{"provider":"idp","code":"abc","code_verifier":"v"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	var set TokenSet
+	if err := json.NewDecoder(rec.Body).Decode(&set); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if set.AccessToken != "fake-access-token" {
+		t.Errorf("AccessToken = %q, want fake-access-token", set.AccessToken)
+	}
+	if rec := post(`{"code":"abc"}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("missing verifier: status = %d, want 400", rec.Code)
+	}
+	if rec := post(`{"provider":"nope","code":"abc","code_verifier":"v"}`); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown provider: status = %d, want 404", rec.Code)
+	}
+}
+
+// TestBearerTokenQueryParam verifies the ?token= fallback the WebSocket
+// handshake uses (headers are impossible there).
+func TestBearerTokenQueryParam(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/api/ws?token=query-token", nil)
+	if token, ok := bearerToken(req); !ok || token != "query-token" {
+		t.Errorf("bearerToken(query) = %q/%v, want query-token/true", token, ok)
+	}
+	req.Header.Set("Authorization", "Bearer header-token")
+	if token, _ := bearerToken(req); token != "header-token" {
+		t.Errorf("bearerToken(header) = %q, want header-token (header wins)", token)
 	}
 }
 

@@ -132,18 +132,21 @@ func (p *Provider) audienceOK(aud []string) bool {
 }
 
 // bearerToken returns the token from the request's Authorization header. It
-// reports false when the header is absent or is not a Bearer token.
+// reports false when the header is absent or is not a Bearer token. As a
+// fallback it accepts a ?token= query parameter — WebSockets cannot set
+// headers, so the UI passes its Bearer token that way on /api/ws.
 func bearerToken(r *http.Request) (string, bool) {
 	header := r.Header.Get("Authorization")
 	const prefix = "Bearer "
-	if len(header) < len(prefix) || !strings.EqualFold(header[:len(prefix)], prefix) {
-		return "", false
+	if len(header) >= len(prefix) && strings.EqualFold(header[:len(prefix)], prefix) {
+		if token := strings.TrimSpace(header[len(prefix):]); token != "" {
+			return token, true
+		}
 	}
-	token := strings.TrimSpace(header[len(prefix):])
-	if token == "" {
-		return "", false
+	if token := strings.TrimSpace(r.URL.Query().Get("token")); token != "" {
+		return token, true
 	}
-	return token, true
+	return "", false
 }
 
 // NewPKCEState generates a random state value and a matching PKCE code
@@ -183,10 +186,22 @@ func (p *Provider) AuthURL(state, codeVerifier string) string {
 	return endpoint.AuthURL + "?" + q.Encode()
 }
 
+// TokenSet is the token response the UI keeps after exchanging an
+// authorization code: the access token it presents as a Bearer token on
+// every API request, plus the id token (validated) and the lifetime.
+type TokenSet struct {
+	AccessToken string `json:"access_token"`
+	TokenType   string `json:"token_type"`
+	ExpiresIn   int    `json:"expires_in,omitempty"`
+	IDToken     string `json:"id_token,omitempty"`
+}
+
 // ExchangeCallback exchanges the authorization code from the callback for a
-// validated ID token. codeVerifier is the PKCE verifier that matches the
-// challenge sent in AuthURL.
-func (p *Provider) ExchangeCallback(ctx context.Context, code, codeVerifier string) (*oidc.IDToken, error) {
+// validated token set. codeVerifier is the PKCE verifier that matches the
+// challenge sent in AuthURL. The id token is verified against the provider's
+// JWKS (signature, issuer, audience, expiry) before it is returned, so a
+// token set only comes back when the provider really issued it.
+func (p *Provider) ExchangeCallback(ctx context.Context, code, codeVerifier string) (*TokenSet, error) {
 	endpoint := p.oidcProvider.Endpoint()
 	form := url.Values{}
 	form.Set("grant_type", "authorization_code")
@@ -210,7 +225,10 @@ func (p *Provider) ExchangeCallback(ctx context.Context, code, codeVerifier stri
 	}
 
 	var tokenResp struct {
-		IDToken string `json:"id_token"`
+		AccessToken string `json:"access_token"`
+		TokenType   string `json:"token_type"`
+		ExpiresIn   int    `json:"expires_in"`
+		IDToken     string `json:"id_token"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&tokenResp); err != nil {
 		return nil, fmt.Errorf("auth: decode token response: %w", err)
@@ -218,11 +236,24 @@ func (p *Provider) ExchangeCallback(ctx context.Context, code, codeVerifier stri
 	if tokenResp.IDToken == "" {
 		return nil, fmt.Errorf("auth: token response missing id_token")
 	}
-	idToken, err := p.verifier.Verify(ctx, tokenResp.IDToken)
-	if err != nil {
+	if _, err := p.verifier.Verify(ctx, tokenResp.IDToken); err != nil {
 		return nil, fmt.Errorf("auth: verify id token: %w", err)
 	}
-	return idToken, nil
+	set := &TokenSet{
+		AccessToken: tokenResp.AccessToken,
+		TokenType:   tokenResp.TokenType,
+		ExpiresIn:   tokenResp.ExpiresIn,
+		IDToken:     tokenResp.IDToken,
+	}
+	if set.TokenType == "" {
+		set.TokenType = "Bearer"
+	}
+	if set.AccessToken == "" {
+		// Some providers return only an id token; it carries the same claims
+		// and verifies identically, so it doubles as the Bearer token.
+		set.AccessToken = tokenResp.IDToken
+	}
+	return set, nil
 }
 
 // codeChallenge derives the S256 PKCE code challenge from a verifier.

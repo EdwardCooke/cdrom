@@ -2,6 +2,7 @@ import React, {useState} from 'react';
 import {Button, Dialog, TextInput} from '@primer/react';
 import {TrashIcon} from '@primer/octicons-react';
 import {pipelineId, pipelineName} from '../lib/pipeline';
+import {apiFetch} from '../lib/session';
 
 export default function PipelineDeleteCard({pipeline, onDeleted}) {
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -18,7 +19,7 @@ export default function PipelineDeleteCard({pipeline, onDeleted}) {
     setDeleting(true);
     setError('');
     try {
-      const response = await fetch(`/api/pipelines/${encodeURIComponent(pipelineId(pipeline))}`, {method: 'DELETE'});
+      const response = await apiFetch(`/api/pipelines/${encodeURIComponent(pipelineId(pipeline))}`, {method: 'DELETE'});
       if (!response.ok) {
         const detail = await response.json().catch(() => null);
         throw new Error(detail?.error || `Request failed (${response.status})`);

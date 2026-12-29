@@ -13,6 +13,7 @@ import {
   genStartTimes,
   formatAttemptStart,
 } from '../lib/log-utils';
+import {apiFetch, apiWebSocketURL} from '../lib/session';
 
 // The run detail page: ONE pipeline run's jobs, with the actions that matter
 // while a run is in flight — approving/rejecting an F-13 approval gate (the
@@ -203,7 +204,7 @@ function RunJobRow({job, onChanged}) {
   const loadLogFile = useCallback((name) => {
     const seq = ++bodySeq.current;
     setLogName(name);
-    fetch(`/api/jobs/${jobId}/logs/${encodeURIComponent(name)}`)
+    apiFetch(`/api/jobs/${jobId}/logs/${encodeURIComponent(name)}`)
       .then(response => (response.ok ? response.text() : null))
       .then(text => {
         if (seq !== bodySeq.current) return;
@@ -224,7 +225,7 @@ function RunJobRow({job, onChanged}) {
     // arrive, with no manual refresh.
     const loadOnce = () => {
       const seq = ++bodySeq.current;
-      fetch(`/api/jobs/${jobId}/logs`)
+      apiFetch(`/api/jobs/${jobId}/logs`)
       .then(response => (response.ok ? response.json() : []))
       .then(list => {
         if (!mounted) return;
@@ -280,7 +281,7 @@ function RunJobRow({job, onChanged}) {
           return null;
         }
         setLogName(preferred.name);
-        return fetch(`/api/jobs/${jobId}/logs/${encodeURIComponent(preferred.name)}`)
+        return apiFetch(`/api/jobs/${jobId}/logs/${encodeURIComponent(preferred.name)}`)
           .then(response => (response.ok ? response.text() : ''));
       })
       .then(text => {
@@ -303,7 +304,7 @@ function RunJobRow({job, onChanged}) {
     // not spin forever.
     retryTimer = setTimeout(function retry(pass) {
       if (!mounted) return;
-      fetch(`/api/jobs/${jobId}/logs`)
+      apiFetch(`/api/jobs/${jobId}/logs`)
         .then(response => (response.ok ? response.json() : []))
         .then(list => {
           if (!mounted) return;
@@ -358,7 +359,7 @@ function RunJobRow({job, onChanged}) {
     setActing(path);
     setActionError('');
     try {
-      const response = await fetch(`/api/jobs/${jobId}/${path}`, {
+      const response = await apiFetch(`/api/jobs/${jobId}/${path}`, {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(body || {}),
@@ -626,11 +627,11 @@ export default function RunDetail({pipelineId, runId, onBack}) {
   const refresh = useCallback(() => {
     const controller = new AbortController();
     Promise.all([
-      fetch(`/api/pipelines/${pipelineId}/runs`, {signal: controller.signal}).then(response => {
+      apiFetch(`/api/pipelines/${pipelineId}/runs`, {signal: controller.signal}).then(response => {
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();
       }),
-      fetch(`/api/jobs?pipeline_id=${pipelineId}`, {signal: controller.signal}).then(response => {
+      apiFetch(`/api/jobs?pipeline_id=${pipelineId}`, {signal: controller.signal}).then(response => {
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         return response.json();
       }),
@@ -667,8 +668,7 @@ export default function RunDetail({pipelineId, runId, onBack}) {
   useEffect(() => {
     let socket;
     try {
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      socket = new WebSocket(`${protocol}//${window.location.host}/api/ws`);
+      socket = new WebSocket(apiWebSocketURL());
     } catch {
       return undefined;
     }
@@ -700,7 +700,7 @@ export default function RunDetail({pipelineId, runId, onBack}) {
     setSavingName(true);
     setRenameError('');
     try {
-      const response = await fetch(`/api/runs/${encodeURIComponent(runId)}`, {
+      const response = await apiFetch(`/api/runs/${encodeURIComponent(runId)}`, {
         method: 'PUT',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({release_name: trimmed}),
