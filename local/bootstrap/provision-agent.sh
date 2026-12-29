@@ -87,11 +87,11 @@ post_json() {
   )
 }
 
-if [ ! -s "$CDROM_AGENT_CREDENTIAL_FILE" ]; then
-  echo "bootstrap: issuing credential for agent '${CDROM_AGENT_NAME}'..."
+# issue_credential mints a fresh credential via the API and overwrites the
+# credential file atomically (0600). Signs in as admin first (retrying until
+# the seed has landed — bounded, so a broken seed fails loudly).
+issue_credential() {
   wait_for_api
-  # Sign in as admin (the seed registers it first; retry until the seed
-  # has landed — bounded, so a broken seed fails loudly instead of looping).
   BEARER=""
   for i in $(seq 1 60); do
     if login_resp="$(post_json /api/login '{"username":"admin","password":"admin-password"}')"; then
@@ -111,8 +111,49 @@ if [ ! -s "$CDROM_AGENT_CREDENTIAL_FILE" ]; then
   mv "${CDROM_AGENT_CREDENTIAL_FILE}.tmp" "$CDROM_AGENT_CREDENTIAL_FILE"
   chmod 600 "$CDROM_AGENT_CREDENTIAL_FILE"
   echo "bootstrap: wrote $CDROM_AGENT_CREDENTIAL_FILE"
+}
+
+# credential_kid_stale reports whether the credential file's JWT header kid
+# is absent from the IdP's JWKS (the keyring regenerated — e.g. after a DB
+# reset — and the file still holds a token signed with the old key). The
+# agent's auto-renew only extends the row's deadline; it never re-signs, so a
+# stale-kid file would retry-register forever. Prints 1 when stale, 0 when
+# fresh, 2 when undecidable (leave the file alone — the agent retries).
+credential_kid_stale() {
+  [ -s "$CDROM_AGENT_CREDENTIAL_FILE" ] || return 0
+  local hdr kid jwks
+  hdr="$(head -c 8192 "$CDROM_AGENT_CREDENTIAL_FILE" | cut -d. -f1 | tr '_-' '/+')"
+  # Pad to a multiple of 4 for base64 decoding.
+  while [ $(( ${#hdr} % 4 )) -ne 0 ]; do hdr="${hdr}="; done
+  kid="$(printf '%s' "$hdr" | base64 -d 2>/dev/null | sed -n 's/.*"kid":"\([^"]*\)".*/\1/p' | head -1)"
+  [ -n "$kid" ] || return 2
+  # The JWKS is served by the IdP's HTTP surface (idp:7104 on the compose
+  # network). Raw /dev/tcp (the slim image has no curl/wget): read the whole
+  # response as one NUL-terminated chunk, like the other probes.
+  jwks="$( (exec 3<>"/dev/tcp/idp/7104" 2>/dev/null || exit 1
+    printf 'GET /jwks HTTP/1.1\r\nHost: idp\r\nConnection: close\r\n\r\n' >&3
+    IFS= read -r -d '' chunk <&3 || true
+    printf '%s' "$chunk") 2>/dev/null || true)"
+  [ -n "$jwks" ] || return 2
+  case "$jwks" in
+    *"\"kid\":\"$kid\""*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+if [ ! -s "$CDROM_AGENT_CREDENTIAL_FILE" ]; then
+  echo "bootstrap: issuing credential for agent '${CDROM_AGENT_NAME}'..."
+  issue_credential
 else
-  echo "bootstrap: credential file already present; skipping issuance"
+  # Capture the status explicitly: under `set -e` a bare nonzero return
+  # would exit the script before the case runs.
+  rc=0
+  credential_kid_stale || rc=$?
+  case $rc in
+    1) echo "bootstrap: credential file's signing key is no longer in the JWKS; re-issuing..."
+       issue_credential ;;
+    *) echo "bootstrap: credential file already present; skipping issuance" ;;
+  esac
 fi
 
 exec agent "$@"

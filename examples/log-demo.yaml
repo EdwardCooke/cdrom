@@ -197,6 +197,7 @@ spec:
     # 2. Beta — Transform
     beta:
       name: "Beta — Transform"
+      environment: dev
       needs: [alpha]
       steps:
         beta_step01:
@@ -368,6 +369,7 @@ spec:
     # 3. Gamma — Validate
     gamma:
       name: "Gamma — Validate"
+      environment: staging
       needs: [beta]
       steps:
         gamma_step01:
@@ -539,6 +541,7 @@ spec:
     # 4. Delta — Enrich
     delta:
       name: "Delta — Enrich"
+      environment: canary
       needs: [gamma]
       steps:
         delta_step01:
@@ -710,6 +713,7 @@ spec:
     # 5. Epsilon — Deliver
     epsilon:
       name: "Epsilon — Deliver"
+      environment: production
       needs: [delta]
       steps:
         epsilon_step01:
