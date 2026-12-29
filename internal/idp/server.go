@@ -508,5 +508,9 @@ func randomToken(n int) (string, error) {
 func writeJSON(w http.ResponseWriter, code int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(value)
+	// Disable HTML escaping (see the API's writeJSON): values like SCIM
+	// keys carry & and friends verbatim.
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(value)
 }

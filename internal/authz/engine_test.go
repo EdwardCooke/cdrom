@@ -140,8 +140,9 @@ func TestVisiblePipelines(t *testing.T) {
 	if unrestricted, ids, err := e.VisiblePipelines(ctx, user("v", RoleViewer)); err != nil || !unrestricted || ids != nil {
 		t.Errorf("unscoped viewer: (%v, %v, %v), want (true, nil, nil)", unrestricted, ids, err)
 	}
-	// No view grant → restricted to nothing.
-	if unrestricted, ids, err := e.VisiblePipelines(ctx, user("nobody")); err != nil || unrestricted || len(ids) != 0 {
+	// No view grant → restricted to nothing (NON-NIL empty: nil is the
+	// unrestricted sentinel, so a nil here would show every pipeline).
+	if unrestricted, ids, err := e.VisiblePipelines(ctx, user("nobody")); err != nil || unrestricted || ids == nil || len(ids) != 0 {
 		t.Errorf("no roles: (%v, %v, %v), want (false, [], nil)", unrestricted, ids, err)
 	}
 	// A scoped role (bound) → exactly its pipelines.

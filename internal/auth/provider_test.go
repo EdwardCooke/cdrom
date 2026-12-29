@@ -68,8 +68,21 @@ func newFakeIDP(t *testing.T) *fakeIDP {
 			"email": "test@example.com",
 		}
 		w.Header().Set("Content-Type", "application/json")
+		// A real JWT (with aud) so ExchangeCallback keeps it as the Bearer
+		// token instead of preferring the id_token; a distinct typ keeps
+		// the two signatures apart.
+		accessClaims := map[string]any{
+			"iss":   idp.issuer,
+			"sub":   "test-user",
+			"aud":   r.FormValue("client_id"),
+			"exp":   time.Now().Add(time.Hour).Unix(),
+			"iat":   time.Now().Unix(),
+			"typ":   "Bearer",
+			"name":  "Test User",
+			"email": "test@example.com",
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"access_token": "fake-access-token",
+			"access_token": signJWT(t, key, kid, accessClaims),
 			"id_token":     signJWT(t, key, kid, claims),
 			"token_type":   "Bearer",
 		})
@@ -450,8 +463,8 @@ func TestExchangeCallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExchangeCallback: %v", err)
 	}
-	if set.AccessToken != "fake-access-token" {
-		t.Errorf("AccessToken = %q, want fake-access-token", set.AccessToken)
+	if set.AccessToken == "" || set.AccessToken == set.IDToken {
+		t.Errorf("AccessToken = %q, want the signed access token (distinct from the id token)", set.AccessToken)
 	}
 	if set.TokenType != "Bearer" {
 		t.Errorf("TokenType = %q, want Bearer", set.TokenType)
@@ -483,8 +496,8 @@ func TestServeExchange(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&set); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if set.AccessToken != "fake-access-token" {
-		t.Errorf("AccessToken = %q, want fake-access-token", set.AccessToken)
+	if set.AccessToken == "" || set.AccessToken == set.IDToken {
+		t.Errorf("AccessToken = %q, want the signed access token (distinct from the id token)", set.AccessToken)
 	}
 	if rec := post(`{"code":"abc"}`); rec.Code != http.StatusBadRequest {
 		t.Errorf("missing verifier: status = %d, want 400", rec.Code)

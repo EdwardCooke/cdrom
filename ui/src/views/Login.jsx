@@ -170,15 +170,19 @@ function providerIcon(icon) {
 export function AuthCallback({onSignedIn}) {
   const [status, setStatus] = useState('working');
   const [error, setError] = useState('');
-  // Latch against StrictMode's double effect invocation in dev: the code is
-  // single-use, so a second concurrent exchange would burn it and 502.
-  const started = useRef(false);
+  // Share ONE exchange across StrictMode's double effect invocation in
+  // dev: the code is single-use, so a second finishLogin would burn it.
+  // The first mount starts the promise; the second subscribes to the
+  // same one instead of returning early (which stranded the first
+  // mount's subscription when its cleanup flipped `cancelled`).
+  const inflight = useRef(null);
 
   useEffect(() => {
-    if (started.current) return;
-    started.current = true;
+    if (!inflight.current) {
+      inflight.current = finishLogin(new URLSearchParams(window.location.search));
+    }
     let cancelled = false;
-    finishLogin(new URLSearchParams(window.location.search))
+    inflight.current
       .then(returnTo => {
         if (!cancelled) onSignedIn(returnTo);
       })

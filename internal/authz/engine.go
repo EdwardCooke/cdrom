@@ -279,7 +279,10 @@ func (e *Engine) VisiblePipelines(ctx context.Context, p Principal) (unrestricte
 
 func visiblePipelinesLocked(cat *catalog, p Principal) (bool, []int64) {
 	seen := map[int64]bool{}
-	var ids []int64
+	// Non-nil from the start: a restricted principal with NO view grants
+	// must return an empty (non-nil) slice — nil is the unrestricted
+	// sentinel, so conflating them would show every pipeline.
+	ids := []int64{}
 	for roleName, g := range principalGrants(cat, p) {
 		if !cat.rolePerms[roleName][PermPipelinesView] {
 			continue

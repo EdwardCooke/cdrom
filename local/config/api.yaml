@@ -1,0 +1,32 @@
+# Dev-stack API config (Tilt/local compose only): adds the Keycloak OIDC
+# provider alongside the built-in IdP (auth.idp, filled by CDROM_AUTH_* env
+# vars). External providers are file-only, so this file is the one place
+# Keycloak is declared. The issuer is http://localhost:8180/... (Keycloak's
+# pinned hostname) — the browser reaches it directly and the API via
+# host-gateway, so both agree on iss=http://localhost:8180/realms/cdrom.
+auth:
+  providers:
+    - name: keycloak
+      issuer: http://localhost:8180/realms/cdrom
+      client_id: cdrom-ui
+      redirect_url: http://localhost:3000/auth/callback
+      # No "groups" scope: Keycloak's groups claim rides on the profile
+      # scope's mapper (attached by keycloak-init), and requesting a
+      # "groups" scope errors (invalid_scope).
+      scopes: [openid, profile, email]
+      # No token_audience: Keycloak id_tokens carry aud = the client id
+      # (cdrom-ui), which the verifier checks by default.
+      # Correlate on the login name (matches the SCIM userName the
+      # keycloak-init bootstrap pushes), not the UUID in `sub`.
+      subject_claim: preferred_username
+      roles:
+        role_claim: groups
+        role_mappings:
+          Operators: operator
+          Viewers: viewer
+          Admins: admin
+      ui:
+        display_name: Keycloak
+        description: Sign in with your Keycloak account (dev realm).
+        icon: shield
+        show_in_ui: true

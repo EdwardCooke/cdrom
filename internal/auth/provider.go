@@ -248,12 +248,41 @@ func (p *Provider) ExchangeCallback(ctx context.Context, code, codeVerifier stri
 	if set.TokenType == "" {
 		set.TokenType = "Bearer"
 	}
-	if set.AccessToken == "" {
+	if set.AccessToken == "" || !tokenHasAudience(set.AccessToken) {
 		// Some providers return only an id token; it carries the same claims
-		// and verifies identically, so it doubles as the Bearer token.
+		// and verifies identically, so it doubles as the Bearer token. Others
+		// (Keycloak) mint an access token with NO aud claim — the verifier's
+		// client_id check would reject it, so prefer the id_token (which
+		// carries aud) as the Bearer token.
 		set.AccessToken = tokenResp.IDToken
 	}
 	return set, nil
+}
+
+// tokenHasAudience reports whether a JWT's payload carries an aud claim
+// (string or list). Undecodable tokens report false.
+func tokenHasAudience(jwt string) bool {
+	parts := strings.Split(jwt, ".")
+	if len(parts) != 2 && len(parts) != 3 {
+		return false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return false
+	}
+	var claims struct {
+		Audience any `json:"aud"`
+	}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return false
+	}
+	switch v := claims.Audience.(type) {
+	case string:
+		return v != ""
+	case []any:
+		return len(v) > 0
+	}
+	return false
 }
 
 // codeChallenge derives the S256 PKCE code challenge from a verifier.

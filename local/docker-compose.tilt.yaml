@@ -43,12 +43,18 @@ services:
       # which is what the API's verifier expects.
       CDROM_IDP_ISSUER: http://idp:7104
       CDROM_DB_ADDR: database:7101
+      # SCIM on (F-28): the keycloak-init bootstrap pushes Keycloak's
+      # users/groups here. Group -> role mappings drive the F-28.5
+      # applicator's scim_group bindings.
+      CDROM_SCIM_ENABLED: "true"
+      CDROM_SCIM_PUBLIC_BASE: http://idp:7104
+      CDROM_SCIM_GROUP_ROLE_MAPPINGS: Operators=operator,Viewers=viewer,Admins=admin
     # Publish the IdP's HTTP surface on the HOST as `idp:7104` (add
     # `127.0.0.1 idp` to /etc/hosts): the browser drives the OIDC flow
     # against the same issuer the API discovers, so tokens stamped
     # iss=http://idp:7104 verify identically from both sides.
     ports:
-      - "127.0.0.1:7104:7104"
+      - "7104:7104"
     restart: on-failure
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/7104'"]
@@ -59,6 +65,36 @@ services:
       database:
         condition: service_healthy
 
+  # Keycloak (DEV-STACK ONLY): the external OIDC + SCIM source of truth
+  # for testing the auth.providers path (F-14 claim mapping) and the
+  # SCIM provisioning surface (F-28). Realm cdrom is imported from
+  # ./keycloak/realm.json on first boot (users alice/bob/carol, groups
+  # Operators/Viewers, clients cdrom-ui + cdrom-scim). Port 8180 (not
+  # 8080: the UI owns that). The hostname is pinned to the full URL
+  # http://localhost:8180 so the browser AND the API (via host-gateway)
+  # agree on iss=http://localhost:8180/realms/cdrom — no /etc/hosts
+  # entry needed. Ephemeral H2 store (no volume): the realm import
+  # re-applies on every fresh boot.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    command: start-dev --import-realm --http-port=8180 --http-host=0.0.0.0 --hostname-strict=false --cache=ispn --health-enabled=true
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin-password
+      KC_HEALTH_CACHE_TIMEOUT: 2000
+    ports:
+      - "8180:8180"
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+    # TCP probe (the image has neither curl nor wget): the port opens
+    # before the realm import finishes, so the API's discovery retry is
+    # what actually gates on readiness — this just orders the boot.
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8180'"]
+      interval: 2s
+      timeout: 1s
+      retries: 30
+
   pipelinesource:
     image: cdrom-tilt
     command: pipelinesource
@@ -67,7 +103,16 @@ services:
 
   api:
     image: cdrom-tilt
-    command: api
+    # --config-file adds the Keycloak provider (auth.providers) alongside
+    # the env-filled built-in IdP; env vars still win for the idp section.
+    command: ["api", "--config-file", "/config/api.yaml"]
+    volumes:
+      - ./config:/config:ro
+    # Keycloak's issuer is http://localhost:8180/... (pinned hostname);
+    # inside this container `localhost` is itself, so map it to the host
+    # gateway — the published 8180 port answers there.
+    extra_hosts:
+      - "localhost:host-gateway"
     environment:
       CDROM_LISTEN_ADDR: 0.0.0.0:7105
       CDROM_API_HTTP_ADDR: 0.0.0.0:8080
@@ -112,8 +157,34 @@ services:
       # failure, so it must not race the IdP's boot.
       idp:
         condition: service_healthy
+      # Same for Keycloak: discovery for the keycloak provider runs at
+      # startup and EXITS on failure.
+      keycloak:
+        condition: service_healthy
       pipelinesource:
         condition: service_started
+
+  # Keycloak -> SCIM bootstrap (DEV-STACK ONLY): pushes the Keycloak
+  # realm's users + groups into the IdP's SCIM surface (see
+  # ./bootstrap/keycloak-init.sh). Runs once (no restart) and exits; the
+  # SCIM key it mints lives on the keycloak-data volume so re-runs reuse
+  # it. Needs the seed's admin user first, so it depends on the seed.
+  keycloak-init:
+    image: cdrom-tilt
+    command: ["/usr/bin/bash", "/bootstrap/keycloak-init.sh"]
+    environment:
+      KC_ADMIN_PASSWORD: admin-password
+      CDROM_SCIM_KEY_FILE: /data/scim-key
+    # Same localhost -> host-gateway mapping as the api (Keycloak's
+    # pinned hostname is http://localhost:8180).
+    extra_hosts:
+      - "localhost:host-gateway"
+    volumes:
+      - ./bootstrap:/bootstrap:ro
+      - keycloak-data:/data
+    depends_on:
+      - seed
+      - keycloak
 
   # Example-data seed (DEV-STACK ONLY): populates the fresh database with
   # the example environments (dev/staging/canary/production), two demo roles,
@@ -171,7 +242,7 @@ services:
     environment:
       CDROM_API_URL: http://api:8080
     ports:
-      - 127.0.0.1:3000:3000
+      - 3000:3000
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/3000'"]
       interval: 2s
@@ -184,3 +255,4 @@ volumes:
   database:
   artifacts:
   agent-data:
+  keycloak-data:

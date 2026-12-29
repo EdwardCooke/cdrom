@@ -4460,7 +4460,11 @@ func nonNil[T any](slice []T) []T {
 func writeJSON(w http.ResponseWriter, code int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(value)
+	// Disable HTML escaping: the default escapes &, <, > as \u0026 etc.,
+	// which matters for values like SCIM keys (whose charset includes &).
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(value)
 }
 
 func httpError(w http.ResponseWriter, code int, format string, args ...any) {

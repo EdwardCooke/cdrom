@@ -88,7 +88,10 @@ export async function finishLogin(searchParams) {
       code_verifier: verifier,
     }),
   });
-  if (!response.ok) throw new Error(`Token exchange failed (${response.status})`);
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    throw new Error(`Token exchange failed (${response.status})${detail ? `: ${detail.slice(0, 200)}` : ''}`);
+  }
   const set = await response.json();
   if (!set.access_token) throw new Error('Token exchange returned no access token');
   saveToken(set);
