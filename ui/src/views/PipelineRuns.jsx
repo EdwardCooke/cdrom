@@ -75,7 +75,8 @@ function formatDuration(ms) {
 // timer that re-fetches ONCE per burst, so the status chips, environment
 // chips, and deployment cards advance WITHOUT a manual refresh. The socket
 // is opportunistic: if it fails, the tab still works (manual Refresh).
-export default function PipelineRuns({pipelineId, disabled}) {
+export default function PipelineRuns({pipelineId, disabled, can}) {
+  const canDo = typeof can === 'function' ? can : () => true;
   const [runs, setRuns] = useState([]);
   const [versions, setVersions] = useState([]);
   const [jobs, setJobs] = useState([]);
@@ -424,17 +425,19 @@ export default function PipelineRuns({pipelineId, disabled}) {
         <h2>Runs</h2>
         {status === 'ready' && <span className="count">{runs.length}</span>}
         <div className="heading-actions">
-          <Button
-            leadingVisual={RocketIcon}
-            size="small"
-            variant="primary"
-            onClick={() => setReleasePanelOpen(open => !open)}
-            aria-expanded={releasePanelOpen}
-            disabled={status === 'loading' || disabled}
-            title={disabled ? 'This pipeline is disabled — no new runs start' : undefined}
-          >
-            Create release
-          </Button>
+          {canDo('runs.can-trigger', pipelineId) && (
+            <Button
+              leadingVisual={RocketIcon}
+              size="small"
+              variant="primary"
+              onClick={() => setReleasePanelOpen(open => !open)}
+              aria-expanded={releasePanelOpen}
+              disabled={status === 'loading' || disabled}
+              title={disabled ? 'This pipeline is disabled — no new runs start' : undefined}
+            >
+              Create release
+            </Button>
+          )}
           <Button leadingVisual={SyncIcon} size="small" onClick={() => setRevision(value => value + 1)} disabled={status === 'loading'}>
             Refresh
           </Button>

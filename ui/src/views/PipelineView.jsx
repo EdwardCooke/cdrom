@@ -10,7 +10,11 @@ import PipelineDeleteCard from '../components/PipelineDeleteCard';
 import {pipelineId, pipelineName, pipelineDescription, pipelineDisabled} from '../lib/pipeline';
 import {apiFetch} from '../lib/session';
 
-export default function PipelineView({id, tab, pipelines, sourceByPipeline, systemInfo, onChange, onBack}) {
+export default function PipelineView({id, tab, pipelines, sourceByPipeline, systemInfo, can, onChange, onBack}) {
+  // Permission predicate (from App's /api/me/permissions fetch): hide
+  // edit affordances the caller cannot use. Falls back to permissive when
+  // the parent did not supply one.
+  const canDo = typeof can === 'function' ? can : () => true;
   const pipeline = pipelines.find(candidate => String(pipelineId(candidate)) === String(id));
   const source = sourceByPipeline.get(String(id));
   // The just-deleted state: after a delete, the page stays mounted (the
@@ -179,19 +183,21 @@ export default function PipelineView({id, tab, pipelines, sourceByPipeline, syst
           ) : (
             <h1 className="run-title">
               {pipeline ? pipelineName(pipeline) : `Pipeline ${id}`}
-              <Button
-                size="small"
-                variant="invisible"
-                leadingVisual={PencilIcon}
-                aria-label="Rename this pipeline"
-                title="Rename this pipeline"
-                className="run-rename-pencil"
-                onClick={() => {
-                  setPipelineNameDraft(pipeline ? pipelineName(pipeline) : '');
-                  setPipelineNameError('');
-                  setRenamingPipeline(true);
-                }}
-              />
+              {canDo('pipelines.can-edit', id) && (
+                <Button
+                  size="small"
+                  variant="invisible"
+                  leadingVisual={PencilIcon}
+                  aria-label="Rename this pipeline"
+                  title="Rename this pipeline"
+                  className="run-rename-pencil"
+                  onClick={() => {
+                    setPipelineNameDraft(pipeline ? pipelineName(pipeline) : '');
+                    setPipelineNameError('');
+                    setRenamingPipeline(true);
+                  }}
+                />
+              )}
             </h1>
           )}
           {/* The pipeline's DESCRIPTION, under the name: the current text (or
@@ -224,19 +230,21 @@ export default function PipelineView({id, tab, pipelines, sourceByPipeline, syst
           ) : (
             <p className="pipeline-description">
               {pipelineDescription(pipeline) || <span className="pipeline-description-placeholder">No description yet</span>}
-              <Button
-                size="small"
-                variant="invisible"
-                leadingVisual={PencilIcon}
-                aria-label="Edit this pipeline's description"
-                title="Edit this pipeline's description"
-                className="run-rename-pencil"
-                onClick={() => {
-                  setDescriptionDraft(pipeline ? pipelineDescription(pipeline) || '' : '');
-                  setDescriptionError('');
-                  setEditingDescription(true);
-                }}
-              />
+              {canDo('pipelines.can-edit', id) && (
+                <Button
+                  size="small"
+                  variant="invisible"
+                  leadingVisual={PencilIcon}
+                  aria-label="Edit this pipeline's description"
+                  title="Edit this pipeline's description"
+                  className="run-rename-pencil"
+                  onClick={() => {
+                    setDescriptionDraft(pipeline ? pipelineDescription(pipeline) || '' : '');
+                    setDescriptionError('');
+                    setEditingDescription(true);
+                  }}
+                />
+              )}
             </p>
           )}
         </div>
@@ -252,16 +260,18 @@ export default function PipelineView({id, tab, pipelines, sourceByPipeline, syst
         >
           <PlayIcon size={16} /> Runs
         </UnderlineNav.Item>
-        <UnderlineNav.Item
-          as="button"
-          aria-current={activeTab === 'settings' ? 'page' : undefined}
-          onClick={() => setActiveTab('settings')}
-        >
-          <GearIcon size={16} /> Settings
-        </UnderlineNav.Item>
+        {canDo('pipelines.can-edit', id) && (
+          <UnderlineNav.Item
+            as="button"
+            aria-current={activeTab === 'settings' ? 'page' : undefined}
+            onClick={() => setActiveTab('settings')}
+          >
+            <GearIcon size={16} /> Settings
+          </UnderlineNav.Item>
+        )}
       </UnderlineNav>
-      {activeTab === 'runs' ? (
-        <PipelineRuns pipelineId={id} disabled={pipelineDisabled(pipeline)} />
+      {activeTab === 'runs' || !canDo('pipelines.can-edit', id) ? (
+        <PipelineRuns pipelineId={id} disabled={pipelineDisabled(pipeline)} can={canDo} />
       ) : (
         <div className="pipeline-settings">
           <div className="section-heading settings-section-heading">
@@ -270,6 +280,7 @@ export default function PipelineView({id, tab, pipelines, sourceByPipeline, syst
           <PipelineLabelsEditor
             pipeline={pipeline}
             onChange={onChange}
+            can={canDo}
           />
           <div className="section-heading settings-section-heading">
             <h2>Pipeline source</h2>
@@ -278,6 +289,7 @@ export default function PipelineView({id, tab, pipelines, sourceByPipeline, syst
             pipelineId={id}
             source={source}
             systemInfo={systemInfo}
+            can={canDo}
             onChange={onChange}
           />
           {/* The DANGER ZONE, at the bottom like GitHub's settings page:
@@ -288,14 +300,17 @@ export default function PipelineView({id, tab, pipelines, sourceByPipeline, syst
             <PipelineRenameCard
               pipeline={pipeline}
               onChanged={onChange}
+              can={canDo}
             />
             <PipelineEnabledToggle
               pipeline={pipeline}
               onChange={onChange}
+              can={canDo}
             />
             <PipelineDeleteCard
               pipeline={pipeline}
               onDeleted={deletedInfo => setDeleted(deletedInfo)}
+              can={canDo}
             />
           </div>
         </div>

@@ -149,15 +149,22 @@ func (s *Server) visiblePipelineIDs(ctx context.Context, r *http.Request) ([]int
 	return ids, nil
 }
 
+// requirePipelinePermission gates a job/run endpoint on its owning pipeline
+// (F-14): a pipeline-scoped grant satisfies the check only for its own
+// pipelines. A pipeline_id of 0 (a standalone job) has no pipeline scope, so
+// it falls back to the id-less gate (unscoped grants only).
+func (s *Server) requirePipelinePermission(w http.ResponseWriter, r *http.Request, permission string, pipelineID int64) bool {
+	if pipelineID == 0 {
+		return s.requirePermission(w, r, permission, authz.Resource{})
+	}
+	return s.requirePermission(w, r, permission, authz.Resource{PipelineID: pipelineID})
+}
+
 // requireVisiblePipeline gates a job/run detail on its owning pipeline
 // (F-14): a pipeline-scoped user sees only jobs/runs of pipelines they can
-// view. A pipeline_id of 0 (a standalone job) has no pipeline scope, so it
-// falls back to the id-less gate (unscoped grants only).
+// view.
 func (s *Server) requireVisiblePipeline(w http.ResponseWriter, r *http.Request, pipelineID int64) bool {
-	if pipelineID == 0 {
-		return s.requirePermission(w, r, authz.PermPipelinesView, authz.Resource{})
-	}
-	return s.requirePermission(w, r, authz.PermPipelinesView, authz.Resource{PipelineID: pipelineID})
+	return s.requirePipelinePermission(w, r, authz.PermPipelinesView, pipelineID)
 }
 
 // requireVisibleJob gates a job-addressed endpoint on the job's owning
@@ -170,6 +177,20 @@ func (s *Server) requireVisibleJob(w http.ResponseWriter, r *http.Request, jobID
 		return false
 	}
 	return s.requireVisiblePipeline(w, r, job.GetPipelineId())
+}
+
+// requireJobPermission fetches a job and gates the endpoint on its owning
+// pipeline (F-14), returning the job for the handler to use.
+func (s *Server) requireJobPermission(w http.ResponseWriter, r *http.Request, jobID int64, permission string) (*schedpb.Job, bool) {
+	job, err := s.clients.Scheduler.GetJob(r.Context(), &schedpb.GetJobRequest{Id: jobID})
+	if err != nil {
+		grpcError(w, err)
+		return nil, false
+	}
+	if !s.requirePipelinePermission(w, r, permission, job.GetPipelineId()) {
+		return nil, false
+	}
+	return job, true
 }
 
 // pipelineInScope reports whether pipeline is in the key's pipeline scope.

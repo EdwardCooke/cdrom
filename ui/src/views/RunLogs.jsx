@@ -949,7 +949,8 @@ function LogBody({body, showTimestamps}) {
 // unambiguous — step names are only unique WITHIN a job, so a bare ?step=
 // (legacy links) falls back to the first job. When absent the page
 // AUTO-SELECTS the first step of the selected job once its model loads.
-export default function RunLogs({pipelineId, runId, job, step, onBack}) {
+export default function RunLogs({pipelineId, runId, job, step, onBack, can}) {
+  const canDo = typeof can === 'function' ? can : () => true;
   const [run, setRun] = useState(null);
   const [jobs, setJobs] = useState([]);
   const [status, setStatus] = useState('loading');
@@ -1229,7 +1230,7 @@ export default function RunLogs({pipelineId, runId, job, step, onBack}) {
           ) : (
             <h1 className={`run-title${run && field(run, 'release_name', 'ReleaseName') ? '' : ' run-title-unnamed'}`}>
               {run ? (field(run, 'release_name', 'ReleaseName') || 'Unnamed run') : 'Run'}
-              {status === 'ready' && run && (
+              {status === 'ready' && run && canDo('runs.can-trigger', pipelineId) && (
                 <Button
                   size="small"
                   variant="invisible"
@@ -1337,7 +1338,7 @@ export default function RunLogs({pipelineId, runId, job, step, onBack}) {
                           </span>
                         </button>
                         <span className="run-logs-rail-actions">
-                          {jobAwaitingApproval && (
+                          {jobAwaitingApproval && canDo('jobs.can-approve', pipelineId) && (
                             <button
                               type="button"
                               className="run-logs-rail-action approve"
@@ -1356,7 +1357,7 @@ export default function RunLogs({pipelineId, runId, job, step, onBack}) {
                               <PlayIcon size={14}/>
                             </button>
                           )}
-                          {jobCanCancel && (
+                          {jobCanCancel && canDo('runs.can-cancel', pipelineId) && (
                             <button
                               type="button"
                               className="run-logs-rail-action cancel"
@@ -1371,7 +1372,7 @@ export default function RunLogs({pipelineId, runId, job, step, onBack}) {
                               <StopIcon size={14}/>
                             </button>
                           )}
-                          {jobFinished && (
+                          {jobFinished && canDo('runs.can-trigger', pipelineId) && (
                             <button
                               type="button"
                               className="run-logs-rail-action rerun"

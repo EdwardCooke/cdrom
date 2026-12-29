@@ -109,7 +109,9 @@ function formatAge(milliseconds) {
 // shared with the dedicated logs page so both surfaces interpret the API's
 // record names identically.
 
-function RunJobRow({job, onChanged}) {
+function RunJobRow({job, onChanged, can}) {
+  const canDo = typeof can === 'function' ? can : () => true;
+  const pipelineId = field(job, 'pipeline_id', 'PipelineId');
   const jobId = field(job, 'id', 'Id');
   const jobStatus = field(job, 'status', 'Status');
   const meta = JOB_STATUS_META[jobStatus] || {label: String(jobStatus ?? ''), tone: 'muted'};
@@ -429,34 +431,38 @@ function RunJobRow({job, onChanged}) {
         )}
       </div>
       <div className="run-job-actions">
-        {(awaitingApproval || parked) && (
+        {(awaitingApproval || parked) && (canDo('jobs.can-approve', pipelineId) || canDo('jobs.can-reject', pipelineId)) && (
           <>
             {!showReason && (
               <Button size="small" variant="outline" onClick={() => setShowReason(true)}>Add reason…</Button>
             )}
-            <Button
-              leadingVisual={CheckIcon}
-              size="small"
-              variant="primary"
-              disabled={!!acting}
-              onClick={() => act('approve', reason ? {reason} : {})}
-            >
-              {acting === 'approve' ? 'Approving…' : 'Approve'}
-            </Button>
-            <Button
-              leadingVisual={XIcon}
-              size="small"
-              disabled={!!acting}
-              onClick={() => act('reject', reason ? {reason} : {})}
-            >
-              {acting === 'reject' ? 'Rejecting…' : 'Reject'}
-            </Button>
+            {canDo('jobs.can-approve', pipelineId) && (
+              <Button
+                leadingVisual={CheckIcon}
+                size="small"
+                variant="primary"
+                disabled={!!acting}
+                onClick={() => act('approve', reason ? {reason} : {})}
+              >
+                {acting === 'approve' ? 'Approving…' : 'Approve'}
+              </Button>
+            )}
+            {canDo('jobs.can-reject', pipelineId) && (
+              <Button
+                leadingVisual={XIcon}
+                size="small"
+                disabled={!!acting}
+                onClick={() => act('reject', reason ? {reason} : {})}
+              >
+                {acting === 'reject' ? 'Rejecting…' : 'Reject'}
+              </Button>
+            )}
           </>
         )}
         {awaitingProceed && (
           <span className="run-job-note">Held by a manual environment — proceed it from the run controls.</span>
         )}
-        {!finished && !awaitingProceed && (
+        {!finished && !awaitingProceed && canDo('runs.can-cancel', pipelineId) && (
           <Button
             size="small"
             disabled={!!acting}
@@ -465,7 +471,7 @@ function RunJobRow({job, onChanged}) {
             {acting === 'cancel' ? 'Cancelling…' : 'Cancel'}
           </Button>
         )}
-        {finished && (
+        {finished && canDo('runs.can-trigger', pipelineId) && (
           <Button
             leadingVisual={PlayIcon}
             size="small"
@@ -605,7 +611,8 @@ function RunJobRow({job, onChanged}) {
 
 // The page: run header (status, version, trigger, timings), the job list, and
 // the run-level actions.
-export default function RunDetail({pipelineId, runId, onBack}) {
+export default function RunDetail({pipelineId, runId, onBack, can}) {
+  const canDo = typeof can === 'function' ? can : () => true;
   const [run, setRun] = useState(null);
   const [jobs, setJobs] = useState([]);
   const [status, setStatus] = useState('loading');
@@ -761,7 +768,7 @@ export default function RunDetail({pipelineId, runId, onBack}) {
           ) : (
             <h1 className={`run-title${run && field(run, 'release_name', 'ReleaseName') ? '' : ' run-title-unnamed'}`}>
               {run ? (field(run, 'release_name', 'ReleaseName') || 'Unnamed run') : 'Run'}
-              {status === 'ready' && run && (
+              {status === 'ready' && run && canDo('runs.can-trigger', pipelineId) && (
                 <Button
                   size="small"
                   variant="invisible"
@@ -824,7 +831,7 @@ export default function RunDetail({pipelineId, runId, onBack}) {
           <section className="pipeline-list run-job-list" aria-live="polite">
             {jobs.length === 0 && <div className="message">No jobs in this run.</div>}
             {jobs.map(job => (
-              <RunJobRow key={field(job, 'id', 'Id')} job={job} onChanged={() => setTick(value => value + 1)}/>
+              <RunJobRow key={field(job, 'id', 'Id')} job={job} onChanged={() => setTick(value => value + 1)} can={canDo}/>
             ))}
           </section>
         </>

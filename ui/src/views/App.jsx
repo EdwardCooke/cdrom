@@ -19,6 +19,7 @@ import {field} from '../lib/log-utils';
 import {pipelineId, pipelineName, pipelineDescription, pipelineDisabled, pipelineLabels, sortedLabelEntries} from '../lib/pipeline';
 import PipelineView from './PipelineView';
 import {apiFetch, beginLogin, clearToken, getToken} from '../lib/session';
+import {usePermissions} from '../lib/permissions';
 
 const THEME_STORAGE_KEY = 'cdrom-ui-color-mode';
 
@@ -60,6 +61,9 @@ export default function App() {
   // The discovery documents (GET /api/auth/oidc?list=1), fetched once when
   // auth is enabled and no token is held, to decide auto-login vs chooser.
   const [providers, setProviders] = useState(null);
+  // Effective permissions (GET /api/me/permissions): hide nav items and
+  // actions the caller cannot use instead of surfacing 403s.
+  const permissions = usePermissions();
 
   useEffect(() => onRouteChange(setRoute), []);
   // Route changes close the drawer (tap-anywhere navigation included).
@@ -258,65 +262,79 @@ export default function App() {
             >
               <span className="sidebar-heading">WORKSPACE</span>
               <nav className="nav-list">
-                <button
-                  type="button"
-                  className={route.page === 'pipelines' ? 'nav-item nav-current' : 'nav-item'}
-                  aria-current={route.page === 'pipelines' ? 'page' : undefined}
-                  onClick={() => navigate({page: 'pipelines'})}
-                >
-                  <GitBranchIcon size={16} /> Pipelines
-                </button>
-                <button
-                  type="button"
-                  className={route.page === 'overview' ? 'nav-item nav-current' : 'nav-item'}
-                  aria-current={route.page === 'overview' ? 'page' : undefined}
-                  onClick={() => navigate({page: 'overview'})}
-                >
-                  <DashboardIcon size={16} /> Overview
-                </button>
-                <button
-                  type="button"
-                  className={route.page === 'credentials' ? 'nav-item nav-current' : 'nav-item'}
-                  aria-current={route.page === 'credentials' ? 'page' : undefined}
-                  onClick={() => navigate({page: 'credentials'})}
-                >
-                  <KeyIcon size={16} /> Source credentials
-                </button>
+                {permissions.canAny('pipelines.can-view') && (
+                  <button
+                    type="button"
+                    className={route.page === 'pipelines' ? 'nav-item nav-current' : 'nav-item'}
+                    aria-current={route.page === 'pipelines' ? 'page' : undefined}
+                    onClick={() => navigate({page: 'pipelines'})}
+                  >
+                    <GitBranchIcon size={16} /> Pipelines
+                  </button>
+                )}
+                {permissions.canAny('pipelines.can-view') && (
+                  <button
+                    type="button"
+                    className={route.page === 'overview' ? 'nav-item nav-current' : 'nav-item'}
+                    aria-current={route.page === 'overview' ? 'page' : undefined}
+                    onClick={() => navigate({page: 'overview'})}
+                  >
+                    <DashboardIcon size={16} /> Overview
+                  </button>
+                )}
+                {permissions.canAny('source-credentials.can-view') && (
+                  <button
+                    type="button"
+                    className={route.page === 'credentials' ? 'nav-item nav-current' : 'nav-item'}
+                    aria-current={route.page === 'credentials' ? 'page' : undefined}
+                    onClick={() => navigate({page: 'credentials'})}
+                  >
+                    <KeyIcon size={16} /> Source credentials
+                  </button>
+                )}
               </nav>
               <span className="sidebar-heading">ADMIN</span>
               <nav className="nav-list">
-                <button
-                  type="button"
-                  className={route.page === 'users' ? 'nav-item nav-current' : 'nav-item'}
-                  aria-current={route.page === 'users' ? 'page' : undefined}
-                  onClick={() => navigate({page: 'users'})}
-                >
-                  <PersonIcon size={16} /> Users
-                </button>
-                <button
-                  type="button"
-                  className={route.page === 'environments' ? 'nav-item nav-current' : 'nav-item'}
-                  aria-current={route.page === 'environments' ? 'page' : undefined}
-                  onClick={() => navigate({page: 'environments'})}
-                >
-                  <RocketIcon size={16} /> Environments
-                </button>
-                <button
-                  type="button"
-                  className={route.page === 'roles' ? 'nav-item nav-current' : 'nav-item'}
-                  aria-current={route.page === 'roles' ? 'page' : undefined}
-                  onClick={() => navigate({page: 'roles'})}
-                >
-                  <ShieldIcon size={16} /> Roles
-                </button>
-                <button
-                  type="button"
-                  className={route.page === 'service-accounts' ? 'nav-item nav-current' : 'nav-item'}
-                  aria-current={route.page === 'service-accounts' ? 'page' : undefined}
-                  onClick={() => navigate({page: 'service-accounts'})}
-                >
-                  <OrganizationIcon size={16} /> Service accounts
-                </button>
+                {permissions.canAny('users.can-manage') && (
+                  <button
+                    type="button"
+                    className={route.page === 'users' ? 'nav-item nav-current' : 'nav-item'}
+                    aria-current={route.page === 'users' ? 'page' : undefined}
+                    onClick={() => navigate({page: 'users'})}
+                  >
+                    <PersonIcon size={16} /> Users
+                  </button>
+                )}
+                {permissions.canAny('environments.can-view') && (
+                  <button
+                    type="button"
+                    className={route.page === 'environments' ? 'nav-item nav-current' : 'nav-item'}
+                    aria-current={route.page === 'environments' ? 'page' : undefined}
+                    onClick={() => navigate({page: 'environments'})}
+                  >
+                    <RocketIcon size={16} /> Environments
+                  </button>
+                )}
+                {permissions.canAny('roles.can-manage') && (
+                  <button
+                    type="button"
+                    className={route.page === 'roles' ? 'nav-item nav-current' : 'nav-item'}
+                    aria-current={route.page === 'roles' ? 'page' : undefined}
+                    onClick={() => navigate({page: 'roles'})}
+                  >
+                    <ShieldIcon size={16} /> Roles
+                  </button>
+                )}
+                {permissions.canAny('service-accounts.can-view') && (
+                  <button
+                    type="button"
+                    className={route.page === 'service-accounts' ? 'nav-item nav-current' : 'nav-item'}
+                    aria-current={route.page === 'service-accounts' ? 'page' : undefined}
+                    onClick={() => navigate({page: 'service-accounts'})}
+                  >
+                    <OrganizationIcon size={16} /> Service accounts
+                  </button>
+                )}
                 <button
                   type="button"
                   className={route.page === 'auth' ? 'nav-item nav-current' : 'nav-item'}
@@ -357,6 +375,7 @@ export default function App() {
                   pipelines={pipelines}
                   sourceByPipeline={sourceByPipeline}
                   systemInfo={systemInfo}
+                  can={permissions.can}
                   onChange={() => setRevision(value => value + 1)}
                   onBack={() => navigate({page: 'pipelines'})}
                 />
@@ -367,13 +386,16 @@ export default function App() {
                   job={route.job}
                   step={route.step}
                   onBack={() => navigate({page: 'pipelines', view: 'view', id: route.id})}
+                  can={permissions.can}
                 />
               ) : (
               <>
               <div className="page-heading">
                 <div><div className="eyebrow">WORKSPACE / PIPELINES</div><h1>Pipelines</h1><p className="subtitle">Your delivery pipelines, in one place.</p></div>
                 <div className="heading-actions">
-                  <Button leadingVisual={PlusIcon} onClick={() => navigate({page: 'pipelines', view: 'new'})}>New pipeline</Button>
+                  {permissions.can('pipelines.can-create') && (
+                    <Button leadingVisual={PlusIcon} onClick={() => navigate({page: 'pipelines', view: 'new'})}>New pipeline</Button>
+                  )}
                   <Button leadingVisual={SyncIcon} onClick={() => setRevision(value => value + 1)} disabled={status === 'loading'}>Refresh</Button>
                 </div>
               </div>

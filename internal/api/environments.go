@@ -278,11 +278,18 @@ func (s *Server) getDeletedEnvironment(w http.ResponseWriter, r *http.Request) {
 // held job (awaiting_proceed) and dispatches it. It requires runs.can-proceed.
 // On success it records an audit event.
 func (s *Server) proceedRun(w http.ResponseWriter, r *http.Request) {
-	if !s.requirePermission(w, r, authz.PermRunsProceed, authz.Resource{}) {
-		return
-	}
 	runID, ok := pathID(w, r)
 	if !ok {
+		return
+	}
+	// Gate on the run's own pipeline (F-14): a scoped proceed grant
+	// covers only its pipelines.
+	existing, err := s.clients.Database.GetRun(r.Context(), &dbpb.GetRunRequest{Id: runID})
+	if err != nil {
+		grpcError(w, err)
+		return
+	}
+	if !s.requirePipelinePermission(w, r, authz.PermRunsProceed, existing.GetPipelineId()) {
 		return
 	}
 	actor := auth.UserFromContext(r.Context()).Subject
@@ -309,11 +316,11 @@ func (s *Server) proceedRun(w http.ResponseWriter, r *http.Request) {
 // calls the scheduler's ProceedJob, which releases the hold and dispatches the
 // job. It requires runs.can-proceed. On success it records an audit event.
 func (s *Server) proceedJob(w http.ResponseWriter, r *http.Request) {
-	if !s.requirePermission(w, r, authz.PermRunsProceed, authz.Resource{}) {
-		return
-	}
 	jobID, ok := pathID(w, r)
 	if !ok {
+		return
+	}
+	if _, ok := s.requireJobPermission(w, r, jobID, authz.PermRunsProceed); !ok {
 		return
 	}
 	actor := auth.UserFromContext(r.Context()).Subject

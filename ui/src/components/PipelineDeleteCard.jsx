@@ -4,7 +4,9 @@ import {TrashIcon} from '@primer/octicons-react';
 import {pipelineId, pipelineName} from '../lib/pipeline';
 import {apiFetch} from '../lib/session';
 
-export default function PipelineDeleteCard({pipeline, onDeleted}) {
+export default function PipelineDeleteCard({pipeline, onDeleted, can}) {
+  // Hidden when the caller cannot delete the pipeline.
+  if (typeof can === 'function' && !can('pipelines.can-delete', pipelineId(pipeline))) return null;
   const [dialogOpen, setDialogOpen] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [deleting, setDeleting] = useState(false);

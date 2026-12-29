@@ -3,7 +3,9 @@ import {ToggleSwitch} from '@primer/react';
 import {pipelineId, pipelineDisabled} from '../lib/pipeline';
 import {apiFetch} from '../lib/session';
 
-export default function PipelineEnabledToggle({pipeline, onChange}) {
+export default function PipelineEnabledToggle({pipeline, onChange, can}) {
+  // Read-only when the caller cannot edit the pipeline (PATCH door).
+  const readOnly = typeof can === 'function' && !can('pipelines.can-edit', pipelineId(pipeline));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const disabled = pipelineDisabled(pipeline);
@@ -46,7 +48,7 @@ export default function PipelineEnabledToggle({pipeline, onChange}) {
           checked={!disabled}
           onChange={setChecked => setDisabled(!setChecked)}
           size="small"
-          disabled={saving}
+          disabled={saving || readOnly}
           aria-label="Pipeline enabled"
           buttonLabelOn="Enabled"
           buttonLabelOff="Disabled"

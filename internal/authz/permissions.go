@@ -200,7 +200,7 @@ func IsKnownPermission(p string) bool {
 func isResourceScoped(p string) bool {
 	switch p {
 	case PermPipelinesView, PermPipelinesEdit, PermPipelinesDelete,
-		PermRunsTrigger, PermRunsCancel, PermRunsRestore,
+		PermRunsTrigger, PermRunsCancel, PermRunsRestore, PermRunsProceed,
 		PermJobsApprove, PermJobsReject,
 		PermSecretsView, PermSecretsManage:
 		return true

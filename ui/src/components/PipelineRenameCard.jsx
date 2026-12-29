@@ -11,7 +11,9 @@ import {apiFetch} from '../lib/session';
 // Saved through the lightweight PATCH door ({"name": ...}), so a rename does
 // not churn the pipeline's version history. Display casing is preserved
 // exactly as typed; identity is case-insensitive.
-export default function PipelineRenameCard({pipeline, onChanged}) {
+export default function PipelineRenameCard({pipeline, onChanged, can}) {
+  // Hidden when the caller cannot edit the pipeline (PATCH door).
+  if (typeof can === 'function' && !can('pipelines.can-edit', pipelineId(pipeline))) return null;
   const [dialogOpen, setDialogOpen] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [renaming, setRenaming] = useState(false);

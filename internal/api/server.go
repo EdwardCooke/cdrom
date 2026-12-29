@@ -1688,7 +1688,17 @@ func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.requirePermission(w, r, authz.PermRunsTrigger, authz.Resource{}) {
+	// Gate on the run's own pipeline (F-14): a scoped trigger grant
+	// covers only its pipelines.
+	existing, err := s.clients.Database.GetRun(r.Context(), &dbpb.GetRunRequest{Id: runID})
+	if err != nil {
+		grpcError(w, err)
+		return
+	}
+	if !s.requireVisiblePipeline(w, r, existing.GetPipelineId()) {
+		return
+	}
+	if !s.requirePipelinePermission(w, r, authz.PermRunsTrigger, existing.GetPipelineId()) {
 		return
 	}
 	var req updateRunRequest
@@ -2241,7 +2251,7 @@ func (s *Server) cancelJob(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.requirePermission(w, r, authz.PermRunsCancel, authz.Resource{}) {
+	if _, ok := s.requireJobPermission(w, r, jobID, authz.PermRunsCancel); !ok {
 		return
 	}
 	job, err := s.clients.Scheduler.CancelJob(r.Context(), &schedpb.CancelJobRequest{Id: jobID})
@@ -2271,7 +2281,7 @@ func (s *Server) rerunJob(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.requirePermission(w, r, authz.PermRunsTrigger, authz.Resource{}) {
+	if _, ok := s.requireJobPermission(w, r, jobID, authz.PermRunsTrigger); !ok {
 		return
 	}
 	job, err := s.clients.Scheduler.RerunJob(r.Context(), &schedpb.RerunJobRequest{Id: jobID})
@@ -2345,9 +2355,6 @@ func (s *Server) resolveApproval(w http.ResponseWriter, r *http.Request, decisio
 	if decision == "rejected" {
 		permission = authz.PermJobsReject
 	}
-	if !s.requirePermission(w, r, permission, authz.Resource{}) {
-		return
-	}
 	var req approvalRequest
 	// The body is optional (a reason is not required); an empty or absent body
 	// is fine.
@@ -2359,9 +2366,13 @@ func (s *Server) resolveApproval(w http.ResponseWriter, r *http.Request, decisio
 
 	// Learn the CURRENT gate's approver references, quorum depth, step, and
 	// attempt (needed for F-27 authorization and the quorum vote ledger).
+	// Fetch first so the permission gate can scope to the job's pipeline.
 	jobResp, err := s.clients.Scheduler.GetJob(r.Context(), &schedpb.GetJobRequest{Id: jobID})
 	if err != nil {
 		grpcError(w, err)
+		return
+	}
+	if !s.requirePipelinePermission(w, r, permission, jobResp.GetPipelineId()) {
 		return
 	}
 	gateRefs := jobResp.GetApprovalApprovers()

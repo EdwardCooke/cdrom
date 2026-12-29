@@ -315,7 +315,11 @@ function SourceForm({pipelineId, existing, onSaved, onCancel}) {
 // list endpoint (GET /api/pipeline-sources) omits the cadence block; `source`
 // is only the initial hint of whether a source exists. `onChange` re-fetches
 // the list (for the parent's bookkeeping).
-function PipelineSource({pipelineId, source, systemInfo, onChange}) {
+function PipelineSource({pipelineId, source, systemInfo, can, onChange}) {
+  // Editing (attach/edit/detach/cadence) needs pipelines.can-edit; Sync
+  // needs pipelines.can-edit too (refresh door). Read-only viewers see
+  // the attached source's facts only.
+  const canEdit = typeof can !== 'function' || can('pipelines.can-edit', pipelineId);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -475,7 +479,7 @@ function PipelineSource({pipelineId, source, systemInfo, onChange}) {
         <span className="source-empty-text">
           <GitPullRequestIcon size={14} /> No source attached — this pipeline's definition is authored in the UI.
         </span>
-        <Button size="small" onClick={() => setEditing(true)}>Attach source</Button>
+        {canEdit && <Button size="small" onClick={() => setEditing(true)}>Attach source</Button>}
       </div>
     );
   }
@@ -500,7 +504,7 @@ function PipelineSource({pipelineId, source, systemInfo, onChange}) {
             {failed ? `Sync error: ${lastError}` : `Last synced ${formatTime(stateLastSyncedAt(state))}`}
           </span>
         </div>
-        {overridesAllowed && (
+        {overridesAllowed && canEdit && (
         <div className="source-cadence">
           {editingCadence ? (
             <div className="source-cadence-editor">
@@ -578,6 +582,7 @@ function PipelineSource({pipelineId, source, systemInfo, onChange}) {
         </div>
         )}
       </div>
+      {canEdit && (
       <div className="source-actions">
         <Button size="small" leadingVisual={SyncIcon} disabled={busy === 'sync'} onClick={sync}>
           {busy === 'sync' ? 'Syncing…' : 'Sync now'}
@@ -587,6 +592,7 @@ function PipelineSource({pipelineId, source, systemInfo, onChange}) {
           {busy === 'detach' ? 'Detaching…' : 'Detach'}
         </Button>
       </div>
+      )}
     </div>
   );
 }

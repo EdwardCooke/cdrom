@@ -3,7 +3,9 @@ import {Button, TextInput} from '@primer/react';
 import {pipelineId, pipelineLabels, sortedLabelEntries} from '../lib/pipeline';
 import {apiFetch} from '../lib/session';
 
-export default function PipelineLabelsEditor({pipeline, onChange}) {
+export default function PipelineLabelsEditor({pipeline, onChange, can}) {
+  // Read-only when the caller cannot edit the pipeline (PATCH door).
+  const readOnly = typeof can === 'function' && !can('pipelines.can-edit', pipelineId(pipeline));
   const [rows, setRows] = useState(() => sortedLabelEntries(pipelineLabels(pipeline)).map(([key, value]) => ({key, value})));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -69,7 +71,7 @@ export default function PipelineLabelsEditor({pipeline, onChange}) {
             value={row.key}
             placeholder="key"
             aria-label={`Label ${index + 1} key`}
-            disabled={saving}
+            disabled={saving || readOnly}
             onChange={event => updateRow(index, {key: event.target.value})}
           />
           <span className="labels-row-separator" aria-hidden="true">=</span>
@@ -77,13 +79,13 @@ export default function PipelineLabelsEditor({pipeline, onChange}) {
             value={row.value}
             placeholder="value"
             aria-label={`Label ${index + 1} value`}
-            disabled={saving}
+            disabled={saving || readOnly}
             onChange={event => updateRow(index, {value: event.target.value})}
           />
           <Button
             size="small"
             variant="danger"
-            disabled={saving}
+            disabled={saving || readOnly}
             aria-label={`Remove label ${row.key || index + 1}`}
             onClick={() => {
               setRows(current => current.filter((_, i) => i !== index));
@@ -95,13 +97,13 @@ export default function PipelineLabelsEditor({pipeline, onChange}) {
         </div>
       ))}
       <div className="labels-editor-actions">
-        <Button size="small" disabled={saving} onClick={() => {
+        <Button size="small" disabled={saving || readOnly} onClick={() => {
           setRows(current => [...current, {key: '', value: ''}]);
           setSaved(false);
         }}>
           Add label
         </Button>
-        <Button size="small" variant="primary" disabled={saving} onClick={saveLabels}>
+        <Button size="small" variant="primary" disabled={saving || readOnly} onClick={saveLabels}>
           {saving ? 'Saving…' : 'Save labels'}
         </Button>
         {saved && <span className="labels-editor-saved">Saved</span>}
