@@ -359,7 +359,7 @@ export default function App() {
               ) : route.page === 'service-accounts' ? (
                 <ServiceAccounts systemInfo={systemInfo} />
               ) : route.page === 'auth' ? (
-                <Auth systemInfo={systemInfo} />
+                <Auth systemInfo={systemInfo} route={route} />
               ) : route.view === 'new' ? (
                 <CreatePipeline
                   onCancel={() => navigate({page: 'pipelines'})}

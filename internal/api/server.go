@@ -562,6 +562,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/scim/keys/{id}", s.updateScimKey)
 	mux.HandleFunc("POST /api/scim/keys/{id}/revoke", s.revokeScimKey)
 	mux.HandleFunc("POST /api/scim/keys/{id}/reinstate", s.reinstateScimKey)
+	mux.HandleFunc("DELETE /api/scim/keys/{id}", s.deleteScimKey)
 
 	// Live event stream (WebSocket).
 	if s.hub != nil {

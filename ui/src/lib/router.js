@@ -27,6 +27,8 @@
 //   /service-accounts/new  the new-service-account form
 //   /service-accounts/<id> the service-account detail / edit view
 //   /auth                  the authentication / JWT claim-mapping view
+//   /auth/scim             the SCIM key pool list
+//   /auth/scim/<id>        one SCIM key's detail page
 //   /login                 the sign-in provider chooser (OIDC enabled, no
 //                          single auto_login provider)
 //   /auth/callback         the OIDC redirect target (?code=&state=)
@@ -105,6 +107,8 @@ export function parsePath(pathname) {
     return {page: 'service-accounts', view: null};
   }
   if (segments[0] === 'auth' && segments[1] === 'callback') return {page: 'auth-callback', view: null};
+  if (segments[0] === 'auth' && segments[1] === 'scim' && segments[2]) return {page: 'auth', view: 'scim-detail', id: decodeURIComponent(segments[2])};
+  if (segments[0] === 'auth' && segments[1] === 'scim') return {page: 'auth', view: 'scim'};
   if (segments[0] === 'auth') return {page: 'auth', view: null};
   if (segments[0] === 'login') return {page: 'login', view: null};
   if (segments[0] === 'overview') return {page: 'overview', view: null};
@@ -155,6 +159,8 @@ export function buildPath(route) {
     if (route.view === 'edit' && route.id) return `/service-accounts/${encodeURIComponent(route.id)}`;
     return '/service-accounts';
   }
+  if (route.page === 'auth' && route.view === 'scim-detail' && route.id) return `/auth/scim/${encodeURIComponent(route.id)}`;
+  if (route.page === 'auth' && route.view === 'scim') return '/auth/scim';
   if (route.page === 'auth') return '/auth';
   if (route.page === 'login') return '/login';
   if (route.page === 'auth-callback') return '/auth/callback';

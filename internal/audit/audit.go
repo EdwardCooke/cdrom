@@ -183,6 +183,7 @@ const (
 	ActionScimKeyUpdate    = "scim-key.update"
 	ActionScimKeyRevoke    = "scim-key.revoke"
 	ActionScimKeyReinstate = "scim-key.reinstate"
+	ActionScimKeyDelete    = "scim-key.delete"
 	ActionScimKeyPrune     = "scim-key.prune"
 	// ActionBreakGlassCoin is a break-glass escape-hatch invocation (F-28.3):
 	// an ephemeral random-identity admin was coined (or coinage was refused).

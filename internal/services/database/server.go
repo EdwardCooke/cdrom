@@ -6292,6 +6292,30 @@ func (s *Server) ReinstateScimKey(ctx context.Context, req *dbpb.ReinstateScimKe
 	return scimKeyToProto(refreshed), nil
 }
 
+// DeleteScimKey physically removes a key row outright (active or revoked).
+// The row is returned as it was, so the caller can audit the prefix.
+func (s *Server) DeleteScimKey(ctx context.Context, req *dbpb.DeleteScimKeyRequest) (*dbpb.ScimKey, error) {
+	if req.GetId() == "" {
+		return nil, status.Error(codes.InvalidArgument, "id is required")
+	}
+	num, err := parseScimKeyID(req.GetId())
+	if err != nil {
+		return nil, err
+	}
+	k, err := s.getScimKey(ctx, req.GetId())
+	if err != nil {
+		return nil, err
+	}
+	res := s.db.WithContext(ctx).Where("id = ?", num).Delete(&models.ScimKey{})
+	if res.Error != nil {
+		return nil, grpcErr(res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return nil, status.Error(codes.NotFound, "scim key not found")
+	}
+	return scimKeyToProto(k), nil
+}
+
 // BundleScimKeys pulls the VALIDATION MATERIAL: the non-revoked rows'
 // (id, encoding, expires_at, last_used_at), at most scimPoolCap elements.
 // The IdP memoizes it briefly and verifies the presented key against each
@@ -8864,7 +8888,7 @@ var builtinRolePermissions = map[string][]string{
 		"packages.can-publish", "packages.can-promote",
 		"approvals.can-view", "approvals.can-manage",
 		"scim-keys.can-view", "scim-keys.can-create", "scim-keys.can-edit",
-		"scim-keys.can-revoke", "scim-keys.can-reinstate",
+		"scim-keys.can-revoke", "scim-keys.can-reinstate", "scim-keys.can-delete",
 	},
 	"operator": {
 		"pipelines.can-view", "runs.can-trigger", "runs.can-cancel",
@@ -8988,7 +9012,7 @@ func knownPermission(p string) bool {
 		"packages.can-publish", "packages.can-promote",
 		"approvals.can-view", "approvals.can-manage",
 		"scim-keys.can-view", "scim-keys.can-create", "scim-keys.can-edit",
-		"scim-keys.can-revoke", "scim-keys.can-reinstate":
+		"scim-keys.can-revoke", "scim-keys.can-reinstate", "scim-keys.can-delete":
 		return true
 	default:
 		return false

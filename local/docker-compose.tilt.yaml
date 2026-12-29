@@ -47,7 +47,7 @@ services:
       # users/groups here. Group -> role mappings drive the F-28.5
       # applicator's scim_group bindings.
       CDROM_SCIM_ENABLED: "true"
-      CDROM_SCIM_PUBLIC_BASE: http://idp:7104
+      CDROM_SCIM_PUBLIC_BASE: ${SCIM_PUBLIC_BASE:-http://idp:7104}
       CDROM_SCIM_GROUP_ROLE_MAPPINGS: Operators=operator,Viewers=viewer,Admins=admin
     # Publish the IdP's HTTP surface on the HOST as `idp:7104` (add
     # `127.0.0.1 idp` to /etc/hosts): the browser drives the OIDC flow

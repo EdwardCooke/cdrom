@@ -104,6 +104,10 @@ func (f *fakeScimKey) Reinstate(_ context.Context, id string) (*ScimKeyResult, e
 	return &ScimKeyResult{Identifier: id, Description: "d", Prefix: "abcdef12", CreatedAt: "2026-11-01T00:00:00Z", Revoked: false}, nil
 }
 
+func (f *fakeScimKey) Delete(_ context.Context, id string) (*ScimKeyResult, error) {
+	return &ScimKeyResult{Identifier: id, Description: "d", Prefix: "abcdef12", CreatedAt: "2026-11-01T00:00:00Z"}, nil
+}
+
 func (f *fakeScimKey) Prune(_ context.Context, horizon time.Duration) (int, error) {
 	f.mu.Lock()
 	f.pruned = true
@@ -502,7 +506,8 @@ func (emptyScimLister) Revoke(context.Context, string) (*ScimKeyResult, error) {
 func (emptyScimLister) Reinstate(context.Context, string) (*ScimKeyResult, error) {
 	return nil, nil
 }
-func (emptyScimLister) Prune(context.Context, time.Duration) (int, error) { return 0, nil }
+func (emptyScimLister) Delete(context.Context, string) (*ScimKeyResult, error) { return nil, nil }
+func (emptyScimLister) Prune(context.Context, time.Duration) (int, error)      { return 0, nil }
 
 // TestScimKeyPruneSweep checks the maintenance sweep: one pass PRUNEs with
 // the 24 h horizon, AUDITS the removal as a system actor, and stays silent

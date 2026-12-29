@@ -1,6 +1,8 @@
-import React from 'react';
-import {Banner} from '@primer/react';
+import React, {useState} from 'react';
+import {Banner, UnderlineNav} from '@primer/react';
 import {InfoIcon, KeyIcon, LockIcon} from '@primer/octicons-react';
+import ScimKeys from './ScimKeys';
+import ScimKeyDetail from './ScimKeyDetail';
 
 // The authentication view: the OIDC providers' sign-in-page presentation
 // metadata (display name, description, icon, visibility, auto-login) and the
@@ -19,7 +21,8 @@ function field(object, ...names) {
   return undefined;
 }
 
-function Auth({systemInfo}) {
+function Auth({systemInfo, route}) {
+  const [activeTab, setActiveTab] = useState('providers');
   const auth = systemInfo ? field(systemInfo, 'auth', 'Auth') : null;
   // auth.providers / auth.roles are one entry per configured OIDC provider
   // (deployment config), joined by provider name.
@@ -30,6 +33,12 @@ function Auth({systemInfo}) {
     (Array.isArray(providerRoles) ? providerRoles : []).map(entry => [field(entry, 'name', 'Name') || 'unnamed', entry]),
   );
 
+  if (route?.view === 'scim-detail' && route.id) {
+    return <ScimKeyDetail id={route.id} />;
+  }
+  // /auth/scim deep-links straight to the SCIM tab; manual tab switches
+  // stay local state.
+  const tab = route?.view === 'scim' ? 'scim' : activeTab;
   return (
     <>
       <div className="page-heading">
@@ -40,6 +49,26 @@ function Auth({systemInfo}) {
         </div>
       </div>
 
+      <UnderlineNav aria-label="Authentication views">
+        <UnderlineNav.Item
+          as="button"
+          aria-current={tab === 'providers' ? 'page' : undefined}
+          onClick={() => setActiveTab('providers')}
+        >
+          Providers
+        </UnderlineNav.Item>
+        <UnderlineNav.Item
+          as="button"
+          aria-current={tab === 'scim' ? 'page' : undefined}
+          onClick={() => setActiveTab('scim')}
+        >
+          SCIM
+        </UnderlineNav.Item>
+      </UnderlineNav>
+      {tab === 'scim' ? (
+        <div className="auth-tab-content"><ScimKeys /></div>
+      ) : (
+      <div className="auth-tab-content">
       <Banner variant="info" title="Deployment configuration">
         Provider presentation and JWT claim mapping are deployment configuration (environment / config file), so they are read-only here. Change them by updating the API's configuration and restarting.
       </Banner>
@@ -155,6 +184,8 @@ function Auth({systemInfo}) {
           );
         })}
       </section>
+      </div>
+      )}
     </>
   );
 }

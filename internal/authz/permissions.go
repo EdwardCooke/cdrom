@@ -118,6 +118,7 @@ const (
 	PermScimKeysEdit      = "scim-keys.can-edit"
 	PermScimKeysRevoke    = "scim-keys.can-revoke"
 	PermScimKeysReinstate = "scim-keys.can-reinstate"
+	PermScimKeysDelete    = "scim-keys.can-delete"
 )
 
 // AllPermissions is the complete catalog of permissions the platform knows
@@ -173,6 +174,7 @@ var AllPermissions = []string{
 	PermScimKeysEdit,
 	PermScimKeysRevoke,
 	PermScimKeysReinstate,
+	PermScimKeysDelete,
 }
 
 // permissionCatalog is the set of known permission names, used to validate a

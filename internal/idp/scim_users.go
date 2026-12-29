@@ -928,8 +928,6 @@ func applyPatchOp(work *scimUserPayload, path string, value any) error {
 		// (add/replace merge — the gap-fill is idempotent and dedupes per
 		// group, so overlapping ops are harmless).
 		work.EmbeddedGroups = append(work.EmbeddedGroups, coerceSCIMGroupRefs(value)...)
-	default:
-		return errors.New("unsupported attribute: " + path)
 	}
 	return nil
 }

@@ -125,6 +125,9 @@ h1 { margin: 0; font-size: 30px; line-height: 1.2; }
 /* The Settings tab's section headings: the same breathing room below the
    underline-nav tabs as the runs tab's heading. */
 .settings-section-heading { margin-top: 16px; }
+/* The Authentication view's tab content (Providers banner / SCIM keys
+   heading): breathing room below the underline-nav tabs. */
+.auth-tab-content { margin-top: 16px; }
 /* The release panel (F-11): the version picker disclosed by "Create release".
    A bordered card sitting between the heading and the runs list; the version
    Select is sized to comfortably show "v<N> (current)" labels, and the action
@@ -787,6 +790,14 @@ h2 { font-size: 16px; margin: 0; }
 .auth-row { display: flex; align-items: flex-start; gap: 14px; padding: 16px 20px; border-bottom: 1px solid var(--app-border); font-size: 14px; }
 .auth-row:last-child { border-bottom: 0; }
 .auth-main strong { display: block; margin-bottom: 4px; }
+/* SCIM key status badges (inline with the key's description). */
+.scim-badge { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; vertical-align: middle; }
+.scim-badge-active { background: var(--success-muted, rgba(46, 160, 67, 0.15)); color: var(--success-fg, #1a7f37); }
+.scim-badge-revoked { background: var(--attention-muted, rgba(210, 151, 29, 0.15)); color: var(--attention-fg, #9a6700); }
+.scim-badge-expired { background: var(--danger-muted, rgba(248, 81, 73, 0.15)); color: var(--danger-fg, #cf222e); }
+/* The key's 8-char recognition prefix: muted mono on a subtle chip, kept
+   apart from the bold description so the two never blur together. */
+.scim-prefix { padding: 1px 6px; border-radius: 4px; background: var(--app-chip-bg); color: var(--app-text-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
 .mapping-list { display: inline-flex; flex-wrap: wrap; gap: 8px; }
 .mapping-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 12px; background: var(--app-chip-bg); color: var(--app-text-muted); font-size: 12px; }
 .mapping-chip code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }

@@ -529,6 +529,9 @@ service Database {
   // recovery). Compare-and-set restricted to stamps younger than 24 h: a
   // pruned key is NotFound, a too-old stamp is Conflict.
   rpc ReinstateScimKey(ReinstateScimKeyRequest) returns (ScimKey);
+  // DeleteScimKey physically removes a key row outright (works on active
+  // and revoked keys alike). Missing is NotFound.
+  rpc DeleteScimKey(DeleteScimKeyRequest) returns (ScimKey);
   // BundleScimKeys pulls the VALIDATION MATERIAL: the non-revoked rows'
   // (id, encoding, expires_at, last_used_at), ≤5 elements. The IdP memoizes
   // it briefly and verifies the presented key against each encoding locally —
@@ -4324,6 +4327,11 @@ message RevokeScimKeyRequest {
 // accidental revocation). Allowed only while the stamp is younger than 24 h
 // (compare-and-set); a pruned row is NotFound.
 message ReinstateScimKeyRequest {
+  // id is the key's identifier.
+  string id = 1;
+}
+
+message DeleteScimKeyRequest {
   // id is the key's identifier.
   string id = 1;
 }

@@ -51,7 +51,7 @@ type ScimKeyClient interface {
 	// caller can distinguish "still reversible" from "gone"). Unknown or
 	// pruned is NotFound.
 	Get(ctx context.Context, id string) (*ScimKeyResult, error)
-	// List returns the non-revoked keys, newest first.
+	// List returns all keys (active and revoked-within-window), newest first.
 	List(ctx context.Context) ([]ScimKeyResult, error)
 	// Update edits a key's description and/or expiration (partial semantics;
 	// an explicit clear removes the expiration). Identity columns are frozen.
@@ -63,6 +63,9 @@ type ScimKeyClient interface {
 	// Reinstate clears the revocation stamp (allowed only within the 24 h
 	// window). A pruned key is NotFound; an elapsed window is a conflict.
 	Reinstate(ctx context.Context, id string) (*ScimKeyResult, error)
+	// Delete physically removes the key row (active or revoked). Missing is
+	// NotFound.
+	Delete(ctx context.Context, id string) (*ScimKeyResult, error)
 	// Prune physically deletes rows whose revocation is older than the
 	// horizon and returns the count removed.
 	Prune(ctx context.Context, horizon time.Duration) (int, error)
@@ -176,7 +179,7 @@ func (c *grpcScimKeyClient) Get(ctx context.Context, id string) (*ScimKeyResult,
 }
 
 func (c *grpcScimKeyClient) List(ctx context.Context) ([]ScimKeyResult, error) {
-	resp, err := c.db.ListScimKeys(ctx, &dbpb.ListScimKeysRequest{})
+	resp, err := c.db.ListScimKeys(ctx, &dbpb.ListScimKeysRequest{IncludeRevoked: true})
 	if err != nil {
 		return nil, &scimKeyError{code: status.Code(err), msg: status.Convert(err).Message()}
 	}
@@ -215,6 +218,14 @@ func (c *grpcScimKeyClient) Revoke(ctx context.Context, id string) (*ScimKeyResu
 
 func (c *grpcScimKeyClient) Reinstate(ctx context.Context, id string) (*ScimKeyResult, error) {
 	resp, err := c.db.ReinstateScimKey(ctx, &dbpb.ReinstateScimKeyRequest{Id: id})
+	if err != nil {
+		return nil, &scimKeyError{code: status.Code(err), msg: status.Convert(err).Message()}
+	}
+	return scimKeyResult(resp), nil
+}
+
+func (c *grpcScimKeyClient) Delete(ctx context.Context, id string) (*ScimKeyResult, error) {
+	resp, err := c.db.DeleteScimKey(ctx, &dbpb.DeleteScimKeyRequest{Id: id})
 	if err != nil {
 		return nil, &scimKeyError{code: status.Code(err), msg: status.Convert(err).Message()}
 	}
@@ -355,8 +366,9 @@ func (s *Server) createScimKey(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"key": result, "plaintext": plaintext})
 }
 
-// listScimKeys returns the pool's NON-revoked keys, newest first (identifier,
-// description, prefix, timestamps — never the plaintext or the encoding).
+// listScimKeys returns the pool's keys (active and revoked-within-window),
+// newest first (identifier, description, prefix, timestamps — never the
+// plaintext or the encoding).
 // Requires scim-keys.can-view.
 func (s *Server) listScimKeys(w http.ResponseWriter, r *http.Request) {
 	if !s.requireScimKey(w) {
@@ -543,6 +555,38 @@ func (s *Server) reinstateScimKey(w http.ResponseWriter, r *http.Request) {
 	}
 	s.recordAudit(r, audit.Event{
 		Action:     audit.ActionScimKeyReinstate,
+		TargetKind: audit.TargetScimKey,
+		TargetID:   result.Identifier,
+		TargetName: result.Prefix,
+		Outcome:    audit.OutcomeSuccess,
+		Actor:      user.Subject,
+		ActorKind:  scimKeyActorKind(user),
+	})
+	writeJSON(w, http.StatusOK, result)
+}
+
+// deleteScimKey physically removes a key row (active or revoked) — unlike
+// revocation, this is immediate and permanent. Requires scim-keys.can-delete.
+func (s *Server) deleteScimKey(w http.ResponseWriter, r *http.Request) {
+	if !s.requireScimKey(w) {
+		return
+	}
+	if !s.requirePermission(w, r, authz.PermScimKeysDelete, authz.Resource{}) {
+		return
+	}
+	id := r.PathValue("id")
+	if id == "" {
+		httpError(w, http.StatusBadRequest, "scim key id is required")
+		return
+	}
+	user := auth.UserFromContext(r.Context())
+	result, err := s.scimKeys.Delete(r.Context(), id)
+	if err != nil {
+		httpError(w, scimKeyStatus(err), "delete scim key: %v", err)
+		return
+	}
+	s.recordAudit(r, audit.Event{
+		Action:     audit.ActionScimKeyDelete,
 		TargetKind: audit.TargetScimKey,
 		TargetID:   result.Identifier,
 		TargetName: result.Prefix,

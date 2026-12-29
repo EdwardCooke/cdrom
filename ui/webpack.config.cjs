@@ -22,7 +22,7 @@ module.exports = {
   plugins: [new HtmlWebpackPlugin({template: './src/index.html'})],
   devServer: {
     port: 3000,
-    allowedHosts: 'auto',
+    allowedHosts: [ 'localhost','all'], // TODO: make all a configurable value via env or something.
     historyApiFallback: true,
     proxy: [{context: ['/api'], target: process.env.CDROM_API_URL || 'http://localhost:8080', ws: true}],
   },

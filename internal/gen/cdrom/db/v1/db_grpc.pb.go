@@ -130,6 +130,7 @@ const (
 	Database_UpdateScimKey_FullMethodName                   = "/cdrom.db.v1.Database/UpdateScimKey"
 	Database_RevokeScimKey_FullMethodName                   = "/cdrom.db.v1.Database/RevokeScimKey"
 	Database_ReinstateScimKey_FullMethodName                = "/cdrom.db.v1.Database/ReinstateScimKey"
+	Database_DeleteScimKey_FullMethodName                   = "/cdrom.db.v1.Database/DeleteScimKey"
 	Database_BundleScimKeys_FullMethodName                  = "/cdrom.db.v1.Database/BundleScimKeys"
 	Database_MarkScimKeyUsed_FullMethodName                 = "/cdrom.db.v1.Database/MarkScimKeyUsed"
 	Database_PruneScimKeys_FullMethodName                   = "/cdrom.db.v1.Database/PruneScimKeys"
@@ -721,6 +722,9 @@ type DatabaseClient interface {
 	// recovery). Compare-and-set restricted to stamps younger than 24 h: a
 	// pruned key is NotFound, a too-old stamp is Conflict.
 	ReinstateScimKey(ctx context.Context, in *ReinstateScimKeyRequest, opts ...grpc.CallOption) (*ScimKey, error)
+	// DeleteScimKey physically removes a key row outright (works on active
+	// and revoked keys alike). Missing is NotFound.
+	DeleteScimKey(ctx context.Context, in *DeleteScimKeyRequest, opts ...grpc.CallOption) (*ScimKey, error)
 	// BundleScimKeys pulls the VALIDATION MATERIAL: the non-revoked rows'
 	// (id, encoding, expires_at, last_used_at), ≤5 elements. The IdP memoizes
 	// it briefly and verifies the presented key against each encoding locally —
@@ -2241,6 +2245,16 @@ func (c *databaseClient) ReinstateScimKey(ctx context.Context, in *ReinstateScim
 	return out, nil
 }
 
+func (c *databaseClient) DeleteScimKey(ctx context.Context, in *DeleteScimKeyRequest, opts ...grpc.CallOption) (*ScimKey, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ScimKey)
+	err := c.cc.Invoke(ctx, Database_DeleteScimKey_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *databaseClient) BundleScimKeys(ctx context.Context, in *BundleScimKeysRequest, opts ...grpc.CallOption) (*BundleScimKeysResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(BundleScimKeysResponse)
@@ -3532,6 +3546,9 @@ type DatabaseServer interface {
 	// recovery). Compare-and-set restricted to stamps younger than 24 h: a
 	// pruned key is NotFound, a too-old stamp is Conflict.
 	ReinstateScimKey(context.Context, *ReinstateScimKeyRequest) (*ScimKey, error)
+	// DeleteScimKey physically removes a key row outright (works on active
+	// and revoked keys alike). Missing is NotFound.
+	DeleteScimKey(context.Context, *DeleteScimKeyRequest) (*ScimKey, error)
 	// BundleScimKeys pulls the VALIDATION MATERIAL: the non-revoked rows'
 	// (id, encoding, expires_at, last_used_at), ≤5 elements. The IdP memoizes
 	// it briefly and verifies the presented key against each encoding locally —
@@ -4281,6 +4298,9 @@ func (UnimplementedDatabaseServer) RevokeScimKey(context.Context, *RevokeScimKey
 }
 func (UnimplementedDatabaseServer) ReinstateScimKey(context.Context, *ReinstateScimKeyRequest) (*ScimKey, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReinstateScimKey not implemented")
+}
+func (UnimplementedDatabaseServer) DeleteScimKey(context.Context, *DeleteScimKeyRequest) (*ScimKey, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteScimKey not implemented")
 }
 func (UnimplementedDatabaseServer) BundleScimKeys(context.Context, *BundleScimKeysRequest) (*BundleScimKeysResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method BundleScimKeys not implemented")
@@ -6517,6 +6537,24 @@ func _Database_ReinstateScimKey_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Database_DeleteScimKey_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteScimKeyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DatabaseServer).DeleteScimKey(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Database_DeleteScimKey_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DatabaseServer).DeleteScimKey(ctx, req.(*DeleteScimKeyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Database_BundleScimKeys_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(BundleScimKeysRequest)
 	if err := dec(in); err != nil {
@@ -8367,6 +8405,10 @@ var Database_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReinstateScimKey",
 			Handler:    _Database_ReinstateScimKey_Handler,
+		},
+		{
+			MethodName: "DeleteScimKey",
+			Handler:    _Database_DeleteScimKey_Handler,
 		},
 		{
 			MethodName: "BundleScimKeys",
