@@ -1403,7 +1403,12 @@ func approvalPolicyFromName(name string) dbpb.ApprovalPolicy {
 }
 
 func (s *Server) listPipelines(w http.ResponseWriter, r *http.Request) {
-	if !s.requirePermission(w, r, authz.PermPipelinesView, authz.Resource{}) {
+	// Filter by the caller's visible pipelines (F-14) instead of gating on
+	// Resource{}: a pipeline-scoped user sees only their own pipelines
+	// (possibly none), not a blanket denial.
+	visible, err := s.visiblePipelineIDs(r.Context(), r)
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, "authorization: %v", err)
 		return
 	}
 	// A label filter (F-29) is given as repeated label=key=value query params
@@ -1414,7 +1419,11 @@ func (s *Server) listPipelines(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "invalid label filter: %v", err)
 		return
 	}
-	response, err := s.clients.Database.ListPipelines(r.Context(), &dbpb.ListPipelinesRequest{Labels: labels})
+	if visible != nil && len(visible) == 0 {
+		writeJSON(w, http.StatusOK, []any{})
+		return
+	}
+	response, err := s.clients.Database.ListPipelines(r.Context(), &dbpb.ListPipelinesRequest{Labels: labels, PipelineIds: visible, Restricted: visible != nil})
 	if err != nil {
 		grpcError(w, err)
 		return
@@ -1635,12 +1644,14 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.requirePermission(w, r, authz.PermPipelinesView, authz.Resource{}) {
-		return
-	}
 	run, err := s.clients.Database.GetRun(r.Context(), &dbpb.GetRunRequest{Id: runID})
 	if err != nil {
 		grpcError(w, err)
+		return
+	}
+	// Gate on the run's own pipeline (F-14): a scoped user sees only runs
+	// of pipelines they can view.
+	if !s.requireVisiblePipeline(w, r, run.GetPipelineId()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, run)
@@ -2176,15 +2187,25 @@ func (s *Server) submitJob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
-	if !s.requirePermission(w, r, authz.PermPipelinesView, authz.Resource{}) {
-		return
-	}
 	query := r.URL.Query()
 	req := &schedpb.ListJobsRequest{}
 	if value := query.Get("pipeline_id"); value != "" {
 		if id, err := strconv.ParseInt(value, 10, 64); err == nil {
+			if !s.requirePermission(w, r, authz.PermPipelinesView, authz.Resource{PipelineID: id}) {
+				return
+			}
 			req.PipelineId = id
 		}
+	} else {
+		// Unfiltered list: restrict to the caller's visible pipelines
+		// (F-14) so a scoped user sees only their own jobs.
+		visible, err := s.visiblePipelineIDs(r.Context(), r)
+		if err != nil {
+			httpError(w, http.StatusInternalServerError, "authorization: %v", err)
+			return
+		}
+		req.PipelineIds = visible
+		req.Restricted = visible != nil
 	}
 	if value := query.Get("status"); value != "" {
 		req.Status = jobStatusFromName(value)
@@ -2202,12 +2223,14 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.requirePermission(w, r, authz.PermPipelinesView, authz.Resource{}) {
-		return
-	}
 	job, err := s.clients.Scheduler.GetJob(r.Context(), &schedpb.GetJobRequest{Id: jobID})
 	if err != nil {
 		grpcError(w, err)
+		return
+	}
+	// Gate on the job's own pipeline (F-14): a scoped user sees only jobs
+	// of pipelines they can view.
+	if !s.requireVisiblePipeline(w, r, job.GetPipelineId()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, job)
@@ -2636,7 +2659,7 @@ func (s *Server) listJobArtifacts(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.requirePermission(w, r, authz.PermPipelinesView, authz.Resource{}) {
+	if !s.requireVisibleJob(w, r, jobID) {
 		return
 	}
 	// Translated from the storage_object records (F-21.6 storage redesign):
@@ -2685,7 +2708,7 @@ func (s *Server) listJobLogs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.requirePermission(w, r, authz.PermPipelinesView, authz.Resource{}) {
+	if !s.requireVisibleJob(w, r, jobID) {
 		return
 	}
 	objects, err := s.resolver.listFiles(r.Context(), strconv.FormatInt(jobID, 10), "log")
@@ -2718,7 +2741,7 @@ func (s *Server) getJobLog(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.requirePermission(w, r, authz.PermPipelinesView, authz.Resource{}) {
+	if !s.requireVisibleJob(w, r, jobID) {
 		return
 	}
 	name := r.PathValue("name")

@@ -10,6 +10,7 @@ import (
 	"cdrom/internal/auth"
 	"cdrom/internal/authz"
 	dbpb "cdrom/internal/gen/cdrom/db/v1"
+	schedpb "cdrom/internal/gen/cdrom/scheduler/v1"
 )
 
 // dbRoleSource is the API's implementation of authz.RoleSource: it reads the
@@ -126,6 +127,49 @@ func (s *Server) requirePermission(w http.ResponseWriter, r *http.Request, permi
 		return false
 	}
 	return true
+}
+
+// visiblePipelineIDs returns the pipeline ids the caller may view, or
+// (nil, nil) when unrestricted (RBAC off, or an unscoped view grant). A
+// non-nil empty slice means the caller sees no pipelines at all. Collection
+// endpoints use it to FILTER instead of gating on Resource{}: a scoped
+// grant satisfies Check for its pipelines but never the id-less form, so a
+// bare gate hid every pipeline from a scoped user.
+func (s *Server) visiblePipelineIDs(ctx context.Context, r *http.Request) ([]int64, error) {
+	if !s.rbacEnabled || s.authz == nil {
+		return nil, nil
+	}
+	unrestricted, ids, err := s.authz.VisiblePipelines(ctx, s.principalFromContext(ctx))
+	if err != nil {
+		return nil, err
+	}
+	if unrestricted {
+		return nil, nil
+	}
+	return ids, nil
+}
+
+// requireVisiblePipeline gates a job/run detail on its owning pipeline
+// (F-14): a pipeline-scoped user sees only jobs/runs of pipelines they can
+// view. A pipeline_id of 0 (a standalone job) has no pipeline scope, so it
+// falls back to the id-less gate (unscoped grants only).
+func (s *Server) requireVisiblePipeline(w http.ResponseWriter, r *http.Request, pipelineID int64) bool {
+	if pipelineID == 0 {
+		return s.requirePermission(w, r, authz.PermPipelinesView, authz.Resource{})
+	}
+	return s.requirePermission(w, r, authz.PermPipelinesView, authz.Resource{PipelineID: pipelineID})
+}
+
+// requireVisibleJob gates a job-addressed endpoint on the job's owning
+// pipeline (F-14): a pipeline-scoped user sees only jobs of pipelines they
+// can view. Fetches the job first (a missing job 404s before the gate).
+func (s *Server) requireVisibleJob(w http.ResponseWriter, r *http.Request, jobID int64) bool {
+	job, err := s.clients.Scheduler.GetJob(r.Context(), &schedpb.GetJobRequest{Id: jobID})
+	if err != nil {
+		grpcError(w, err)
+		return false
+	}
+	return s.requireVisiblePipeline(w, r, job.GetPipelineId())
 }
 
 // pipelineInScope reports whether pipeline is in the key's pipeline scope.

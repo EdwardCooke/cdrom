@@ -286,6 +286,14 @@ func (s *Server) GetPipeline(ctx context.Context, req *dbpb.GetPipelineRequest) 
 // across SQLite and PostgreSQL) rather than in a driver-specific JSON query.
 func (s *Server) ListPipelines(ctx context.Context, req *dbpb.ListPipelinesRequest) (*dbpb.ListPipelinesResponse, error) {
 	query := s.db.WithContext(ctx).Model(&models.Pipeline{})
+	// A restricted request (F-14) keeps only the caller's visible
+	// pipelines; an empty list means the caller sees nothing.
+	if req.GetRestricted() {
+		if len(req.PipelineIds) == 0 {
+			return &dbpb.ListPipelinesResponse{}, nil
+		}
+		query = query.Where("id IN ?", req.PipelineIds)
+	}
 	// When a label filter is requested (F-29), keep only the pipelines that carry
 	// every one of the given key/value labels: the labels are stored normalized in
 	// the Label table, so the match is a plain indexed query on the label rows.
@@ -2135,6 +2143,14 @@ func (s *Server) ListJobs(ctx context.Context, req *dbpb.ListJobsRequest) (*dbpb
 	query := s.db.WithContext(ctx).Model(&models.Job{})
 	if req.GetPipelineId() > 0 {
 		query = query.Where("pipeline_id = ?", req.GetPipelineId())
+	}
+	// A restricted request (F-14) keeps only jobs of the caller's visible
+	// pipelines; an empty list means no jobs at all.
+	if req.GetRestricted() {
+		if len(req.PipelineIds) == 0 {
+			return &dbpb.ListJobsResponse{}, nil
+		}
+		query = query.Where("pipeline_id IN ?", req.PipelineIds)
 	}
 	if req.GetRunId() > 0 {
 		query = query.Where("run_id = ?", req.GetRunId())

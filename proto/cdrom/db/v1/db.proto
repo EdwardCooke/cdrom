@@ -1388,6 +1388,11 @@ message ListPipelinesRequest {
   // Label table, not as a JSON column). When empty, all pipelines are
   // returned.
   map<string, string> labels = 2;
+  // When restricted is true, pipeline_ids is the caller's visible
+  // pipelines (F-14) and only those are returned — an empty list returns
+  // none. When false (the default), every pipeline is returned.
+  repeated int64 pipeline_ids = 3;
+  bool restricted = 4;
 }
 
 message ListPipelinesResponse {
@@ -2601,6 +2606,12 @@ message ListJobsRequest {
   JobStatus status = 2;
   // run_id of 0 lists jobs from all runs.
   int64 run_id = 3;
+  // When restricted is true, pipeline_ids is the caller's visible
+  // pipelines (F-14) and only jobs of those pipelines are returned — an
+  // empty list returns none. When false (the default), no restriction
+  // beyond pipeline_id.
+  repeated int64 pipeline_ids = 4;
+  bool restricted = 5;
 }
 
 message ListJobsResponse {
@@ -3377,9 +3388,14 @@ message UpdateEnvironmentRequest {
   map<string, string> labels = 6;
 }
 
-// OverviewRequest is the (empty) request for Overview; it is present so the
-// RPC has a request message and can grow filters later.
-message OverviewRequest {}
+// OverviewRequest is the request for Overview. When restricted is true,
+// pipeline_ids is the caller's visible pipelines (F-14) and the board shows
+// only those rows — an empty list boards no rows at all. When restricted is
+// false (the default), every pipeline is boarded.
+message OverviewRequest {
+  repeated int64 pipeline_ids = 1;
+  bool restricted = 2;
+}
 
 // OverviewCandidate is one decisive run in a cell's history, newest first:
 // the runs the board's display-priority picker can surface. The first entry
@@ -5463,10 +5479,14 @@ message GetPipelineSourceRequest {
 }
 
 // ListPipelineSourcesRequest is the request to list every attached source
-// (F-21.5.3). It intentionally carries no filters: the refresh loop needs the
-// COMPLETE population (filtering by cadence happens on the API side, where
-// the pipeline rows + config live).
-message ListPipelineSourcesRequest {}
+// (F-21.5.3). The refresh loop needs the COMPLETE population (filtering by
+// cadence happens on the API side, where the pipeline rows + config live),
+// so it leaves restricted false; the UI list passes the caller's visible
+// pipelines (F-14) so a pipeline-scoped user sees only their own sources.
+message ListPipelineSourcesRequest {
+  repeated int64 pipeline_ids = 1;
+  bool restricted = 2;
+}
 
 // ListPipelineSourcesResponse is the result of a ListPipelineSources call.
 message ListPipelineSourcesResponse {

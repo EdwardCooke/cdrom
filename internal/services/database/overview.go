@@ -26,11 +26,22 @@ import (
 // environments in display-position order (the Environments page's drag
 // order) plus a synthetic "general" column, first, when any job targets no
 // environment.
-func (s *Server) Overview(ctx context.Context, _ *dbpb.OverviewRequest) (*dbpb.OverviewResponse, error) {
+func (s *Server) Overview(ctx context.Context, req *dbpb.OverviewRequest) (*dbpb.OverviewResponse, error) {
 	db := s.db.WithContext(ctx)
 
+	// A restricted request (F-14) boards only the caller's visible
+	// pipelines; an empty list means no rows at all (the columns still
+	// render, so the board degrades to an empty grid, not a bare error).
+	pipelineQuery := db.Model(&models.Pipeline{})
+	if req.GetRestricted() {
+		if len(req.PipelineIds) == 0 {
+			pipelineQuery = pipelineQuery.Where("1 = 0")
+		} else {
+			pipelineQuery = pipelineQuery.Where("id IN ?", req.PipelineIds)
+		}
+	}
 	var pipelines []models.Pipeline
-	if err := db.Order("id").Find(&pipelines).Error; err != nil {
+	if err := pipelineQuery.Order("id").Find(&pipelines).Error; err != nil {
 		return nil, grpcErr(err)
 	}
 	var environments []models.Environment

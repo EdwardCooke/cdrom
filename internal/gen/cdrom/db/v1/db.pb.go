@@ -1906,7 +1906,12 @@ type ListPipelinesRequest struct {
 	// pipeline searchable by label (the labels are stored normalized in the
 	// Label table, not as a JSON column). When empty, all pipelines are
 	// returned.
-	Labels        map[string]string `protobuf:"bytes,2,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Labels map[string]string `protobuf:"bytes,2,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// When restricted is true, pipeline_ids is the caller's visible
+	// pipelines (F-14) and only those are returned — an empty list returns
+	// none. When false (the default), every pipeline is returned.
+	PipelineIds   []int64 `protobuf:"varint,3,rep,packed,name=pipeline_ids,json=pipelineIds,proto3" json:"pipeline_ids,omitempty"`
+	Restricted    bool    `protobuf:"varint,4,opt,name=restricted,proto3" json:"restricted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1953,6 +1958,20 @@ func (x *ListPipelinesRequest) GetLabels() map[string]string {
 		return x.Labels
 	}
 	return nil
+}
+
+func (x *ListPipelinesRequest) GetPipelineIds() []int64 {
+	if x != nil {
+		return x.PipelineIds
+	}
+	return nil
+}
+
+func (x *ListPipelinesRequest) GetRestricted() bool {
+	if x != nil {
+		return x.Restricted
+	}
+	return false
 }
 
 type ListPipelinesResponse struct {
@@ -5609,7 +5628,13 @@ type ListJobsRequest struct {
 	// status of JOB_STATUS_UNSPECIFIED lists jobs in all states.
 	Status JobStatus `protobuf:"varint,2,opt,name=status,proto3,enum=cdrom.db.v1.JobStatus" json:"status,omitempty"`
 	// run_id of 0 lists jobs from all runs.
-	RunId         int64 `protobuf:"varint,3,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	RunId int64 `protobuf:"varint,3,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	// When restricted is true, pipeline_ids is the caller's visible
+	// pipelines (F-14) and only jobs of those pipelines are returned — an
+	// empty list returns none. When false (the default), no restriction
+	// beyond pipeline_id.
+	PipelineIds   []int64 `protobuf:"varint,4,rep,packed,name=pipeline_ids,json=pipelineIds,proto3" json:"pipeline_ids,omitempty"`
+	Restricted    bool    `protobuf:"varint,5,opt,name=restricted,proto3" json:"restricted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5663,6 +5688,20 @@ func (x *ListJobsRequest) GetRunId() int64 {
 		return x.RunId
 	}
 	return 0
+}
+
+func (x *ListJobsRequest) GetPipelineIds() []int64 {
+	if x != nil {
+		return x.PipelineIds
+	}
+	return nil
+}
+
+func (x *ListJobsRequest) GetRestricted() bool {
+	if x != nil {
+		return x.Restricted
+	}
+	return false
 }
 
 type ListJobsResponse struct {
@@ -10025,10 +10064,14 @@ func (x *UpdateEnvironmentRequest) GetLabels() map[string]string {
 	return nil
 }
 
-// OverviewRequest is the (empty) request for Overview; it is present so the
-// RPC has a request message and can grow filters later.
+// OverviewRequest is the request for Overview. When restricted is true,
+// pipeline_ids is the caller's visible pipelines (F-14) and the board shows
+// only those rows — an empty list boards no rows at all. When restricted is
+// false (the default), every pipeline is boarded.
 type OverviewRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	PipelineIds   []int64                `protobuf:"varint,1,rep,packed,name=pipeline_ids,json=pipelineIds,proto3" json:"pipeline_ids,omitempty"`
+	Restricted    bool                   `protobuf:"varint,2,opt,name=restricted,proto3" json:"restricted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -10061,6 +10104,20 @@ func (x *OverviewRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use OverviewRequest.ProtoReflect.Descriptor instead.
 func (*OverviewRequest) Descriptor() ([]byte, []int) {
 	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{116}
+}
+
+func (x *OverviewRequest) GetPipelineIds() []int64 {
+	if x != nil {
+		return x.PipelineIds
+	}
+	return nil
+}
+
+func (x *OverviewRequest) GetRestricted() bool {
+	if x != nil {
+		return x.Restricted
+	}
+	return false
 }
 
 // OverviewCandidate is one decisive run in a cell's history, newest first:
@@ -20957,11 +21014,14 @@ func (x *GetPipelineSourceRequest) GetPipelineId() int64 {
 }
 
 // ListPipelineSourcesRequest is the request to list every attached source
-// (F-21.5.3). It intentionally carries no filters: the refresh loop needs the
-// COMPLETE population (filtering by cadence happens on the API side, where
-// the pipeline rows + config live).
+// (F-21.5.3). The refresh loop needs the COMPLETE population (filtering by
+// cadence happens on the API side, where the pipeline rows + config live),
+// so it leaves restricted false; the UI list passes the caller's visible
+// pipelines (F-14) so a pipeline-scoped user sees only their own sources.
 type ListPipelineSourcesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	PipelineIds   []int64                `protobuf:"varint,1,rep,packed,name=pipeline_ids,json=pipelineIds,proto3" json:"pipeline_ids,omitempty"`
+	Restricted    bool                   `protobuf:"varint,2,opt,name=restricted,proto3" json:"restricted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -20994,6 +21054,20 @@ func (x *ListPipelineSourcesRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ListPipelineSourcesRequest.ProtoReflect.Descriptor instead.
 func (*ListPipelineSourcesRequest) Descriptor() ([]byte, []int) {
 	return file_cdrom_db_v1_db_proto_rawDescGZIP(), []int{283}
+}
+
+func (x *ListPipelineSourcesRequest) GetPipelineIds() []int64 {
+	if x != nil {
+		return x.PipelineIds
+	}
+	return nil
+}
+
+func (x *ListPipelineSourcesRequest) GetRestricted() bool {
+	if x != nil {
+		return x.Restricted
+	}
+	return false
 }
 
 // ListPipelineSourcesResponse is the result of a ListPipelineSources call.
@@ -22358,10 +22432,14 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"$\n" +
 	"\x12GetPipelineRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\x03R\x02id\"\xd5\x01\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\"\x98\x02\n" +
 	"\x14ListPipelinesRequest\x12;\n" +
 	"\ftrigger_type\x18\x01 \x01(\x0e2\x18.cdrom.db.v1.TriggerTypeR\vtriggerType\x12E\n" +
-	"\x06labels\x18\x02 \x03(\v2-.cdrom.db.v1.ListPipelinesRequest.LabelsEntryR\x06labels\x1a9\n" +
+	"\x06labels\x18\x02 \x03(\v2-.cdrom.db.v1.ListPipelinesRequest.LabelsEntryR\x06labels\x12!\n" +
+	"\fpipeline_ids\x18\x03 \x03(\x03R\vpipelineIds\x12\x1e\n" +
+	"\n" +
+	"restricted\x18\x04 \x01(\bR\n" +
+	"restricted\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"L\n" +
@@ -22708,12 +22786,16 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\x03key\x18\a \x01(\tR\x03key\x12\x14\n" +
 	"\x05needs\x18\b \x03(\tR\x05needs\"\x1f\n" +
 	"\rGetJobRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\x03R\x02id\"y\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\"\xbc\x01\n" +
 	"\x0fListJobsRequest\x12\x1f\n" +
 	"\vpipeline_id\x18\x01 \x01(\x03R\n" +
 	"pipelineId\x12.\n" +
 	"\x06status\x18\x02 \x01(\x0e2\x16.cdrom.db.v1.JobStatusR\x06status\x12\x15\n" +
-	"\x06run_id\x18\x03 \x01(\x03R\x05runId\"8\n" +
+	"\x06run_id\x18\x03 \x01(\x03R\x05runId\x12!\n" +
+	"\fpipeline_ids\x18\x04 \x03(\x03R\vpipelineIds\x12\x1e\n" +
+	"\n" +
+	"restricted\x18\x05 \x01(\bR\n" +
+	"restricted\"8\n" +
 	"\x10ListJobsResponse\x12$\n" +
 	"\x04jobs\x18\x01 \x03(\v2\x10.cdrom.db.v1.JobR\x04jobs\"\x1a\n" +
 	"\x18ListRetriableJobsRequest\"\xb7\x05\n" +
@@ -23042,8 +23124,12 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"\x06labels\x18\x06 \x03(\v21.cdrom.db.v1.UpdateEnvironmentRequest.LabelsEntryR\x06labels\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x11\n" +
-	"\x0fOverviewRequest\"\xdb\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"T\n" +
+	"\x0fOverviewRequest\x12!\n" +
+	"\fpipeline_ids\x18\x01 \x03(\x03R\vpipelineIds\x12\x1e\n" +
+	"\n" +
+	"restricted\x18\x02 \x01(\bR\n" +
+	"restricted\"\xdb\x01\n" +
 	"\x11OverviewCandidate\x12\x14\n" +
 	"\x05state\x18\x01 \x01(\tR\x05state\x12*\n" +
 	"\x03run\x18\x02 \x01(\v2\x18.cdrom.db.v1.PipelineRunR\x03run\x12@\n" +
@@ -23835,8 +23921,12 @@ const file_cdrom_db_v1_db_proto_rawDesc = "" +
 	"credentialJ\x04\b\x04\x10\x05\";\n" +
 	"\x18GetPipelineSourceRequest\x12\x1f\n" +
 	"\vpipeline_id\x18\x01 \x01(\x03R\n" +
-	"pipelineId\"\x1c\n" +
-	"\x1aListPipelineSourcesRequest\"T\n" +
+	"pipelineId\"_\n" +
+	"\x1aListPipelineSourcesRequest\x12!\n" +
+	"\fpipeline_ids\x18\x01 \x03(\x03R\vpipelineIds\x12\x1e\n" +
+	"\n" +
+	"restricted\x18\x02 \x01(\bR\n" +
+	"restricted\"T\n" +
 	"\x1bListPipelineSourcesResponse\x125\n" +
 	"\asources\x18\x01 \x03(\v2\x1b.cdrom.db.v1.PipelineSourceR\asources\"A\n" +
 	"\x1fCountSourcesByCredentialRequest\x12\x1e\n" +

@@ -249,4 +249,24 @@ func TestOverviewClassifiesCells(t *testing.T) {
 	if len(zetaRow.GetPipeline().GetJobs()) != 0 {
 		t.Errorf("zeta jobs = %d, want slim projection with none", len(zetaRow.GetPipeline().GetJobs()))
 	}
+
+	// Restricted (F-14): only the listed pipelines board; columns still
+	// render, and an empty list boards no rows at all.
+	restricted, err := srv.Overview(ctx, &dbpb.OverviewRequest{PipelineIds: []int64{int64(byName["good"])}, Restricted: true})
+	if err != nil {
+		t.Fatalf("Overview (restricted): %v", err)
+	}
+	if len(restricted.GetRows()) != 1 || restricted.GetRows()[0].GetPipeline().GetName() != "good" {
+		t.Errorf("restricted rows = %v, want only good", restricted.GetRows())
+	}
+	if len(restricted.GetEnvironments()) != len(wantColumns) {
+		t.Errorf("restricted environments = %v, want %v", restricted.GetEnvironments(), wantColumns)
+	}
+	empty, err := srv.Overview(ctx, &dbpb.OverviewRequest{PipelineIds: []int64{}, Restricted: true})
+	if err != nil {
+		t.Fatalf("Overview (restricted empty): %v", err)
+	}
+	if len(empty.GetRows()) != 0 {
+		t.Errorf("restricted-empty rows = %d, want 0", len(empty.GetRows()))
+	}
 }

@@ -519,9 +519,15 @@ func (x *GetJobRequest) GetId() int64 {
 }
 
 type ListJobsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	PipelineId    int64                  `protobuf:"varint,1,opt,name=pipeline_id,json=pipelineId,proto3" json:"pipeline_id,omitempty"`
-	Status        v1.JobStatus           `protobuf:"varint,2,opt,name=status,proto3,enum=cdrom.db.v1.JobStatus" json:"status,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	PipelineId int64                  `protobuf:"varint,1,opt,name=pipeline_id,json=pipelineId,proto3" json:"pipeline_id,omitempty"`
+	Status     v1.JobStatus           `protobuf:"varint,2,opt,name=status,proto3,enum=cdrom.db.v1.JobStatus" json:"status,omitempty"`
+	// When restricted is true, pipeline_ids is the caller's visible
+	// pipelines (F-14) and only jobs of those pipelines are returned — an
+	// empty list returns none. When false (the default), no restriction
+	// beyond pipeline_id.
+	PipelineIds   []int64 `protobuf:"varint,3,rep,packed,name=pipeline_ids,json=pipelineIds,proto3" json:"pipeline_ids,omitempty"`
+	Restricted    bool    `protobuf:"varint,4,opt,name=restricted,proto3" json:"restricted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -568,6 +574,20 @@ func (x *ListJobsRequest) GetStatus() v1.JobStatus {
 		return x.Status
 	}
 	return v1.JobStatus(0)
+}
+
+func (x *ListJobsRequest) GetPipelineIds() []int64 {
+	if x != nil {
+		return x.PipelineIds
+	}
+	return nil
+}
+
+func (x *ListJobsRequest) GetRestricted() bool {
+	if x != nil {
+		return x.Restricted
+	}
+	return false
 }
 
 type ListJobsResponse struct {
@@ -1472,11 +1492,15 @@ const file_cdrom_scheduler_v1_scheduler_proto_rawDesc = "" +
 	"\x03key\x18\x06 \x01(\tR\x03key\x12\x14\n" +
 	"\x05needs\x18\a \x03(\tR\x05needs\"\x1f\n" +
 	"\rGetJobRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\x03R\x02id\"b\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\"\xa5\x01\n" +
 	"\x0fListJobsRequest\x12\x1f\n" +
 	"\vpipeline_id\x18\x01 \x01(\x03R\n" +
 	"pipelineId\x12.\n" +
-	"\x06status\x18\x02 \x01(\x0e2\x16.cdrom.db.v1.JobStatusR\x06status\"?\n" +
+	"\x06status\x18\x02 \x01(\x0e2\x16.cdrom.db.v1.JobStatusR\x06status\x12!\n" +
+	"\fpipeline_ids\x18\x03 \x03(\x03R\vpipelineIds\x12\x1e\n" +
+	"\n" +
+	"restricted\x18\x04 \x01(\bR\n" +
+	"restricted\"?\n" +
 	"\x10ListJobsResponse\x12+\n" +
 	"\x04jobs\x18\x01 \x03(\v2\x17.cdrom.scheduler.v1.JobR\x04jobs\"\"\n" +
 	"\x10CancelJobRequest\x12\x0e\n" +

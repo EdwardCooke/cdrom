@@ -212,6 +212,12 @@ message GetJobRequest {
 message ListJobsRequest {
   int64 pipeline_id = 1;
   cdrom.db.v1.JobStatus status = 2;
+  // When restricted is true, pipeline_ids is the caller's visible
+  // pipelines (F-14) and only jobs of those pipelines are returned — an
+  // empty list returns none. When false (the default), no restriction
+  // beyond pipeline_id.
+  repeated int64 pipeline_ids = 3;
+  bool restricted = 4;
 }
 
 message ListJobsResponse {

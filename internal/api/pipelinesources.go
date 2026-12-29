@@ -83,10 +83,18 @@ type cadenceView struct {
 // pipeline-sources page can render the list in one round trip. It requires
 // pipelines.can-view (the same permission as reading a single source).
 func (s *Server) listPipelineSources(w http.ResponseWriter, r *http.Request) {
-	if !s.requirePermission(w, r, authz.PermPipelinesView, authz.Resource{}) {
+	// Restrict to the caller's visible pipelines (F-14) instead of gating
+	// on Resource{}: a pipeline-scoped user sees only their own sources.
+	visible, err := s.visiblePipelineIDs(r.Context(), r)
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, "authorization: %v", err)
 		return
 	}
-	response, err := s.clients.Database.ListPipelineSources(r.Context(), &dbpb.ListPipelineSourcesRequest{})
+	if visible != nil && len(visible) == 0 {
+		writeJSON(w, http.StatusOK, []any{})
+		return
+	}
+	response, err := s.clients.Database.ListPipelineSources(r.Context(), &dbpb.ListPipelineSourcesRequest{PipelineIds: visible, Restricted: visible != nil})
 	if err != nil {
 		grpcError(w, err)
 		return

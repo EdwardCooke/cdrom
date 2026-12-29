@@ -108,8 +108,17 @@ func (s *Server) GetPipelineSource(ctx context.Context, req *dbpb.GetPipelineSou
 // leader-gated source-refresh loop walks this list to resolve each source's
 // effective cadence and sync the due ones.
 func (s *Server) ListPipelineSources(ctx context.Context, req *dbpb.ListPipelineSourcesRequest) (*dbpb.ListPipelineSourcesResponse, error) {
+	query := s.db.WithContext(ctx).Model(&models.PipelineSource{})
+	// A restricted request (F-14) keeps only sources on the caller's visible
+	// pipelines; an empty list means no sources at all.
+	if req.GetRestricted() {
+		if len(req.PipelineIds) == 0 {
+			return &dbpb.ListPipelineSourcesResponse{Sources: []*dbpb.PipelineSource{}}, nil
+		}
+		query = query.Where("pipeline_id IN ?", req.PipelineIds)
+	}
 	var sources []models.PipelineSource
-	if err := s.db.WithContext(ctx).Order("id ASC").Find(&sources).Error; err != nil {
+	if err := query.Order("id ASC").Find(&sources).Error; err != nil {
 		return nil, grpcErr(err)
 	}
 	out := &dbpb.ListPipelineSourcesResponse{Sources: make([]*dbpb.PipelineSource, 0, len(sources))}

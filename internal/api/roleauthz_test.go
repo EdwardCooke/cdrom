@@ -186,10 +186,13 @@ func TestRBACAdminCanDoEverything(t *testing.T) {
 }
 
 func TestRBACDenyByDefault(t *testing.T) {
-	// A principal with no roles can do nothing.
+	// A principal with no roles sees an empty (but successful) list: the
+	// collection filters by visible pipelines instead of gating on
+	// Resource{}, so a scoped/no-view user gets their own (possibly empty)
+	// set rather than a blanket denial.
 	handler := rbacTestServer(t, auth.User{Subject: "nobody"}, builtinTestRoles(), nil)
-	if code := rbacDoRequest(t, handler, http.MethodGet, "/api/pipelines", ""); code != http.StatusForbidden {
-		t.Errorf("nobody GET /api/pipelines = %d, want 403 (deny-by-default)", code)
+	if code := rbacDoRequest(t, handler, http.MethodGet, "/api/pipelines", ""); code != http.StatusOK {
+		t.Errorf("nobody GET /api/pipelines = %d, want 200 (empty list)", code)
 	}
 }
 

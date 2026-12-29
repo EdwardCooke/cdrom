@@ -252,6 +252,51 @@ func checkLocked(cat *catalog, p Principal, permission string, res Resource) boo
 	return false
 }
 
+// VisiblePipelines reports which pipelines the principal may VIEW
+// (pipelines.can-view), as a tri-state:
+//
+//   - unrestricted (true, nil): an unscoped grant covers every pipeline, so
+//     the caller sees the whole population.
+//   - restricted (false, ids): only the listed pipeline ids are visible
+//     (possibly none — a principal with no view grant sees nothing).
+//
+// Collection endpoints (the pipelines list, the overview board) use it to
+// FILTER instead of gating on Resource{}: a scoped grant satisfies
+// Check(..., Resource{PipelineID: id}) for its pipelines but never the
+// id-less form, so a bare gate would hide every pipeline from a scoped
+// user. Per-pipeline endpoints keep using Check with the concrete id.
+func (e *Engine) VisiblePipelines(ctx context.Context, p Principal) (unrestricted bool, ids []int64, err error) {
+	e.mu.Lock()
+	cat, err := e.catalogLocked(ctx)
+	if err != nil {
+		e.mu.Unlock()
+		return false, nil, err
+	}
+	ok, ids := visiblePipelinesLocked(cat, p)
+	e.mu.Unlock()
+	return ok, ids, nil
+}
+
+func visiblePipelinesLocked(cat *catalog, p Principal) (bool, []int64) {
+	seen := map[int64]bool{}
+	var ids []int64
+	for roleName, g := range principalGrants(cat, p) {
+		if !cat.rolePerms[roleName][PermPipelinesView] {
+			continue
+		}
+		if g.unscoped {
+			return true, nil
+		}
+		for pid := range g.pipelines {
+			if pid != 0 && !seen[pid] {
+				seen[pid] = true
+				ids = append(ids, pid)
+			}
+		}
+	}
+	return false, ids
+}
+
 // PermissionsFor returns the principal's effective permissions, split by
 // scope: the permissions granted platform-wide (by its unscoped roles) and,
 // per pipeline, the resource-scoped permissions granted for that pipeline (by

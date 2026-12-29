@@ -123,8 +123,10 @@ func (s *Server) GetJob(ctx context.Context, req *schedpb.GetJobRequest) (*sched
 // ListJobs lists jobs from the Database service.
 func (s *Server) ListJobs(ctx context.Context, req *schedpb.ListJobsRequest) (*schedpb.ListJobsResponse, error) {
 	response, err := s.db.ListJobs(ctx, &dbpb.ListJobsRequest{
-		PipelineId: req.GetPipelineId(),
-		Status:     req.GetStatus(),
+		PipelineId:  req.GetPipelineId(),
+		Status:      req.GetStatus(),
+		PipelineIds: req.GetPipelineIds(),
+		Restricted:  req.GetRestricted(),
 	})
 	if err != nil {
 		return nil, err

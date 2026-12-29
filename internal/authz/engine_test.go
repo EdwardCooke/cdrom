@@ -132,6 +132,52 @@ func TestCheckPipelineScoping(t *testing.T) {
 	}
 }
 
+func TestVisiblePipelines(t *testing.T) {
+	ctx := context.Background()
+
+	// Unscoped view grant (token role) → unrestricted.
+	e := New(builtinCatalog())
+	if unrestricted, ids, err := e.VisiblePipelines(ctx, user("v", RoleViewer)); err != nil || !unrestricted || ids != nil {
+		t.Errorf("unscoped viewer: (%v, %v, %v), want (true, nil, nil)", unrestricted, ids, err)
+	}
+	// No view grant → restricted to nothing.
+	if unrestricted, ids, err := e.VisiblePipelines(ctx, user("nobody")); err != nil || unrestricted || len(ids) != 0 {
+		t.Errorf("no roles: (%v, %v, %v), want (false, [], nil)", unrestricted, ids, err)
+	}
+	// A scoped role (bound) → exactly its pipelines.
+	src := builtinCatalog()
+	for i := range src.roles {
+		if src.roles[i].Name == RoleOperator {
+			src.roles[i].PipelineIDs = []int64{10, 20}
+		}
+	}
+	src.bindings = []Binding{{PrincipalKind: "user", PrincipalID: "sc", RoleName: RoleOperator}}
+	e = New(src)
+	unrestricted, ids, err := e.VisiblePipelines(ctx, user("sc"))
+	if err != nil || unrestricted || len(ids) != 2 {
+		t.Fatalf("scoped operator: (%v, %v, %v), want (false, [10 20], nil)", unrestricted, ids, err)
+	}
+	seen := map[int64]bool{}
+	for _, id := range ids {
+		seen[id] = true
+	}
+	if !seen[10] || !seen[20] {
+		t.Errorf("scoped operator ids = %v, want {10, 20}", ids)
+	}
+	// A scoped role WITHOUT a view permission contributes nothing.
+	src2 := builtinCatalog()
+	for i := range src2.roles {
+		if src2.roles[i].Name == RoleOperator {
+			src2.roles[i].PipelineIDs = []int64{10}
+			src2.roles[i].Permissions = []string{PermRunsTrigger}
+		}
+	}
+	src2.bindings = []Binding{{PrincipalKind: "user", PrincipalID: "trig", RoleName: RoleOperator}}
+	if unrestricted, ids, err := New(src2).VisiblePipelines(ctx, user("trig")); err != nil || unrestricted || len(ids) != 0 {
+		t.Errorf("trigger-only scoped: (%v, %v, %v), want (false, [], nil)", unrestricted, ids, err)
+	}
+}
+
 func TestCheckUnscopedCoversAllPipelines(t *testing.T) {
 	ctx := context.Background()
 	src := builtinCatalog()

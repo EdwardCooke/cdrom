@@ -4700,6 +4700,45 @@ func TestListPipelinesFilterByTriggerType(t *testing.T) {
 	}
 }
 
+// TestListPipelinesFilterByPipelineIDs verifies that ListPipelines (F-14)
+// restricts its result to the given pipeline ids — the API's visible-pipeline
+// filter for pipeline-scoped users. An empty (unset) field returns every
+// pipeline; an explicitly empty set returns none.
+func TestListPipelinesFilterByPipelineIDs(t *testing.T) {
+	client := startServer(t)
+	ctx := context.Background()
+	ids := map[string]int64{}
+	for _, name := range []string{"alpha", "beta", "gamma"} {
+		p, err := client.CreatePipeline(ctx, &dbpb.CreatePipelineRequest{Name: name})
+		if err != nil {
+			t.Fatalf("CreatePipeline (%s): %v", name, err)
+		}
+		ids[name] = p.GetId()
+	}
+	names := func(resp *dbpb.ListPipelinesResponse) map[string]bool {
+		out := make(map[string]bool, len(resp.GetPipelines()))
+		for _, p := range resp.GetPipelines() {
+			out[p.GetName()] = true
+		}
+		return out
+	}
+	// Unset: every pipeline.
+	all, err := client.ListPipelines(ctx, &dbpb.ListPipelinesRequest{})
+	if err != nil || len(all.GetPipelines()) != 3 {
+		t.Fatalf("ListPipelines (unset) = %d, want 3 (err %v)", len(all.GetPipelines()), err)
+	}
+	// One id: only that pipeline.
+	one, err := client.ListPipelines(ctx, &dbpb.ListPipelinesRequest{PipelineIds: []int64{ids["beta"]}, Restricted: true})
+	if err != nil || len(one.GetPipelines()) != 1 || !names(one)["beta"] {
+		t.Fatalf("ListPipelines ([beta]) = %v, want only beta", names(one))
+	}
+	// Explicitly empty (restricted): none.
+	none, err := client.ListPipelines(ctx, &dbpb.ListPipelinesRequest{PipelineIds: []int64{}, Restricted: true})
+	if err != nil || len(none.GetPipelines()) != 0 {
+		t.Fatalf("ListPipelines ([]) = %d, want 0", len(none.GetPipelines()))
+	}
+}
+
 // TestCreatePipelineWithParams verifies that a pipeline's parameter
 // declarations (F-10) are persisted and round-trip through GetPipeline.
 func TestCreatePipelineWithParams(t *testing.T) {
