@@ -18,7 +18,7 @@ import {navigate, onRouteChange, parseLocation} from '../lib/router';
 import {field} from '../lib/log-utils';
 import {pipelineId, pipelineName, pipelineDescription, pipelineDisabled, pipelineLabels, sortedLabelEntries} from '../lib/pipeline';
 import PipelineView from './PipelineView';
-import {apiFetch, beginLogin, clearToken, getToken} from '../lib/session';
+import {apiFetch, beginLogin, clearToken, hasSession, startSessionKeeper} from '../lib/session';
 import {usePermissions} from '../lib/permissions';
 
 const THEME_STORAGE_KEY = 'cdrom-ui-color-mode';
@@ -57,7 +57,7 @@ export default function App() {
   // shell: unsigned visitors see the login chooser (or an auto-login
   // redirect) instead of the console. Null while undecided (system-info
   // still loading) so the gate never flashes the wrong screen.
-  const [signedIn, setSignedIn] = useState(() => getToken() !== '');
+  const [signedIn, setSignedIn] = useState(() => hasSession());
   // The discovery documents (GET /api/auth/oidc?list=1), fetched once when
   // auth is enabled and no token is held, to decide auto-login vs chooser.
   const [providers, setProviders] = useState(null);
@@ -66,6 +66,9 @@ export default function App() {
   const permissions = usePermissions();
 
   useEffect(() => onRouteChange(setRoute), []);
+  // Proactive token refresh: keep the access token alive while the tab is
+  // open (the keeper is a no-op without a refresh token).
+  useEffect(() => startSessionKeeper(), []);
   // Route changes close the drawer (tap-anywhere navigation included).
   useEffect(() => setNavOpen(false), [route]);
   // Escape closes the drawer; body scroll locks while it is open.
@@ -197,7 +200,7 @@ export default function App() {
       <ThemeProvider colorMode={colorMode === 'dark' ? 'night' : colorMode === 'light' ? 'light' : 'auto'}>
         <BaseStyles>
           <AuthCallback onSignedIn={returnTo => {
-            setSignedIn(getToken() !== '');
+            setSignedIn(hasSession());
             // Full reload onto the remembered destination: the token is
             // stored, so the gate passes and the app boots signed in.
             window.location.assign(typeof returnTo === 'string' && returnTo.startsWith('/') ? returnTo : '/');
@@ -211,7 +214,7 @@ export default function App() {
       <ThemeProvider colorMode={colorMode === 'dark' ? 'night' : colorMode === 'light' ? 'light' : 'auto'}>
         <BaseStyles>
           <Login userpass={userpassEnabled} onSignedIn={returnTo => {
-            setSignedIn(getToken() !== '');
+            setSignedIn(hasSession());
             window.location.assign(typeof returnTo === 'string' && returnTo.startsWith('/') ? returnTo : '/');
           }} />
         </BaseStyles>

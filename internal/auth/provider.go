@@ -7,6 +7,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -115,7 +117,14 @@ func (p *Provider) UserFromRequest(r *http.Request) (User, error) {
 	if p.cfg.TokenAudience != "" && !p.audienceOK(idToken.Audience) {
 		return User{}, fmt.Errorf("auth: token audience %v not accepted", idToken.Audience)
 	}
-	return userFromIDToken(idToken, p.cfg), nil
+	user := userFromIDToken(idToken, p.cfg)
+	// Diagnostic (CDROM_LOG_LEVEL=debug): the verbatim claims — the
+	// cheapest way to see WHY a role mapping missed (e.g. Azure only
+	// emits a roles claim when the user is assigned an app role).
+	var raw map[string]any
+	_ = idToken.Claims(&raw)
+	slog.Debug("auth: verified token claims", "provider", p.cfg.Name, "claims", raw)
+	return user, nil
 }
 
 // audienceOK reports whether the token's audience contains any of the
@@ -190,10 +199,11 @@ func (p *Provider) AuthURL(state, codeVerifier string) string {
 // authorization code: the access token it presents as a Bearer token on
 // every API request, plus the id token (validated) and the lifetime.
 type TokenSet struct {
-	AccessToken string `json:"access_token"`
-	TokenType   string `json:"token_type"`
-	ExpiresIn   int    `json:"expires_in,omitempty"`
-	IDToken     string `json:"id_token,omitempty"`
+	AccessToken  string `json:"access_token"`
+	TokenType    string `json:"token_type"`
+	ExpiresIn    int    `json:"expires_in,omitempty"`
+	IDToken      string `json:"id_token,omitempty"`
+	RefreshToken string `json:"refresh_token,omitempty"`
 }
 
 // ExchangeCallback exchanges the authorization code from the callback for a
@@ -208,6 +218,9 @@ func (p *Provider) ExchangeCallback(ctx context.Context, code, codeVerifier stri
 	form.Set("code", code)
 	form.Set("redirect_uri", p.cfg.RedirectURL)
 	form.Set("client_id", p.cfg.ClientID)
+	if p.cfg.ClientSecret != "" {
+		form.Set("client_secret", p.cfg.ClientSecret)
+	}
 	form.Set("code_verifier", codeVerifier)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.TokenURL, strings.NewReader(form.Encode()))
@@ -221,14 +234,16 @@ func (p *Provider) ExchangeCallback(ctx context.Context, code, codeVerifier stri
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("auth: token exchange: status %d", resp.StatusCode)
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return nil, fmt.Errorf("auth: token exchange: status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 
 	var tokenResp struct {
-		AccessToken string `json:"access_token"`
-		TokenType   string `json:"token_type"`
-		ExpiresIn   int    `json:"expires_in"`
-		IDToken     string `json:"id_token"`
+		AccessToken  string `json:"access_token"`
+		TokenType    string `json:"token_type"`
+		ExpiresIn    int    `json:"expires_in"`
+		IDToken      string `json:"id_token"`
+		RefreshToken string `json:"refresh_token"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&tokenResp); err != nil {
 		return nil, fmt.Errorf("auth: decode token response: %w", err)
@@ -240,30 +255,102 @@ func (p *Provider) ExchangeCallback(ctx context.Context, code, codeVerifier stri
 		return nil, fmt.Errorf("auth: verify id token: %w", err)
 	}
 	set := &TokenSet{
-		AccessToken: tokenResp.AccessToken,
-		TokenType:   tokenResp.TokenType,
-		ExpiresIn:   tokenResp.ExpiresIn,
-		IDToken:     tokenResp.IDToken,
+		AccessToken:  tokenResp.AccessToken,
+		TokenType:    tokenResp.TokenType,
+		ExpiresIn:    tokenResp.ExpiresIn,
+		IDToken:      tokenResp.IDToken,
+		RefreshToken: tokenResp.RefreshToken,
 	}
 	if set.TokenType == "" {
 		set.TokenType = "Bearer"
 	}
-	if set.AccessToken == "" || !tokenHasAudience(set.AccessToken) {
+	if set.AccessToken == "" || !p.tokenAudienceOK(set.AccessToken) {
 		// Some providers return only an id token; it carries the same claims
 		// and verifies identically, so it doubles as the Bearer token. Others
 		// (Keycloak) mint an access token with NO aud claim — the verifier's
 		// client_id check would reject it, so prefer the id_token (which
-		// carries aud) as the Bearer token.
+		// carries aud) as the Bearer token. Azure's access token is worse:
+		// it is a v1.0 Graph token (aud = Graph, iss = sts.windows.net) with
+		// no roles claim — the id_token is the v2.0 token carrying the app's
+		// roles, so it must be the Bearer token there too.
 		set.AccessToken = tokenResp.IDToken
 	}
 	return set, nil
 }
 
-// tokenHasAudience reports whether a JWT's payload carries an aud claim
-// (string or list). Undecodable tokens report false.
-func tokenHasAudience(jwt string) bool {
+// Refresh exchanges a refresh token for a fresh token set (the
+// refresh_token grant). The id token is verified against the provider's
+// JWKS before it is returned, mirroring ExchangeCallback.
+func (p *Provider) Refresh(ctx context.Context, refreshToken string) (*TokenSet, error) {
+	endpoint := p.oidcProvider.Endpoint()
+	form := url.Values{}
+	form.Set("grant_type", "refresh_token")
+	form.Set("refresh_token", refreshToken)
+	form.Set("client_id", p.cfg.ClientID)
+	if p.cfg.ClientSecret != "" {
+		form.Set("client_secret", p.cfg.ClientSecret)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.TokenURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, fmt.Errorf("auth: build refresh request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := p.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("auth: refresh: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return nil, fmt.Errorf("auth: refresh: status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	var tokenResp struct {
+		AccessToken  string `json:"access_token"`
+		TokenType    string `json:"token_type"`
+		ExpiresIn    int    `json:"expires_in"`
+		IDToken      string `json:"id_token"`
+		RefreshToken string `json:"refresh_token"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&tokenResp); err != nil {
+		return nil, fmt.Errorf("auth: decode refresh response: %w", err)
+	}
+	if tokenResp.IDToken == "" {
+		return nil, fmt.Errorf("auth: refresh response missing id_token")
+	}
+	if _, err := p.verifier.Verify(ctx, tokenResp.IDToken); err != nil {
+		return nil, fmt.Errorf("auth: verify refreshed id token: %w", err)
+	}
+	set := &TokenSet{
+		AccessToken:  tokenResp.AccessToken,
+		TokenType:    tokenResp.TokenType,
+		ExpiresIn:    tokenResp.ExpiresIn,
+		IDToken:      tokenResp.IDToken,
+		RefreshToken: tokenResp.RefreshToken,
+	}
+	if set.TokenType == "" {
+		set.TokenType = "Bearer"
+	}
+	if set.AccessToken == "" || !p.tokenAudienceOK(set.AccessToken) {
+		set.AccessToken = tokenResp.IDToken
+	}
+	// Some providers (Keycloak) do not rotate: keep the presented token
+	// when the response carries no new one.
+	if set.RefreshToken == "" {
+		set.RefreshToken = refreshToken
+	}
+	return set, nil
+}
+
+// tokenAudienceOK reports whether a JWT's aud claim contains one of the
+// provider's accepted audiences (the configured TokenAudience when set,
+// else the client_id) — the same bar UserFromRequest enforces. An access
+// token whose aud misses it (Azure's Graph token) cannot be the Bearer
+// token, however well-formed it is.
+func (p *Provider) tokenAudienceOK(jwt string) bool {
 	parts := strings.Split(jwt, ".")
-	if len(parts) != 2 && len(parts) != 3 {
+	if len(parts) != 3 {
 		return false
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
@@ -276,11 +363,25 @@ func tokenHasAudience(jwt string) bool {
 	if err := json.Unmarshal(payload, &claims); err != nil {
 		return false
 	}
+	var auds []string
 	switch v := claims.Audience.(type) {
 	case string:
-		return v != ""
+		if v != "" {
+			auds = []string{v}
+		}
 	case []any:
-		return len(v) > 0
+		for _, item := range v {
+			if s, ok := item.(string); ok && s != "" {
+				auds = append(auds, s)
+			}
+		}
+	}
+	for _, want := range p.audiences {
+		for _, got := range auds {
+			if got == want {
+				return true
+			}
+		}
 	}
 	return false
 }

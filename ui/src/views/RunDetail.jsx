@@ -13,7 +13,7 @@ import {
   genStartTimes,
   formatAttemptStart,
 } from '../lib/log-utils';
-import {apiFetch, apiWebSocketURL} from '../lib/session';
+import {apiFetch, connectWebSocket} from '../lib/session';
 
 // The run detail page: ONE pipeline run's jobs, with the actions that matter
 // while a run is in flight — approving/rejecting an F-13 approval gate (the
@@ -672,28 +672,19 @@ export default function RunDetail({pipelineId, runId, onBack, can}) {
 
   // Live updates over the shared event bus (opportunistic: a failed socket
   // leaves the manual Refresh in place).
-  useEffect(() => {
-    let socket;
+  useEffect(() => connectWebSocket(event => {
+    let message;
     try {
-      socket = new WebSocket(apiWebSocketURL());
+      message = JSON.parse(event.data);
     } catch {
-      return undefined;
+      return;
     }
-    socket.onmessage = event => {
-      let message;
-      try {
-        message = JSON.parse(event.data);
-      } catch {
-        return;
-      }
-      const evt = message.event || message;
-      if (evt.type !== 'job_status' && evt.type !== 'run_status') return;
-      const touchesRun = String(evt.run_id || '') === String(runId)
-        || (evt.job_id && jobs.some(job => String(field(job, 'id', 'Id')) === String(evt.job_id)));
-      if (touchesRun) bump();
-    };
-    return () => socket.close();
-  }, [runId, jobs, bump]);
+    const evt = message.event || message;
+    if (evt.type !== 'job_status' && evt.type !== 'run_status') return;
+    const touchesRun = String(evt.run_id || '') === String(runId)
+      || (evt.job_id && jobs.some(job => String(field(job, 'id', 'Id')) === String(evt.job_id)));
+    if (touchesRun) bump();
+  }), [runId, jobs, bump]);
 
   // Submit the rename: POST the trimmed draft to the run's update endpoint;
   // on success re-fetch (the heading, the runs list's Release column, and the

@@ -25,6 +25,9 @@ type UserPassClient interface {
 	// returns the OIDC token the IdP minted for the user (plus the user's
 	// profile and roles).
 	Login(ctx context.Context, username, password string) (*LoginResult, error)
+	// Refresh trades a refresh token for a fresh access token (+ a rotated
+	// refresh token), re-reading the user directory.
+	Refresh(ctx context.Context, refreshToken string) (*LoginResult, error)
 	// Register creates a new user from the request's profile and password.
 	Register(ctx context.Context, req RegisterRequest) (*UserResult, error)
 	// ListUsers returns registered users (profile + roles, no password).
@@ -62,6 +65,9 @@ type LoginResult struct {
 	// "standing" (permanent password) or "temporal" (break-glass, inside its
 	// window). Surfaced so the UI can explain a break-glass sign-in.
 	Channel string `json:"channel,omitempty"`
+	// RefreshToken trades for fresh access tokens via the Refresh RPC
+	// (longer-lived than the access token).
+	RefreshToken string `json:"refresh_token,omitempty"`
 }
 
 // UserResult is the profile of a registered user (never the password hash).
@@ -151,17 +157,36 @@ func (c *grpcUserPassClient) Login(ctx context.Context, username, password strin
 	}
 	u := resp.GetUser()
 	return &LoginResult{
-		AccessToken: resp.GetAccessToken(),
-		TokenType:   resp.GetTokenType(),
-		ExpiresIn:   int(resp.GetExpiresIn()),
-		IDToken:     resp.GetIdToken(),
-		ID:          u.GetId(),
-		Username:    u.GetUsername(),
-		FirstName:   u.GetFirstName(),
-		LastName:    u.GetLastName(),
-		Email:       u.GetEmail(),
-		Roles:       nonNil(u.GetRoles()),
-		Channel:     resp.GetChannel(),
+		AccessToken:  resp.GetAccessToken(),
+		TokenType:    resp.GetTokenType(),
+		ExpiresIn:    int(resp.GetExpiresIn()),
+		IDToken:      resp.GetIdToken(),
+		ID:           u.GetId(),
+		Username:     u.GetUsername(),
+		FirstName:    u.GetFirstName(),
+		LastName:     u.GetLastName(),
+		Email:        u.GetEmail(),
+		Roles:        nonNil(u.GetRoles()),
+		Channel:      resp.GetChannel(),
+		RefreshToken: resp.GetRefreshToken(),
+	}, nil
+}
+
+func (c *grpcUserPassClient) Refresh(ctx context.Context, refreshToken string) (*LoginResult, error) {
+	resp, err := c.idp.Refresh(ctx, &idppb.RefreshRequest{
+		RefreshToken: refreshToken,
+		Audience:      c.audience,
+		Issuer:        c.issuer,
+	})
+	if err != nil {
+		return nil, &userPassError{code: status.Code(err), msg: status.Convert(err).Message()}
+	}
+	return &LoginResult{
+		AccessToken:  resp.GetAccessToken(),
+		TokenType:    resp.GetTokenType(),
+		ExpiresIn:    int(resp.GetExpiresIn()),
+		IDToken:      resp.GetIdToken(),
+		RefreshToken: resp.GetRefreshToken(),
 	}, nil
 }
 

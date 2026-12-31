@@ -6,7 +6,7 @@ import {ListSearch, filterItems} from '../components/ListControls';
 import {SelectPicker} from '../components/SelectPicker';
 import {field} from '../lib/log-utils';
 import {pipelineId, pipelineName, pipelineDescription, pipelineLabels} from '../lib/pipeline';
-import {apiFetch, apiWebSocketURL} from '../lib/session';
+import {apiFetch, connectWebSocket} from '../lib/session';
 
 // The OVERVIEW page (/overview): every pipeline × every environment, showing
 // what release is DEPLOYED or RUNNING in each environment. One aggregated
@@ -143,24 +143,15 @@ export default function Overview() {
     bumpTimer.current = setTimeout(() => setTick(value => value + 1), 500);
   }, []);
   useEffect(() => () => clearTimeout(bumpTimer.current), []);
-  useEffect(() => {
-    let socket;
+  useEffect(() => connectWebSocket(event => {
     try {
-      socket = new WebSocket(apiWebSocketURL());
+      const message = JSON.parse(event.data);
+      const evt = message.event || message;
+      if (evt.type === 'job_status' || evt.type === 'run_status') bump();
     } catch {
-      return undefined;
+      // Ignore malformed frames.
     }
-    socket.onmessage = event => {
-      try {
-        const message = JSON.parse(event.data);
-        const evt = message.event || message;
-        if (evt.type === 'job_status' || evt.type === 'run_status') bump();
-      } catch {
-        // Ignore malformed frames.
-      }
-    };
-    return () => socket.close();
-  }, [bump]);
+  }), [bump]);
 
   const environmentNames = useMemo(
     () => (board ? board.environments.map(name => String(name)) : []),

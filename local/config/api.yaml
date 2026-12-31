@@ -30,3 +30,33 @@ auth:
         description: Sign in with your Keycloak account (dev realm).
         icon: shield
         show_in_ui: true
+    - name: Azure
+      issuer: https://login.microsoftonline.com/426bbc16-09cf-4a19-80c2-d5b19c6c4b72/v2.0
+      client_id: f1023ae5-2fa1-4b8a-80a5-33caf4898d20
+      # Confidential clients (web app registrations) need the secret on
+      # the token request; public (SPA) clients omit it and rely on PKCE.
+      # Uncomment and fill in if the token exchange reports
+      # "client_id is required" / "AADSTS70011" / "client_secret is required".
+      # client_secret: ""
+      redirect_url: http://localhost:3000/auth/callback
+      scopes: [openid, profile, email]
+      # No token_audience: Azure id_tokens carry aud = the client id,
+      # which the verifier checks by default.
+      # Correlate on the login name (UPN), not the immutable UUID in `sub`.
+      subject_claim: preferred_username
+      # App roles appear in the id_token ONLY when the user is ASSIGNED one
+      # in the Enterprise app (App roles → Assignments) — merely adding the
+      # user to the app is not enough. The claim values must match the
+      # role_mappings keys below (define the app roles' VALUES as
+      # operators/viewers/admins in the manifest, not GUIDs).
+      roles:
+        role_claim: roles
+        role_mappings:
+          operators: operator
+          viewers: viewer
+          admins: admin
+      ui:
+        display_name: Azure
+        description: Sign in with your Azure account.
+        icon: shield
+        show_in_ui: true

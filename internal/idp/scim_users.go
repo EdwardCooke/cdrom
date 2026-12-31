@@ -130,6 +130,21 @@ type scimUserPayload struct {
 	EmbeddedGroups []any
 }
 
+// parseSCIMBool coerces a JSON value to a bool: a native JSON boolean, or a
+// string parsed case-insensitively (strconv.ParseBool: "1"/"t"/"true"/
+// "0"/"f"/"false" in any casing, surrounding space tolerated). Anything
+// else (including absent) reports ok=false — the caller treats it as unset.
+func parseSCIMBool(value any) (bool, bool) {
+	switch v := value.(type) {
+	case bool:
+		return v, true
+	case string:
+		b, err := strconv.ParseBool(strings.TrimSpace(v))
+		return b, err == nil
+	}
+	return false, false
+}
+
 // decodeSCIMUser extracts the tracked fields from a SCIM User document. It is
 // LENIENT about unrecognized attributes (the directory keeps only what it
 // models) but STRICT about the shapes it does: a missing/blank/non-string
@@ -180,7 +195,7 @@ func decodeSCIMUser(raw map[string]any) (*scimUserPayload, error) {
 	if ext, ok := raw["externalId"].(string); ok {
 		doc.ExternalID = ext
 	}
-	if a, ok := raw["active"].(bool); ok {
+	if a, ok := parseSCIMBool(raw["active"]); ok {
 		doc.Active = &a
 	}
 	if gs, ok := raw["groups"].([]any); ok {
@@ -875,7 +890,7 @@ func (s *Server) putPatchMalformed(w http.ResponseWriter, r *http.Request, msg s
 func applyPatchOp(work *scimUserPayload, path string, value any) error {
 	switch path {
 	case "active":
-		b, ok := value.(bool)
+		b, ok := parseSCIMBool(value)
 		if !ok {
 			return errors.New("active requires a boolean value")
 		}

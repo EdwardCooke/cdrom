@@ -31,6 +31,12 @@ service IdP {
   // roles) plus the user's profile. A bad password or unknown user is
   // Unauthenticated.
   rpc Login(LoginRequest) returns (LoginResponse);
+  // Refresh trades a refresh token for a fresh access token (the UI's
+  // silent session renewal). The refresh token is a signed JWT carrying
+  // the user's identity; the IdP re-reads the user directory so role/state
+  // changes bite immediately. An expired or unknown refresh token is
+  // Unauthenticated.
+  rpc Refresh(RefreshRequest) returns (RefreshResponse);
   // Register creates a new user from the request's profile and password. The
   // password is hashed before it is stored. A duplicate username is
   // AlreadyExists.
@@ -281,6 +287,31 @@ message LoginResponse {
   // password inside its validity window). Lets the API's local-login switch
   // admit only temporal sign-ins while refusing standing ones.
   string channel = 6;
+  // refresh_token is a signed JWT traded for fresh access tokens via the
+  // Refresh RPC (longer-lived than the access token).
+  string refresh_token = 7;
+}
+
+// RefreshRequest is the request to trade a refresh token for a fresh
+// access token.
+message RefreshRequest {
+  string refresh_token = 1;
+  // audience is the audience to stamp on the fresh token (the caller's
+  // verifier audience); empty makes the IdP use its default audience.
+  string audience = 2;
+  // issuer is the OIDC issuer to stamp on the fresh token; empty makes
+  // the IdP use its configured issuer.
+  string issuer = 3;
+}
+
+// RefreshResponse is a fresh access token minted from a refresh token.
+message RefreshResponse {
+  string access_token = 1;
+  string token_type = 2;
+  int64 expires_in = 3;
+  string id_token = 4;
+  // refresh_token is a ROTATED refresh token (the presented one is spent).
+  string refresh_token = 5;
 }
 
 // RegisterRequest is the request to create a user: the required profile

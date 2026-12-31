@@ -17,13 +17,18 @@ package idp
 
 import (
 	"context"
+	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -362,6 +367,70 @@ func (k *KeyManager) Sign(claims map[string]any) (string, error) {
 		return "", fmt.Errorf("idp: no current signing key")
 	}
 	return current.signRS256(claims)
+}
+
+// Verify parses and verifies a JWT signed by this keyring (the kid in the
+// header selects the key; the key must be unexpired). It returns the decoded
+// claims, or an error when the token is malformed, badly signed, or past
+// its exp.
+func (k *KeyManager) Verify(token string) (map[string]any, error) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return nil, fmt.Errorf("idp: malformed token")
+	}
+	headerRaw, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return nil, fmt.Errorf("idp: decode header: %w", err)
+	}
+	var header struct {
+		Alg string `json:"alg"`
+		Kid string `json:"kid"`
+	}
+	if err := json.Unmarshal(headerRaw, &header); err != nil {
+		return nil, fmt.Errorf("idp: parse header: %w", err)
+	}
+	if header.Alg != "RS256" {
+		return nil, fmt.Errorf("idp: alg %q, want RS256", header.Alg)
+	}
+	k.mu.RLock()
+	var key *signingKey
+	for _, candidate := range k.keys {
+		if candidate.kid == header.Kid {
+			key = candidate
+			break
+		}
+	}
+	k.mu.RUnlock()
+	if key == nil {
+		return nil, fmt.Errorf("idp: unknown kid %q", header.Kid)
+	}
+	if time.Now().After(key.expiresAt) {
+		return nil, fmt.Errorf("idp: signing key %q expired", header.Kid)
+	}
+	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		return nil, fmt.Errorf("idp: decode signature: %w", err)
+	}
+	hashed := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+	pub, ok := key.key.Public().(*rsa.PublicKey)
+	if !ok {
+		return nil, fmt.Errorf("idp: key %q is not RSA", header.Kid)
+	}
+	if err := rsa.VerifyPKCS1v15(pub, crypto.SHA256, hashed[:], signature); err != nil {
+		return nil, fmt.Errorf("idp: verify signature: %w", err)
+	}
+	payloadRaw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return nil, fmt.Errorf("idp: decode payload: %w", err)
+	}
+	var claims map[string]any
+	if err := json.Unmarshal(payloadRaw, &claims); err != nil {
+		return nil, fmt.Errorf("idp: parse claims: %w", err)
+	}
+	if exp, ok := claims["exp"].(float64); ok && time.Now().Unix() >= int64(exp) {
+		return nil, fmt.Errorf("idp: token expired")
+	}
+	return claims, nil
 }
 
 // newKid returns a random 16-hex-char key ID.

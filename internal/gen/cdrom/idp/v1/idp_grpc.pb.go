@@ -22,6 +22,7 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	IdP_MintJobToken_FullMethodName               = "/cdrom.idp.v1.IdP/MintJobToken"
 	IdP_Login_FullMethodName                      = "/cdrom.idp.v1.IdP/Login"
+	IdP_Refresh_FullMethodName                    = "/cdrom.idp.v1.IdP/Refresh"
 	IdP_Register_FullMethodName                   = "/cdrom.idp.v1.IdP/Register"
 	IdP_ListUsers_FullMethodName                  = "/cdrom.idp.v1.IdP/ListUsers"
 	IdP_CreateUser_FullMethodName                 = "/cdrom.idp.v1.IdP/CreateUser"
@@ -87,6 +88,12 @@ type IdPClient interface {
 	// roles) plus the user's profile. A bad password or unknown user is
 	// Unauthenticated.
 	Login(ctx context.Context, in *LoginRequest, opts ...grpc.CallOption) (*LoginResponse, error)
+	// Refresh trades a refresh token for a fresh access token (the UI's
+	// silent session renewal). The refresh token is a signed JWT carrying
+	// the user's identity; the IdP re-reads the user directory so role/state
+	// changes bite immediately. An expired or unknown refresh token is
+	// Unauthenticated.
+	Refresh(ctx context.Context, in *RefreshRequest, opts ...grpc.CallOption) (*RefreshResponse, error)
 	// Register creates a new user from the request's profile and password. The
 	// password is hashed before it is stored. A duplicate username is
 	// AlreadyExists.
@@ -279,6 +286,16 @@ func (c *idPClient) Login(ctx context.Context, in *LoginRequest, opts ...grpc.Ca
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(LoginResponse)
 	err := c.cc.Invoke(ctx, IdP_Login_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *idPClient) Refresh(ctx context.Context, in *RefreshRequest, opts ...grpc.CallOption) (*RefreshResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RefreshResponse)
+	err := c.cc.Invoke(ctx, IdP_Refresh_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -672,6 +689,12 @@ type IdPServer interface {
 	// roles) plus the user's profile. A bad password or unknown user is
 	// Unauthenticated.
 	Login(context.Context, *LoginRequest) (*LoginResponse, error)
+	// Refresh trades a refresh token for a fresh access token (the UI's
+	// silent session renewal). The refresh token is a signed JWT carrying
+	// the user's identity; the IdP re-reads the user directory so role/state
+	// changes bite immediately. An expired or unknown refresh token is
+	// Unauthenticated.
+	Refresh(context.Context, *RefreshRequest) (*RefreshResponse, error)
 	// Register creates a new user from the request's profile and password. The
 	// password is hashed before it is stored. A duplicate username is
 	// AlreadyExists.
@@ -856,6 +879,9 @@ func (UnimplementedIdPServer) MintJobToken(context.Context, *MintJobTokenRequest
 func (UnimplementedIdPServer) Login(context.Context, *LoginRequest) (*LoginResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Login not implemented")
 }
+func (UnimplementedIdPServer) Refresh(context.Context, *RefreshRequest) (*RefreshResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Refresh not implemented")
+}
 func (UnimplementedIdPServer) Register(context.Context, *RegisterRequest) (*v1.IDPUser, error) {
 	return nil, status.Error(codes.Unimplemented, "method Register not implemented")
 }
@@ -1017,6 +1043,24 @@ func _IdP_Login_Handler(srv interface{}, ctx context.Context, dec func(interface
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(IdPServer).Login(ctx, req.(*LoginRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _IdP_Refresh_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RefreshRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(IdPServer).Refresh(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: IdP_Refresh_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(IdPServer).Refresh(ctx, req.(*RefreshRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1683,6 +1727,10 @@ var IdP_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Login",
 			Handler:    _IdP_Login_Handler,
+		},
+		{
+			MethodName: "Refresh",
+			Handler:    _IdP_Refresh_Handler,
 		},
 		{
 			MethodName: "Register",

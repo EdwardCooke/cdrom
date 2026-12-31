@@ -179,6 +179,7 @@ func main() {
 		logger.Error("auth: init", "err", err)
 		os.Exit(1)
 	}
+	authBundle.SetLogger(logger)
 	// The admission gate (F-28.4 Slice 3): every authenticated HUMAN user
 	// principal (OIDC token or user API key) is adjudicated by the IdP PER
 	// REQUEST (no caching — a SCIM-driven deactivation bites the next hop).
@@ -319,7 +320,7 @@ func main() {
 	// UI reads it before it holds a token; it is a non-secret whitelist).
 	exempt := []string{"/api/system/info"}
 	if cfg.Auth.UserPassEnabled {
-		exempt = append(exempt, "/api/login", "/api/register")
+		exempt = append(exempt, "/api/login", "/api/register", "/api/refresh")
 	}
 	// The agent self-service renew endpoint judges its own Bearer credential
 	// (JWKS + row liveness, bound to the path) in the handler — a machine
@@ -348,6 +349,7 @@ func main() {
 	mux.Handle("/api/", apiHandler)
 	mux.HandleFunc("GET /api/auth/oidc", authBundle.ServeDiscovery)
 	mux.HandleFunc("POST /api/auth/exchange", authBundle.ServeExchange)
+	mux.HandleFunc("POST /api/auth/refresh", authBundle.ServeRefresh)
 
 	// HTTP server (UI).
 	httpSrv := &http.Server{Addr: httpAddr, Handler: mux}

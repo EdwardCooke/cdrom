@@ -4,7 +4,7 @@ import {PlayIcon, RocketIcon, SyncIcon} from '@primer/octicons-react';
 import {navigate} from '../lib/router';
 import {ListPager, ListSearch, SortableHeader, filterItems, paginate, readStoredPageSize, sortItems, storePageSize} from '../components/ListControls';
 import {field} from '../lib/log-utils';
-import {apiFetch, apiWebSocketURL} from '../lib/session';
+import {apiFetch, connectWebSocket} from '../lib/session';
 
 const RUN_STATUS_LABELS = {
   1: 'pending',
@@ -187,29 +187,20 @@ export default function PipelineRuns({pipelineId, disabled, can}) {
   // leaves the manual Refresh in place). The connection snapshot (sent on
   // connect) carries no `type` and is ignored — the REST loads above own the
   // initial paint.
-  useEffect(() => {
-    let socket;
+  useEffect(() => connectWebSocket(event => {
+    let message;
     try {
-      socket = new WebSocket(apiWebSocketURL());
+      message = JSON.parse(event.data);
     } catch {
-      return undefined;
+      return;
     }
-    socket.onmessage = event => {
-      let message;
-      try {
-        message = JSON.parse(event.data);
-      } catch {
-        return;
-      }
-      const evt = message.event || message;
-      if (evt.type === 'run_status') {
-        bump();
-        return;
-      }
-      if (evt.type === 'job_status' && knownIDs.current.has(String(evt.job_id || ''))) bump();
-    };
-    return () => socket.close();
-  }, [bump]);
+    const evt = message.event || message;
+    if (evt.type === 'run_status') {
+      bump();
+      return;
+    }
+    if (evt.type === 'job_status' && knownIDs.current.has(String(evt.job_id || ''))) bump();
+  }), [bump]);
 
   // Kick off a run (a "release"): it ALWAYS executes the pipeline's CURRENT
   // (latest) version — the version picker was deliberately removed, so the

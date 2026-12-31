@@ -291,7 +291,7 @@ func (s *Server) handleDiscovery(w http.ResponseWriter, r *http.Request) {
 		"id_token_signing_alg_values_supported": []string{"RS256"},
 		"response_types_supported":              []string{"code"},
 		"subject_types_supported":               []string{"public"},
-		"scopes_supported":                      []string{"openid", "profile", "email"},
+		"scopes_supported":                      []string{"openid", "profile", "email", "offline_access"},
 		"code_challenge_methods_supported":      []string{"S256"},
 		"token_endpoint_auth_methods_supported": []string{"none"},
 	}
@@ -412,6 +412,11 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		}
 		return
+	case "refresh_token":
+		if err := s.handleRefreshGrant(w, r); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		}
+		return
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported grant_type"})
 		return
@@ -477,16 +482,117 @@ func (s *Server) handleAuthCodeGrant(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return fmt.Errorf("sign access token: %w", err)
 	}
+	refresh, err := s.mintShimRefreshToken(r, ac.subject, clientID, claims)
+	if err != nil {
+		return fmt.Errorf("sign refresh token: %w", err)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"access_token": accessToken,
-		"token_type":   "Bearer",
-		"expires_in":   int(s.cfg.TokenLifetime.Seconds()),
-		"id_token":     idToken,
+		"access_token":  accessToken,
+		"token_type":    "Bearer",
+		"expires_in":    int(s.cfg.TokenLifetime.Seconds()),
+		"id_token":      idToken,
+		"refresh_token": refresh,
 	})
 	if s.metrics != nil {
 		s.metrics.RecordTokenMinted("ui")
 	}
 	return nil
+}
+
+// handleRefreshGrant trades a refresh token for a fresh access token.
+// Stateless: the refresh token is a signed JWT (typ=refresh) carrying the
+// subject; the grant re-mints access + refresh tokens for it. The subject
+// is the username (the shim's identity); no directory re-read happens here
+// (the gRPC Refresh RPC does that for username/password sessions).
+func (s *Server) handleRefreshGrant(w http.ResponseWriter, r *http.Request) error {
+	refreshToken := r.FormValue("refresh_token")
+	clientID := r.FormValue("client_id")
+	if refreshToken == "" || clientID == "" {
+		return fmt.Errorf("refresh_token and client_id are required")
+	}
+	claims, err := s.km.Verify(refreshToken)
+	if err != nil {
+		return fmt.Errorf("invalid refresh token")
+	}
+	if claims["typ"] != "refresh" {
+		return fmt.Errorf("not a refresh token")
+	}
+	subject, _ := claims["sub"].(string)
+	if subject == "" {
+		return fmt.Errorf("refresh token has no subject")
+	}
+	now := time.Now()
+	accessClaims := map[string]any{
+		"iss":   s.issuerFor(r),
+		"sub":   subject,
+		"aud":   clientID,
+		"exp":   now.Add(s.cfg.TokenLifetime).Unix(),
+		"iat":   now.Unix(),
+		"name":  subject,
+		"email": "",
+	}
+	if uid, ok := claims["user_id"].(string); ok && uid != "" {
+		accessClaims["user_id"] = uid
+	}
+	if roles, ok := claims["roles"].([]any); ok && len(roles) > 0 {
+		accessClaims["roles"] = roles
+	}
+	idToken, err := s.km.Sign(accessClaims)
+	if err != nil {
+		return fmt.Errorf("sign id token: %w", err)
+	}
+	accessToken, err := s.km.Sign(accessClaims)
+	if err != nil {
+		return fmt.Errorf("sign access token: %w", err)
+	}
+	refresh, err := s.mintShimRefreshToken(r, subject, clientID, claims)
+	if err != nil {
+		return fmt.Errorf("sign refresh token: %w", err)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"access_token":  accessToken,
+		"token_type":    "Bearer",
+		"expires_in":    int(s.cfg.TokenLifetime.Seconds()),
+		"id_token":      idToken,
+		"refresh_token": refresh,
+	})
+	if s.metrics != nil {
+		s.metrics.RecordTokenMinted("ui")
+	}
+	return nil
+}
+
+// mintShimRefreshToken signs a refresh token for the shim subject (the
+// /auth grant's identity), preserving user_id/roles from the presented
+// token when present.
+func (s *Server) mintShimRefreshToken(r *http.Request, subject, clientID string, prior map[string]any) (string, error) {
+	jti, err := randomToken(16)
+	if err != nil {
+		return "", err
+	}
+	claims := map[string]any{
+		"iss": s.issuerFor(r),
+		"sub": subject,
+		"aud": clientID,
+		"typ": "refresh",
+		"jti": jti,
+		"exp": time.Now().Add(s.cfg.EffectiveRefreshTokenLifetime()).Unix(),
+		"iat": time.Now().Unix(),
+	}
+	if uid, ok := prior["user_id"].(string); ok && uid != "" {
+		claims["user_id"] = uid
+	}
+	switch roles := prior["roles"].(type) {
+	case []string:
+		if len(roles) > 0 {
+			claims["roles"] = roles
+		}
+	case []any:
+		if len(roles) > 0 {
+			claims["roles"] = roles
+		}
+	}
+	return s.km.Sign(claims)
 }
 
 // verifyPKCE reports whether verifier produces the S256 challenge.

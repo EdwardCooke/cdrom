@@ -146,6 +146,8 @@ db:
 #  #idp:
 #  #  issuer: http://127.0.0.1:7104
 #  #  client_id: cdrom-ui
+#  #  # client_secret: <secret>   # confidential clients only (e.g. Azure
+#  #                             # Entra web apps); public PKCE clients omit it
 #  #  redirect_url: http://localhost:8080/api/auth/callback
 #  #  # scopes: [openid, profile, email]   # defaults to these when omitted
 #  #  # Audience accepted on verified tokens. When set, the verifier checks
@@ -197,6 +199,7 @@ db:
 #  #  - name: corp
 #  #    issuer: https://accounts.example.com/realms/cdrom
 #  #    client_id: cdrom-ui
+#  #    # client_secret: <secret>   # confidential clients only
 #  #    redirect_url: http://localhost:8080/api/auth/callback
 #  #    # scopes: [openid, profile, email]   # defaults to these when omitted
 #  #    # Audience accepted on verified tokens. When set, the verifier checks

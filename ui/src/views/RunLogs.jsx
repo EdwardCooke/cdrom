@@ -17,7 +17,7 @@ import {
   stripLogStamps,
   localizeLogStamps,
 } from '../lib/log-utils';
-import {apiFetch, apiWebSocketURL} from '../lib/session';
+import {apiFetch, connectWebSocket} from '../lib/session';
 
 // The LOGS page (/pipelines/<id>/runs/<runId>): ONE pipeline run's output,
 // presented as a full-page log viewer instead of the cramped inline pane the
@@ -1086,36 +1086,27 @@ export default function RunLogs({pipelineId, runId, job, step, onBack, can}) {
   // handler here (a ref, so the socket effect does not re-subscribe per
   // render).
   const logChunkHandler = useRef(null);
-  useEffect(() => {
-    let socket;
+  useEffect(() => connectWebSocket(event => {
+    let message;
     try {
-      socket = new WebSocket(apiWebSocketURL());
+      message = JSON.parse(event.data);
     } catch {
-      return undefined;
+      return;
     }
-    socket.onmessage = event => {
-      let message;
-      try {
-        message = JSON.parse(event.data);
-      } catch {
-        return;
+    const evt = message.event || message;
+    if (evt.type === 'job_log') {
+      // Forward to the viewer (it filters by the viewed file); the
+      // viewer batches appends every 500ms.
+      if (evt.job_id && jobs.some(job => String(field(job, 'id', 'Id')) === String(evt.job_id))) {
+        logChunkHandler.current?.(evt);
       }
-      const evt = message.event || message;
-      if (evt.type === 'job_log') {
-        // Forward to the viewer (it filters by the viewed file); the
-        // viewer batches appends every 500ms.
-        if (evt.job_id && jobs.some(job => String(field(job, 'id', 'Id')) === String(evt.job_id))) {
-          logChunkHandler.current?.(evt);
-        }
-        return;
-      }
-      if (evt.type !== 'job_status' && evt.type !== 'run_status') return;
-      const touchesRun = String(evt.run_id || '') === String(runId)
-        || (evt.job_id && jobs.some(job => String(field(job, 'id', 'Id')) === String(evt.job_id)));
-      if (touchesRun) bump();
-    };
-    return () => socket.close();
-  }, [runId, jobs, bump]);
+      return;
+    }
+    if (evt.type !== 'job_status' && evt.type !== 'run_status') return;
+    const touchesRun = String(evt.run_id || '') === String(runId)
+      || (evt.job_id && jobs.some(job => String(field(job, 'id', 'Id')) === String(evt.job_id)));
+    if (touchesRun) bump();
+  }), [runId, jobs, bump]);
 
   // Submit the rename: PUT the trimmed draft to the run's update endpoint;
   // on success re-fetch (the heading, the runs list's Release column, and

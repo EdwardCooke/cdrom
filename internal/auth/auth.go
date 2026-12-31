@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -56,6 +57,9 @@ type Auth struct {
 	// serviceAccountEnabled reports whether service-account authentication is
 	// active.
 	serviceAccountEnabled bool
+	// logger records token-exchange/refresh failures (the UI only sees the
+	// error text; the log keeps the provider + detail). Nil = slog.Default.
+	logger *slog.Logger
 	// admissionPolicy, when set, ADJUDICATES every authenticated HUMAN user
 	// principal PER REQUEST (F-28.4 Slice 3 — the admission gate): invoked
 	// after token verification, before the request proceeds. Service-account
@@ -82,6 +86,21 @@ type AdmissionDecision struct {
 // it to the IdP's AdmitPrincipal gRPC (the consolidated gate); the auth
 // package itself stays IdP-agnostic.
 type AdmissionPolicy func(ctx context.Context, user User) AdmissionDecision
+
+// SetLogger attaches the logger for exchange/refresh diagnostics.
+func (a *Auth) SetLogger(l *slog.Logger) {
+	if l != nil {
+		a.logger = l
+	}
+}
+
+// log returns the bundle's logger (slog.Default when unset).
+func (a *Auth) log() *slog.Logger {
+	if a.logger != nil {
+		return a.logger
+	}
+	return slog.Default()
+}
 
 // SetAdmissionPolicy attaches the admission gate (F-28.4 Slice 3). When left
 // unset (nil) the middleware imposes no gate (today's behavior).
@@ -774,9 +793,66 @@ func (a *Auth) ServeExchange(w http.ResponseWriter, r *http.Request) {
 	}
 	set, err := provider.ExchangeCallback(r.Context(), req.Code, req.CodeVerifier)
 	if err != nil {
+		a.log().Info("auth: token exchange failed", "provider", provider.Name(), "err", err)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadGateway)
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": "token exchange failed: " + err.Error()})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(set)
+}
+
+// ServeRefresh trades a refresh token for a fresh token set
+// (POST /api/auth/refresh). The UI posts {provider, refresh_token}; the
+// provider is selected by name (defaulting to the built-in IdP). Registered
+// on the parent mux (outside the auth middleware) so the UI can call it
+// before it holds a live token.
+func (a *Auth) ServeRefresh(w http.ResponseWriter, r *http.Request) {
+	if !a.Enabled() {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":"authentication is disabled"}`))
+		return
+	}
+	var req struct {
+		Provider     string `json:"provider"`
+		RefreshToken string `json:"refresh_token"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"invalid request body"}`))
+		return
+	}
+	if req.RefreshToken == "" {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"refresh_token is required"}`))
+		return
+	}
+	var provider *Provider
+	if req.Provider != "" {
+		provider = a.ProviderByName(req.Provider)
+		if provider == nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":"unknown OIDC provider"}`))
+			return
+		}
+	} else {
+		provider = a.IdPProvider()
+		if provider == nil && len(a.Providers) > 0 {
+			provider = a.Providers[0]
+		}
+	}
+	set, err := provider.Refresh(r.Context(), req.RefreshToken)
+	if err != nil {
+		a.log().Info("auth: token refresh failed", "provider", provider.Name(), "err", err)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "token refresh failed: " + err.Error()})
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

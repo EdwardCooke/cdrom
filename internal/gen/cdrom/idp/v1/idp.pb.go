@@ -382,7 +382,10 @@ type LoginResponse struct {
 	// "standing" (the user's permanent password) or "temporal" (a break-glass
 	// password inside its validity window). Lets the API's local-login switch
 	// admit only temporal sign-ins while refusing standing ones.
-	Channel       string `protobuf:"bytes,6,opt,name=channel,proto3" json:"channel,omitempty"`
+	Channel string `protobuf:"bytes,6,opt,name=channel,proto3" json:"channel,omitempty"`
+	// refresh_token is a signed JWT traded for fresh access tokens via the
+	// Refresh RPC (longer-lived than the access token).
+	RefreshToken  string `protobuf:"bytes,7,opt,name=refresh_token,json=refreshToken,proto3" json:"refresh_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -459,6 +462,157 @@ func (x *LoginResponse) GetChannel() string {
 	return ""
 }
 
+func (x *LoginResponse) GetRefreshToken() string {
+	if x != nil {
+		return x.RefreshToken
+	}
+	return ""
+}
+
+// RefreshRequest is the request to trade a refresh token for a fresh
+// access token.
+type RefreshRequest struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	RefreshToken string                 `protobuf:"bytes,1,opt,name=refresh_token,json=refreshToken,proto3" json:"refresh_token,omitempty"`
+	// audience is the audience to stamp on the fresh token (the caller's
+	// verifier audience); empty makes the IdP use its default audience.
+	Audience string `protobuf:"bytes,2,opt,name=audience,proto3" json:"audience,omitempty"`
+	// issuer is the OIDC issuer to stamp on the fresh token; empty makes
+	// the IdP use its configured issuer.
+	Issuer        string `protobuf:"bytes,3,opt,name=issuer,proto3" json:"issuer,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RefreshRequest) Reset() {
+	*x = RefreshRequest{}
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RefreshRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RefreshRequest) ProtoMessage() {}
+
+func (x *RefreshRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RefreshRequest.ProtoReflect.Descriptor instead.
+func (*RefreshRequest) Descriptor() ([]byte, []int) {
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *RefreshRequest) GetRefreshToken() string {
+	if x != nil {
+		return x.RefreshToken
+	}
+	return ""
+}
+
+func (x *RefreshRequest) GetAudience() string {
+	if x != nil {
+		return x.Audience
+	}
+	return ""
+}
+
+func (x *RefreshRequest) GetIssuer() string {
+	if x != nil {
+		return x.Issuer
+	}
+	return ""
+}
+
+// RefreshResponse is a fresh access token minted from a refresh token.
+type RefreshResponse struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	AccessToken string                 `protobuf:"bytes,1,opt,name=access_token,json=accessToken,proto3" json:"access_token,omitempty"`
+	TokenType   string                 `protobuf:"bytes,2,opt,name=token_type,json=tokenType,proto3" json:"token_type,omitempty"`
+	ExpiresIn   int64                  `protobuf:"varint,3,opt,name=expires_in,json=expiresIn,proto3" json:"expires_in,omitempty"`
+	IdToken     string                 `protobuf:"bytes,4,opt,name=id_token,json=idToken,proto3" json:"id_token,omitempty"`
+	// refresh_token is a ROTATED refresh token (the presented one is spent).
+	RefreshToken  string `protobuf:"bytes,5,opt,name=refresh_token,json=refreshToken,proto3" json:"refresh_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RefreshResponse) Reset() {
+	*x = RefreshResponse{}
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RefreshResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RefreshResponse) ProtoMessage() {}
+
+func (x *RefreshResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RefreshResponse.ProtoReflect.Descriptor instead.
+func (*RefreshResponse) Descriptor() ([]byte, []int) {
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *RefreshResponse) GetAccessToken() string {
+	if x != nil {
+		return x.AccessToken
+	}
+	return ""
+}
+
+func (x *RefreshResponse) GetTokenType() string {
+	if x != nil {
+		return x.TokenType
+	}
+	return ""
+}
+
+func (x *RefreshResponse) GetExpiresIn() int64 {
+	if x != nil {
+		return x.ExpiresIn
+	}
+	return 0
+}
+
+func (x *RefreshResponse) GetIdToken() string {
+	if x != nil {
+		return x.IdToken
+	}
+	return ""
+}
+
+func (x *RefreshResponse) GetRefreshToken() string {
+	if x != nil {
+		return x.RefreshToken
+	}
+	return ""
+}
+
 // RegisterRequest is the request to create a user: the required profile
 // fields (username, first/last) and password, plus an optional email and
 // initial role set.
@@ -479,7 +633,7 @@ type RegisterRequest struct {
 
 func (x *RegisterRequest) Reset() {
 	*x = RegisterRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[4]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -491,7 +645,7 @@ func (x *RegisterRequest) String() string {
 func (*RegisterRequest) ProtoMessage() {}
 
 func (x *RegisterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[4]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -504,7 +658,7 @@ func (x *RegisterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterRequest.ProtoReflect.Descriptor instead.
 func (*RegisterRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{4}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *RegisterRequest) GetFirstName() string {
@@ -565,7 +719,7 @@ type ListUsersRequest struct {
 
 func (x *ListUsersRequest) Reset() {
 	*x = ListUsersRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[5]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -577,7 +731,7 @@ func (x *ListUsersRequest) String() string {
 func (*ListUsersRequest) ProtoMessage() {}
 
 func (x *ListUsersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[5]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -590,7 +744,7 @@ func (x *ListUsersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUsersRequest.ProtoReflect.Descriptor instead.
 func (*ListUsersRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{5}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ListUsersRequest) GetIncludeDeleted() bool {
@@ -617,7 +771,7 @@ type ListUsersResponse struct {
 
 func (x *ListUsersResponse) Reset() {
 	*x = ListUsersResponse{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[6]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -629,7 +783,7 @@ func (x *ListUsersResponse) String() string {
 func (*ListUsersResponse) ProtoMessage() {}
 
 func (x *ListUsersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[6]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -642,7 +796,7 @@ func (x *ListUsersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUsersResponse.ProtoReflect.Descriptor instead.
 func (*ListUsersResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{6}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListUsersResponse) GetUsers() []*v1.IDPUser {
@@ -671,7 +825,7 @@ type CreateUserRequest struct {
 
 func (x *CreateUserRequest) Reset() {
 	*x = CreateUserRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[7]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -683,7 +837,7 @@ func (x *CreateUserRequest) String() string {
 func (*CreateUserRequest) ProtoMessage() {}
 
 func (x *CreateUserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[7]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -696,7 +850,7 @@ func (x *CreateUserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateUserRequest.ProtoReflect.Descriptor instead.
 func (*CreateUserRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{7}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *CreateUserRequest) GetFirstName() string {
@@ -760,7 +914,7 @@ type UpdateUserRequest struct {
 
 func (x *UpdateUserRequest) Reset() {
 	*x = UpdateUserRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[8]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -772,7 +926,7 @@ func (x *UpdateUserRequest) String() string {
 func (*UpdateUserRequest) ProtoMessage() {}
 
 func (x *UpdateUserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[8]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -785,7 +939,7 @@ func (x *UpdateUserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateUserRequest.ProtoReflect.Descriptor instead.
 func (*UpdateUserRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{8}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *UpdateUserRequest) GetId() string {
@@ -847,7 +1001,7 @@ type DeleteUserRequest struct {
 
 func (x *DeleteUserRequest) Reset() {
 	*x = DeleteUserRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[9]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -859,7 +1013,7 @@ func (x *DeleteUserRequest) String() string {
 func (*DeleteUserRequest) ProtoMessage() {}
 
 func (x *DeleteUserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[9]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -872,7 +1026,7 @@ func (x *DeleteUserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteUserRequest.ProtoReflect.Descriptor instead.
 func (*DeleteUserRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{9}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *DeleteUserRequest) GetId() string {
@@ -892,7 +1046,7 @@ type DeleteUserResponse struct {
 
 func (x *DeleteUserResponse) Reset() {
 	*x = DeleteUserResponse{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[10]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -904,7 +1058,7 @@ func (x *DeleteUserResponse) String() string {
 func (*DeleteUserResponse) ProtoMessage() {}
 
 func (x *DeleteUserResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[10]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -917,7 +1071,7 @@ func (x *DeleteUserResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteUserResponse.ProtoReflect.Descriptor instead.
 func (*DeleteUserResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{10}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *DeleteUserResponse) GetStatus() string {
@@ -956,7 +1110,7 @@ type CreateAPIKeyRequest struct {
 
 func (x *CreateAPIKeyRequest) Reset() {
 	*x = CreateAPIKeyRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[11]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -968,7 +1122,7 @@ func (x *CreateAPIKeyRequest) String() string {
 func (*CreateAPIKeyRequest) ProtoMessage() {}
 
 func (x *CreateAPIKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[11]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -981,7 +1135,7 @@ func (x *CreateAPIKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAPIKeyRequest.ProtoReflect.Descriptor instead.
 func (*CreateAPIKeyRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{11}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *CreateAPIKeyRequest) GetOwnerUsername() string {
@@ -1034,7 +1188,7 @@ type CreateAPIKeyResponse struct {
 
 func (x *CreateAPIKeyResponse) Reset() {
 	*x = CreateAPIKeyResponse{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[12]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1046,7 +1200,7 @@ func (x *CreateAPIKeyResponse) String() string {
 func (*CreateAPIKeyResponse) ProtoMessage() {}
 
 func (x *CreateAPIKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[12]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1059,7 +1213,7 @@ func (x *CreateAPIKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAPIKeyResponse.ProtoReflect.Descriptor instead.
 func (*CreateAPIKeyResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{12}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *CreateAPIKeyResponse) GetKey() *v1.IDPAPIKey {
@@ -1086,7 +1240,7 @@ type GetAPIKeyRequest struct {
 
 func (x *GetAPIKeyRequest) Reset() {
 	*x = GetAPIKeyRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[13]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1098,7 +1252,7 @@ func (x *GetAPIKeyRequest) String() string {
 func (*GetAPIKeyRequest) ProtoMessage() {}
 
 func (x *GetAPIKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[13]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1111,7 +1265,7 @@ func (x *GetAPIKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAPIKeyRequest.ProtoReflect.Descriptor instead.
 func (*GetAPIKeyRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{13}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *GetAPIKeyRequest) GetId() string {
@@ -1133,7 +1287,7 @@ type ListAPIKeysRequest struct {
 
 func (x *ListAPIKeysRequest) Reset() {
 	*x = ListAPIKeysRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[14]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1145,7 +1299,7 @@ func (x *ListAPIKeysRequest) String() string {
 func (*ListAPIKeysRequest) ProtoMessage() {}
 
 func (x *ListAPIKeysRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[14]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1158,7 +1312,7 @@ func (x *ListAPIKeysRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAPIKeysRequest.ProtoReflect.Descriptor instead.
 func (*ListAPIKeysRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{14}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ListAPIKeysRequest) GetOwnerId() string {
@@ -1177,7 +1331,7 @@ type ListAPIKeysResponse struct {
 
 func (x *ListAPIKeysResponse) Reset() {
 	*x = ListAPIKeysResponse{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[15]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1189,7 +1343,7 @@ func (x *ListAPIKeysResponse) String() string {
 func (*ListAPIKeysResponse) ProtoMessage() {}
 
 func (x *ListAPIKeysResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[15]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1202,7 +1356,7 @@ func (x *ListAPIKeysResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAPIKeysResponse.ProtoReflect.Descriptor instead.
 func (*ListAPIKeysResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{15}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ListAPIKeysResponse) GetKeys() []*v1.IDPAPIKey {
@@ -1243,7 +1397,7 @@ type UpdateAPIKeyRequest struct {
 
 func (x *UpdateAPIKeyRequest) Reset() {
 	*x = UpdateAPIKeyRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[16]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1255,7 +1409,7 @@ func (x *UpdateAPIKeyRequest) String() string {
 func (*UpdateAPIKeyRequest) ProtoMessage() {}
 
 func (x *UpdateAPIKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[16]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1268,7 +1422,7 @@ func (x *UpdateAPIKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateAPIKeyRequest.ProtoReflect.Descriptor instead.
 func (*UpdateAPIKeyRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{16}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *UpdateAPIKeyRequest) GetId() string {
@@ -1333,7 +1487,7 @@ type RotateAPIKeyRequest struct {
 
 func (x *RotateAPIKeyRequest) Reset() {
 	*x = RotateAPIKeyRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[17]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1345,7 +1499,7 @@ func (x *RotateAPIKeyRequest) String() string {
 func (*RotateAPIKeyRequest) ProtoMessage() {}
 
 func (x *RotateAPIKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[17]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1358,7 +1512,7 @@ func (x *RotateAPIKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateAPIKeyRequest.ProtoReflect.Descriptor instead.
 func (*RotateAPIKeyRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{17}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RotateAPIKeyRequest) GetId() string {
@@ -1390,7 +1544,7 @@ type RotateAPIKeyResponse struct {
 
 func (x *RotateAPIKeyResponse) Reset() {
 	*x = RotateAPIKeyResponse{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[18]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1402,7 +1556,7 @@ func (x *RotateAPIKeyResponse) String() string {
 func (*RotateAPIKeyResponse) ProtoMessage() {}
 
 func (x *RotateAPIKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[18]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1415,7 +1569,7 @@ func (x *RotateAPIKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateAPIKeyResponse.ProtoReflect.Descriptor instead.
 func (*RotateAPIKeyResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{18}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *RotateAPIKeyResponse) GetKey() *v1.IDPAPIKey {
@@ -1442,7 +1596,7 @@ type DeleteAPIKeyRequest struct {
 
 func (x *DeleteAPIKeyRequest) Reset() {
 	*x = DeleteAPIKeyRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[19]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1454,7 +1608,7 @@ func (x *DeleteAPIKeyRequest) String() string {
 func (*DeleteAPIKeyRequest) ProtoMessage() {}
 
 func (x *DeleteAPIKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[19]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1467,7 +1621,7 @@ func (x *DeleteAPIKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteAPIKeyRequest.ProtoReflect.Descriptor instead.
 func (*DeleteAPIKeyRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{19}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *DeleteAPIKeyRequest) GetId() string {
@@ -1486,7 +1640,7 @@ type DeleteAPIKeyResponse struct {
 
 func (x *DeleteAPIKeyResponse) Reset() {
 	*x = DeleteAPIKeyResponse{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[20]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1498,7 +1652,7 @@ func (x *DeleteAPIKeyResponse) String() string {
 func (*DeleteAPIKeyResponse) ProtoMessage() {}
 
 func (x *DeleteAPIKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[20]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1511,7 +1665,7 @@ func (x *DeleteAPIKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteAPIKeyResponse.ProtoReflect.Descriptor instead.
 func (*DeleteAPIKeyResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{20}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *DeleteAPIKeyResponse) GetStatus() string {
@@ -1546,7 +1700,7 @@ type VerifyAPIKeyRequest struct {
 
 func (x *VerifyAPIKeyRequest) Reset() {
 	*x = VerifyAPIKeyRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[21]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1558,7 +1712,7 @@ func (x *VerifyAPIKeyRequest) String() string {
 func (*VerifyAPIKeyRequest) ProtoMessage() {}
 
 func (x *VerifyAPIKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[21]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1571,7 +1725,7 @@ func (x *VerifyAPIKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifyAPIKeyRequest.ProtoReflect.Descriptor instead.
 func (*VerifyAPIKeyRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{21}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *VerifyAPIKeyRequest) GetUsername() string {
@@ -1623,7 +1777,7 @@ type VerifyAPIKeyResponse struct {
 
 func (x *VerifyAPIKeyResponse) Reset() {
 	*x = VerifyAPIKeyResponse{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[22]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1635,7 +1789,7 @@ func (x *VerifyAPIKeyResponse) String() string {
 func (*VerifyAPIKeyResponse) ProtoMessage() {}
 
 func (x *VerifyAPIKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[22]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1648,7 +1802,7 @@ func (x *VerifyAPIKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifyAPIKeyResponse.ProtoReflect.Descriptor instead.
 func (*VerifyAPIKeyResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{22}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *VerifyAPIKeyResponse) GetKey() *v1.IDPAPIKey {
@@ -1675,7 +1829,7 @@ type ResetAPIKeyLockoutRequest struct {
 
 func (x *ResetAPIKeyLockoutRequest) Reset() {
 	*x = ResetAPIKeyLockoutRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[23]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1687,7 +1841,7 @@ func (x *ResetAPIKeyLockoutRequest) String() string {
 func (*ResetAPIKeyLockoutRequest) ProtoMessage() {}
 
 func (x *ResetAPIKeyLockoutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[23]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1700,7 +1854,7 @@ func (x *ResetAPIKeyLockoutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetAPIKeyLockoutRequest.ProtoReflect.Descriptor instead.
 func (*ResetAPIKeyLockoutRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{23}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ResetAPIKeyLockoutRequest) GetUserId() string {
@@ -1719,7 +1873,7 @@ type ResetAPIKeyLockoutResponse struct {
 
 func (x *ResetAPIKeyLockoutResponse) Reset() {
 	*x = ResetAPIKeyLockoutResponse{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[24]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1731,7 +1885,7 @@ func (x *ResetAPIKeyLockoutResponse) String() string {
 func (*ResetAPIKeyLockoutResponse) ProtoMessage() {}
 
 func (x *ResetAPIKeyLockoutResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[24]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1744,7 +1898,7 @@ func (x *ResetAPIKeyLockoutResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetAPIKeyLockoutResponse.ProtoReflect.Descriptor instead.
 func (*ResetAPIKeyLockoutResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{24}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ResetAPIKeyLockoutResponse) GetStatus() string {
@@ -1782,7 +1936,7 @@ type CreateServiceAccountRequest struct {
 
 func (x *CreateServiceAccountRequest) Reset() {
 	*x = CreateServiceAccountRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[25]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1794,7 +1948,7 @@ func (x *CreateServiceAccountRequest) String() string {
 func (*CreateServiceAccountRequest) ProtoMessage() {}
 
 func (x *CreateServiceAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[25]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1807,7 +1961,7 @@ func (x *CreateServiceAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateServiceAccountRequest.ProtoReflect.Descriptor instead.
 func (*CreateServiceAccountRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{25}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *CreateServiceAccountRequest) GetLoginName() string {
@@ -1869,7 +2023,7 @@ type CreateServiceAccountResponse struct {
 
 func (x *CreateServiceAccountResponse) Reset() {
 	*x = CreateServiceAccountResponse{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[26]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1881,7 +2035,7 @@ func (x *CreateServiceAccountResponse) String() string {
 func (*CreateServiceAccountResponse) ProtoMessage() {}
 
 func (x *CreateServiceAccountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[26]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1894,7 +2048,7 @@ func (x *CreateServiceAccountResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateServiceAccountResponse.ProtoReflect.Descriptor instead.
 func (*CreateServiceAccountResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{26}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *CreateServiceAccountResponse) GetAccount() *v1.ServiceAccount {
@@ -1925,7 +2079,7 @@ type ServiceAccountPlaintextKey struct {
 
 func (x *ServiceAccountPlaintextKey) Reset() {
 	*x = ServiceAccountPlaintextKey{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[27]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1937,7 +2091,7 @@ func (x *ServiceAccountPlaintextKey) String() string {
 func (*ServiceAccountPlaintextKey) ProtoMessage() {}
 
 func (x *ServiceAccountPlaintextKey) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[27]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1950,7 +2104,7 @@ func (x *ServiceAccountPlaintextKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServiceAccountPlaintextKey.ProtoReflect.Descriptor instead.
 func (*ServiceAccountPlaintextKey) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{27}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ServiceAccountPlaintextKey) GetSlot() int32 {
@@ -1981,7 +2135,7 @@ type GetServiceAccountRequest struct {
 
 func (x *GetServiceAccountRequest) Reset() {
 	*x = GetServiceAccountRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[28]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1993,7 +2147,7 @@ func (x *GetServiceAccountRequest) String() string {
 func (*GetServiceAccountRequest) ProtoMessage() {}
 
 func (x *GetServiceAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[28]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2006,7 +2160,7 @@ func (x *GetServiceAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetServiceAccountRequest.ProtoReflect.Descriptor instead.
 func (*GetServiceAccountRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{28}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *GetServiceAccountRequest) GetId() string {
@@ -2040,7 +2194,7 @@ type ListServiceAccountsRequest struct {
 
 func (x *ListServiceAccountsRequest) Reset() {
 	*x = ListServiceAccountsRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[29]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2052,7 +2206,7 @@ func (x *ListServiceAccountsRequest) String() string {
 func (*ListServiceAccountsRequest) ProtoMessage() {}
 
 func (x *ListServiceAccountsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[29]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2065,7 +2219,7 @@ func (x *ListServiceAccountsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListServiceAccountsRequest.ProtoReflect.Descriptor instead.
 func (*ListServiceAccountsRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{29}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ListServiceAccountsRequest) GetIncludeDeleted() bool {
@@ -2084,7 +2238,7 @@ type ListServiceAccountsResponse struct {
 
 func (x *ListServiceAccountsResponse) Reset() {
 	*x = ListServiceAccountsResponse{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[30]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2096,7 +2250,7 @@ func (x *ListServiceAccountsResponse) String() string {
 func (*ListServiceAccountsResponse) ProtoMessage() {}
 
 func (x *ListServiceAccountsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[30]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2109,7 +2263,7 @@ func (x *ListServiceAccountsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListServiceAccountsResponse.ProtoReflect.Descriptor instead.
 func (*ListServiceAccountsResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{30}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ListServiceAccountsResponse) GetAccounts() []*v1.ServiceAccount {
@@ -2148,7 +2302,7 @@ type UpdateServiceAccountRequest struct {
 
 func (x *UpdateServiceAccountRequest) Reset() {
 	*x = UpdateServiceAccountRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[31]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2160,7 +2314,7 @@ func (x *UpdateServiceAccountRequest) String() string {
 func (*UpdateServiceAccountRequest) ProtoMessage() {}
 
 func (x *UpdateServiceAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[31]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2173,7 +2327,7 @@ func (x *UpdateServiceAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateServiceAccountRequest.ProtoReflect.Descriptor instead.
 func (*UpdateServiceAccountRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{31}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *UpdateServiceAccountRequest) GetId() string {
@@ -2249,7 +2403,7 @@ type RotateServiceAccountKeyRequest struct {
 
 func (x *RotateServiceAccountKeyRequest) Reset() {
 	*x = RotateServiceAccountKeyRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[32]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2261,7 +2415,7 @@ func (x *RotateServiceAccountKeyRequest) String() string {
 func (*RotateServiceAccountKeyRequest) ProtoMessage() {}
 
 func (x *RotateServiceAccountKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[32]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2274,7 +2428,7 @@ func (x *RotateServiceAccountKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateServiceAccountKeyRequest.ProtoReflect.Descriptor instead.
 func (*RotateServiceAccountKeyRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{32}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *RotateServiceAccountKeyRequest) GetId() string {
@@ -2329,7 +2483,7 @@ type RotateServiceAccountKeyResponse struct {
 
 func (x *RotateServiceAccountKeyResponse) Reset() {
 	*x = RotateServiceAccountKeyResponse{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[33]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2341,7 +2495,7 @@ func (x *RotateServiceAccountKeyResponse) String() string {
 func (*RotateServiceAccountKeyResponse) ProtoMessage() {}
 
 func (x *RotateServiceAccountKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[33]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2354,7 +2508,7 @@ func (x *RotateServiceAccountKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateServiceAccountKeyResponse.ProtoReflect.Descriptor instead.
 func (*RotateServiceAccountKeyResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{33}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *RotateServiceAccountKeyResponse) GetAccount() *v1.ServiceAccount {
@@ -2387,7 +2541,7 @@ type ServiceAccountStateRequest struct {
 
 func (x *ServiceAccountStateRequest) Reset() {
 	*x = ServiceAccountStateRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[34]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2399,7 +2553,7 @@ func (x *ServiceAccountStateRequest) String() string {
 func (*ServiceAccountStateRequest) ProtoMessage() {}
 
 func (x *ServiceAccountStateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[34]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2412,7 +2566,7 @@ func (x *ServiceAccountStateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServiceAccountStateRequest.ProtoReflect.Descriptor instead.
 func (*ServiceAccountStateRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{34}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ServiceAccountStateRequest) GetId() string {
@@ -2449,7 +2603,7 @@ type DeleteServiceAccountRequest struct {
 
 func (x *DeleteServiceAccountRequest) Reset() {
 	*x = DeleteServiceAccountRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[35]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2461,7 +2615,7 @@ func (x *DeleteServiceAccountRequest) String() string {
 func (*DeleteServiceAccountRequest) ProtoMessage() {}
 
 func (x *DeleteServiceAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[35]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2474,7 +2628,7 @@ func (x *DeleteServiceAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteServiceAccountRequest.ProtoReflect.Descriptor instead.
 func (*DeleteServiceAccountRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{35}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *DeleteServiceAccountRequest) GetId() string {
@@ -2506,7 +2660,7 @@ type AssignServiceAccountRolesRequest struct {
 
 func (x *AssignServiceAccountRolesRequest) Reset() {
 	*x = AssignServiceAccountRolesRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[36]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2518,7 +2672,7 @@ func (x *AssignServiceAccountRolesRequest) String() string {
 func (*AssignServiceAccountRolesRequest) ProtoMessage() {}
 
 func (x *AssignServiceAccountRolesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[36]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2531,7 +2685,7 @@ func (x *AssignServiceAccountRolesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssignServiceAccountRolesRequest.ProtoReflect.Descriptor instead.
 func (*AssignServiceAccountRolesRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{36}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *AssignServiceAccountRolesRequest) GetId() string {
@@ -2570,7 +2724,7 @@ type RemoveServiceAccountRoleRequest struct {
 
 func (x *RemoveServiceAccountRoleRequest) Reset() {
 	*x = RemoveServiceAccountRoleRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[37]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2582,7 +2736,7 @@ func (x *RemoveServiceAccountRoleRequest) String() string {
 func (*RemoveServiceAccountRoleRequest) ProtoMessage() {}
 
 func (x *RemoveServiceAccountRoleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[37]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2595,7 +2749,7 @@ func (x *RemoveServiceAccountRoleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveServiceAccountRoleRequest.ProtoReflect.Descriptor instead.
 func (*RemoveServiceAccountRoleRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{37}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *RemoveServiceAccountRoleRequest) GetId() string {
@@ -2645,7 +2799,7 @@ type VerifyServiceAccountKeyRequest struct {
 
 func (x *VerifyServiceAccountKeyRequest) Reset() {
 	*x = VerifyServiceAccountKeyRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[38]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2657,7 +2811,7 @@ func (x *VerifyServiceAccountKeyRequest) String() string {
 func (*VerifyServiceAccountKeyRequest) ProtoMessage() {}
 
 func (x *VerifyServiceAccountKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[38]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2670,7 +2824,7 @@ func (x *VerifyServiceAccountKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifyServiceAccountKeyRequest.ProtoReflect.Descriptor instead.
 func (*VerifyServiceAccountKeyRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{38}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *VerifyServiceAccountKeyRequest) GetLoginName() string {
@@ -2722,7 +2876,7 @@ type VerifyServiceAccountKeyResponse struct {
 
 func (x *VerifyServiceAccountKeyResponse) Reset() {
 	*x = VerifyServiceAccountKeyResponse{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[39]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2734,7 +2888,7 @@ func (x *VerifyServiceAccountKeyResponse) String() string {
 func (*VerifyServiceAccountKeyResponse) ProtoMessage() {}
 
 func (x *VerifyServiceAccountKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[39]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2747,7 +2901,7 @@ func (x *VerifyServiceAccountKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifyServiceAccountKeyResponse.ProtoReflect.Descriptor instead.
 func (*VerifyServiceAccountKeyResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{39}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *VerifyServiceAccountKeyResponse) GetAccount() *v1.ServiceAccount {
@@ -2774,7 +2928,7 @@ type ResetServiceAccountLockoutRequest struct {
 
 func (x *ResetServiceAccountLockoutRequest) Reset() {
 	*x = ResetServiceAccountLockoutRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[40]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2786,7 +2940,7 @@ func (x *ResetServiceAccountLockoutRequest) String() string {
 func (*ResetServiceAccountLockoutRequest) ProtoMessage() {}
 
 func (x *ResetServiceAccountLockoutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[40]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2799,7 +2953,7 @@ func (x *ResetServiceAccountLockoutRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ResetServiceAccountLockoutRequest.ProtoReflect.Descriptor instead.
 func (*ResetServiceAccountLockoutRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{40}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *ResetServiceAccountLockoutRequest) GetId() string {
@@ -2818,7 +2972,7 @@ type ResetServiceAccountLockoutResponse struct {
 
 func (x *ResetServiceAccountLockoutResponse) Reset() {
 	*x = ResetServiceAccountLockoutResponse{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[41]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2830,7 +2984,7 @@ func (x *ResetServiceAccountLockoutResponse) String() string {
 func (*ResetServiceAccountLockoutResponse) ProtoMessage() {}
 
 func (x *ResetServiceAccountLockoutResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[41]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2843,7 +2997,7 @@ func (x *ResetServiceAccountLockoutResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use ResetServiceAccountLockoutResponse.ProtoReflect.Descriptor instead.
 func (*ResetServiceAccountLockoutResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{41}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *ResetServiceAccountLockoutResponse) GetStatus() string {
@@ -2866,7 +3020,7 @@ type DeriveScimKeyRequest struct {
 
 func (x *DeriveScimKeyRequest) Reset() {
 	*x = DeriveScimKeyRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[42]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2878,7 +3032,7 @@ func (x *DeriveScimKeyRequest) String() string {
 func (*DeriveScimKeyRequest) ProtoMessage() {}
 
 func (x *DeriveScimKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[42]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2891,7 +3045,7 @@ func (x *DeriveScimKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeriveScimKeyRequest.ProtoReflect.Descriptor instead.
 func (*DeriveScimKeyRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{42}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{44}
 }
 
 // DeriveScimKeyResponse is the result of a derivation: the plaintext key
@@ -2912,7 +3066,7 @@ type DeriveScimKeyResponse struct {
 
 func (x *DeriveScimKeyResponse) Reset() {
 	*x = DeriveScimKeyResponse{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[43]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2924,7 +3078,7 @@ func (x *DeriveScimKeyResponse) String() string {
 func (*DeriveScimKeyResponse) ProtoMessage() {}
 
 func (x *DeriveScimKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[43]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2937,7 +3091,7 @@ func (x *DeriveScimKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeriveScimKeyResponse.ProtoReflect.Descriptor instead.
 func (*DeriveScimKeyResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{43}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *DeriveScimKeyResponse) GetKey() string {
@@ -2986,7 +3140,7 @@ type AdmitPrincipalRequest struct {
 
 func (x *AdmitPrincipalRequest) Reset() {
 	*x = AdmitPrincipalRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[44]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2998,7 +3152,7 @@ func (x *AdmitPrincipalRequest) String() string {
 func (*AdmitPrincipalRequest) ProtoMessage() {}
 
 func (x *AdmitPrincipalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[44]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3011,7 +3165,7 @@ func (x *AdmitPrincipalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdmitPrincipalRequest.ProtoReflect.Descriptor instead.
 func (*AdmitPrincipalRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{44}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *AdmitPrincipalRequest) GetUsername() string {
@@ -3060,7 +3214,7 @@ type AdmitPrincipalResponse struct {
 
 func (x *AdmitPrincipalResponse) Reset() {
 	*x = AdmitPrincipalResponse{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[45]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3072,7 +3226,7 @@ func (x *AdmitPrincipalResponse) String() string {
 func (*AdmitPrincipalResponse) ProtoMessage() {}
 
 func (x *AdmitPrincipalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[45]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3085,7 +3239,7 @@ func (x *AdmitPrincipalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdmitPrincipalResponse.ProtoReflect.Descriptor instead.
 func (*AdmitPrincipalResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{45}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *AdmitPrincipalResponse) GetVerdict() AdmissionVerdict {
@@ -3111,7 +3265,7 @@ type DescribeSystemRequest struct {
 
 func (x *DescribeSystemRequest) Reset() {
 	*x = DescribeSystemRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[46]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3123,7 +3277,7 @@ func (x *DescribeSystemRequest) String() string {
 func (*DescribeSystemRequest) ProtoMessage() {}
 
 func (x *DescribeSystemRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[46]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3136,7 +3290,7 @@ func (x *DescribeSystemRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DescribeSystemRequest.ProtoReflect.Descriptor instead.
 func (*DescribeSystemRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{46}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{48}
 }
 
 // DescribeSystemResponse is the IdP's OWN enablement flags — a strictly
@@ -3161,7 +3315,7 @@ type DescribeSystemResponse struct {
 
 func (x *DescribeSystemResponse) Reset() {
 	*x = DescribeSystemResponse{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[47]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3173,7 +3327,7 @@ func (x *DescribeSystemResponse) String() string {
 func (*DescribeSystemResponse) ProtoMessage() {}
 
 func (x *DescribeSystemResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[47]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3186,7 +3340,7 @@ func (x *DescribeSystemResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DescribeSystemResponse.ProtoReflect.Descriptor instead.
 func (*DescribeSystemResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{47}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *DescribeSystemResponse) GetScimEnabled() bool {
@@ -3242,7 +3396,7 @@ type GroupDetail struct {
 
 func (x *GroupDetail) Reset() {
 	*x = GroupDetail{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[48]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3254,7 +3408,7 @@ func (x *GroupDetail) String() string {
 func (*GroupDetail) ProtoMessage() {}
 
 func (x *GroupDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[48]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3267,7 +3421,7 @@ func (x *GroupDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupDetail.ProtoReflect.Descriptor instead.
 func (*GroupDetail) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{48}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *GroupDetail) GetId() string {
@@ -3348,7 +3502,7 @@ type ResolvedGroupMember struct {
 
 func (x *ResolvedGroupMember) Reset() {
 	*x = ResolvedGroupMember{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[49]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3360,7 +3514,7 @@ func (x *ResolvedGroupMember) String() string {
 func (*ResolvedGroupMember) ProtoMessage() {}
 
 func (x *ResolvedGroupMember) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[49]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3373,7 +3527,7 @@ func (x *ResolvedGroupMember) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolvedGroupMember.ProtoReflect.Descriptor instead.
 func (*ResolvedGroupMember) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{49}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *ResolvedGroupMember) GetValue() string {
@@ -3399,7 +3553,7 @@ type ListGroupDetailsRequest struct {
 
 func (x *ListGroupDetailsRequest) Reset() {
 	*x = ListGroupDetailsRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[50]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3411,7 +3565,7 @@ func (x *ListGroupDetailsRequest) String() string {
 func (*ListGroupDetailsRequest) ProtoMessage() {}
 
 func (x *ListGroupDetailsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[50]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3424,7 +3578,7 @@ func (x *ListGroupDetailsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListGroupDetailsRequest.ProtoReflect.Descriptor instead.
 func (*ListGroupDetailsRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{50}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{52}
 }
 
 // ListGroupDetailsResponse carries the enriched group documents.
@@ -3437,7 +3591,7 @@ type ListGroupDetailsResponse struct {
 
 func (x *ListGroupDetailsResponse) Reset() {
 	*x = ListGroupDetailsResponse{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[51]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3449,7 +3603,7 @@ func (x *ListGroupDetailsResponse) String() string {
 func (*ListGroupDetailsResponse) ProtoMessage() {}
 
 func (x *ListGroupDetailsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[51]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3462,7 +3616,7 @@ func (x *ListGroupDetailsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListGroupDetailsResponse.ProtoReflect.Descriptor instead.
 func (*ListGroupDetailsResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{51}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *ListGroupDetailsResponse) GetGroups() []*GroupDetail {
@@ -3482,7 +3636,7 @@ type GetGroupDetailsRequest struct {
 
 func (x *GetGroupDetailsRequest) Reset() {
 	*x = GetGroupDetailsRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[52]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3494,7 +3648,7 @@ func (x *GetGroupDetailsRequest) String() string {
 func (*GetGroupDetailsRequest) ProtoMessage() {}
 
 func (x *GetGroupDetailsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[52]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3507,7 +3661,7 @@ func (x *GetGroupDetailsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetGroupDetailsRequest.ProtoReflect.Descriptor instead.
 func (*GetGroupDetailsRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{52}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *GetGroupDetailsRequest) GetId() string {
@@ -3534,7 +3688,7 @@ type IssueAgentCredentialRequest struct {
 
 func (x *IssueAgentCredentialRequest) Reset() {
 	*x = IssueAgentCredentialRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[53]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3546,7 +3700,7 @@ func (x *IssueAgentCredentialRequest) String() string {
 func (*IssueAgentCredentialRequest) ProtoMessage() {}
 
 func (x *IssueAgentCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[53]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3559,7 +3713,7 @@ func (x *IssueAgentCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueAgentCredentialRequest.ProtoReflect.Descriptor instead.
 func (*IssueAgentCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{53}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *IssueAgentCredentialRequest) GetAgentName() string {
@@ -3596,7 +3750,7 @@ type IssueAgentCredentialResponse struct {
 
 func (x *IssueAgentCredentialResponse) Reset() {
 	*x = IssueAgentCredentialResponse{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[54]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3608,7 +3762,7 @@ func (x *IssueAgentCredentialResponse) String() string {
 func (*IssueAgentCredentialResponse) ProtoMessage() {}
 
 func (x *IssueAgentCredentialResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[54]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3621,7 +3775,7 @@ func (x *IssueAgentCredentialResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueAgentCredentialResponse.ProtoReflect.Descriptor instead.
 func (*IssueAgentCredentialResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{54}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *IssueAgentCredentialResponse) GetCredential() *v1.AgentCredential {
@@ -3648,7 +3802,7 @@ type GetAgentCredentialRequest struct {
 
 func (x *GetAgentCredentialRequest) Reset() {
 	*x = GetAgentCredentialRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[55]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3660,7 +3814,7 @@ func (x *GetAgentCredentialRequest) String() string {
 func (*GetAgentCredentialRequest) ProtoMessage() {}
 
 func (x *GetAgentCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[55]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3673,7 +3827,7 @@ func (x *GetAgentCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAgentCredentialRequest.ProtoReflect.Descriptor instead.
 func (*GetAgentCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{55}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *GetAgentCredentialRequest) GetId() string {
@@ -3693,7 +3847,7 @@ type ListAgentCredentialsRequest struct {
 
 func (x *ListAgentCredentialsRequest) Reset() {
 	*x = ListAgentCredentialsRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[56]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3705,7 +3859,7 @@ func (x *ListAgentCredentialsRequest) String() string {
 func (*ListAgentCredentialsRequest) ProtoMessage() {}
 
 func (x *ListAgentCredentialsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[56]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3718,7 +3872,7 @@ func (x *ListAgentCredentialsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentCredentialsRequest.ProtoReflect.Descriptor instead.
 func (*ListAgentCredentialsRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{56}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *ListAgentCredentialsRequest) GetAgentName() string {
@@ -3738,7 +3892,7 @@ type ListAgentCredentialsResponse struct {
 
 func (x *ListAgentCredentialsResponse) Reset() {
 	*x = ListAgentCredentialsResponse{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[57]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3750,7 +3904,7 @@ func (x *ListAgentCredentialsResponse) String() string {
 func (*ListAgentCredentialsResponse) ProtoMessage() {}
 
 func (x *ListAgentCredentialsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[57]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3763,7 +3917,7 @@ func (x *ListAgentCredentialsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentCredentialsResponse.ProtoReflect.Descriptor instead.
 func (*ListAgentCredentialsResponse) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{57}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *ListAgentCredentialsResponse) GetCredentials() []*v1.AgentCredential {
@@ -3784,7 +3938,7 @@ type RenewAgentCredentialRequest struct {
 
 func (x *RenewAgentCredentialRequest) Reset() {
 	*x = RenewAgentCredentialRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[58]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3796,7 +3950,7 @@ func (x *RenewAgentCredentialRequest) String() string {
 func (*RenewAgentCredentialRequest) ProtoMessage() {}
 
 func (x *RenewAgentCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[58]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3809,7 +3963,7 @@ func (x *RenewAgentCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenewAgentCredentialRequest.ProtoReflect.Descriptor instead.
 func (*RenewAgentCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{58}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *RenewAgentCredentialRequest) GetId() string {
@@ -3836,7 +3990,7 @@ type RotateAgentCredentialRequest struct {
 
 func (x *RotateAgentCredentialRequest) Reset() {
 	*x = RotateAgentCredentialRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[59]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3848,7 +4002,7 @@ func (x *RotateAgentCredentialRequest) String() string {
 func (*RotateAgentCredentialRequest) ProtoMessage() {}
 
 func (x *RotateAgentCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[59]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3861,7 +4015,7 @@ func (x *RotateAgentCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateAgentCredentialRequest.ProtoReflect.Descriptor instead.
 func (*RotateAgentCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{59}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *RotateAgentCredentialRequest) GetId() string {
@@ -3896,7 +4050,7 @@ type RevokeAgentCredentialRequest struct {
 
 func (x *RevokeAgentCredentialRequest) Reset() {
 	*x = RevokeAgentCredentialRequest{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[60]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3908,7 +4062,7 @@ func (x *RevokeAgentCredentialRequest) String() string {
 func (*RevokeAgentCredentialRequest) ProtoMessage() {}
 
 func (x *RevokeAgentCredentialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[60]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3921,7 +4075,7 @@ func (x *RevokeAgentCredentialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeAgentCredentialRequest.ProtoReflect.Descriptor instead.
 func (*RevokeAgentCredentialRequest) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{60}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *RevokeAgentCredentialRequest) GetId() string {
@@ -3953,7 +4107,7 @@ type ListUsersRequest_FilterPredicate struct {
 
 func (x *ListUsersRequest_FilterPredicate) Reset() {
 	*x = ListUsersRequest_FilterPredicate{}
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[61]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3965,7 +4119,7 @@ func (x *ListUsersRequest_FilterPredicate) String() string {
 func (*ListUsersRequest_FilterPredicate) ProtoMessage() {}
 
 func (x *ListUsersRequest_FilterPredicate) ProtoReflect() protoreflect.Message {
-	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[61]
+	mi := &file_cdrom_idp_v1_idp_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3978,7 +4132,7 @@ func (x *ListUsersRequest_FilterPredicate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUsersRequest_FilterPredicate.ProtoReflect.Descriptor instead.
 func (*ListUsersRequest_FilterPredicate) Descriptor() ([]byte, []int) {
-	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{5, 0}
+	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{7, 0}
 }
 
 func (x *ListUsersRequest_FilterPredicate) GetAttribute() string {
@@ -4032,7 +4186,7 @@ const file_cdrom_idp_v1_idp_proto_rawDesc = "" +
 	"\busername\x18\x01 \x01(\tR\busername\x12\x1a\n" +
 	"\bpassword\x18\x02 \x01(\tR\bpassword\x12\x1a\n" +
 	"\baudience\x18\x03 \x01(\tR\baudience\x12\x16\n" +
-	"\x06issuer\x18\x04 \x01(\tR\x06issuer\"\xcf\x01\n" +
+	"\x06issuer\x18\x04 \x01(\tR\x06issuer\"\xf4\x01\n" +
 	"\rLoginResponse\x12!\n" +
 	"\faccess_token\x18\x01 \x01(\tR\vaccessToken\x12\x1d\n" +
 	"\n" +
@@ -4041,7 +4195,20 @@ const file_cdrom_idp_v1_idp_proto_rawDesc = "" +
 	"expires_in\x18\x03 \x01(\x03R\texpiresIn\x12\x19\n" +
 	"\bid_token\x18\x04 \x01(\tR\aidToken\x12(\n" +
 	"\x04user\x18\x05 \x01(\v2\x14.cdrom.db.v1.IDPUserR\x04user\x12\x18\n" +
-	"\achannel\x18\x06 \x01(\tR\achannel\"\xb1\x01\n" +
+	"\achannel\x18\x06 \x01(\tR\achannel\x12#\n" +
+	"\rrefresh_token\x18\a \x01(\tR\frefreshToken\"i\n" +
+	"\x0eRefreshRequest\x12#\n" +
+	"\rrefresh_token\x18\x01 \x01(\tR\frefreshToken\x12\x1a\n" +
+	"\baudience\x18\x02 \x01(\tR\baudience\x12\x16\n" +
+	"\x06issuer\x18\x03 \x01(\tR\x06issuer\"\xb2\x01\n" +
+	"\x0fRefreshResponse\x12!\n" +
+	"\faccess_token\x18\x01 \x01(\tR\vaccessToken\x12\x1d\n" +
+	"\n" +
+	"token_type\x18\x02 \x01(\tR\ttokenType\x12\x1d\n" +
+	"\n" +
+	"expires_in\x18\x03 \x01(\x03R\texpiresIn\x12\x19\n" +
+	"\bid_token\x18\x04 \x01(\tR\aidToken\x12#\n" +
+	"\rrefresh_token\x18\x05 \x01(\tR\frefreshToken\"\xb1\x01\n" +
 	"\x0fRegisterRequest\x12\x1d\n" +
 	"\n" +
 	"first_name\x18\x01 \x01(\tR\tfirstName\x12\x1b\n" +
@@ -4276,10 +4443,11 @@ const file_cdrom_idp_v1_idp_proto_rawDesc = "" +
 	"\vDEACTIVATED\x10\x02\x12\x11\n" +
 	"\rDEPROVISIONED\x10\x03\x12\x14\n" +
 	"\x10UNKNOWN_REJECTED\x10\x04\x12\x15\n" +
-	"\x11NO_ROLES_REJECTED\x10\x052\xe3\x1b\n" +
+	"\x11NO_ROLES_REJECTED\x10\x052\xab\x1c\n" +
 	"\x03IdP\x12U\n" +
 	"\fMintJobToken\x12!.cdrom.idp.v1.MintJobTokenRequest\x1a\".cdrom.idp.v1.MintJobTokenResponse\x12@\n" +
-	"\x05Login\x12\x1a.cdrom.idp.v1.LoginRequest\x1a\x1b.cdrom.idp.v1.LoginResponse\x12?\n" +
+	"\x05Login\x12\x1a.cdrom.idp.v1.LoginRequest\x1a\x1b.cdrom.idp.v1.LoginResponse\x12F\n" +
+	"\aRefresh\x12\x1c.cdrom.idp.v1.RefreshRequest\x1a\x1d.cdrom.idp.v1.RefreshResponse\x12?\n" +
 	"\bRegister\x12\x1d.cdrom.idp.v1.RegisterRequest\x1a\x14.cdrom.db.v1.IDPUser\x12L\n" +
 	"\tListUsers\x12\x1e.cdrom.idp.v1.ListUsersRequest\x1a\x1f.cdrom.idp.v1.ListUsersResponse\x12C\n" +
 	"\n" +
@@ -4333,178 +4501,182 @@ func file_cdrom_idp_v1_idp_proto_rawDescGZIP() []byte {
 }
 
 var file_cdrom_idp_v1_idp_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_cdrom_idp_v1_idp_proto_msgTypes = make([]protoimpl.MessageInfo, 62)
+var file_cdrom_idp_v1_idp_proto_msgTypes = make([]protoimpl.MessageInfo, 64)
 var file_cdrom_idp_v1_idp_proto_goTypes = []any{
 	(AdmissionVerdict)(0),                      // 0: cdrom.idp.v1.AdmissionVerdict
 	(*MintJobTokenRequest)(nil),                // 1: cdrom.idp.v1.MintJobTokenRequest
 	(*MintJobTokenResponse)(nil),               // 2: cdrom.idp.v1.MintJobTokenResponse
 	(*LoginRequest)(nil),                       // 3: cdrom.idp.v1.LoginRequest
 	(*LoginResponse)(nil),                      // 4: cdrom.idp.v1.LoginResponse
-	(*RegisterRequest)(nil),                    // 5: cdrom.idp.v1.RegisterRequest
-	(*ListUsersRequest)(nil),                   // 6: cdrom.idp.v1.ListUsersRequest
-	(*ListUsersResponse)(nil),                  // 7: cdrom.idp.v1.ListUsersResponse
-	(*CreateUserRequest)(nil),                  // 8: cdrom.idp.v1.CreateUserRequest
-	(*UpdateUserRequest)(nil),                  // 9: cdrom.idp.v1.UpdateUserRequest
-	(*DeleteUserRequest)(nil),                  // 10: cdrom.idp.v1.DeleteUserRequest
-	(*DeleteUserResponse)(nil),                 // 11: cdrom.idp.v1.DeleteUserResponse
-	(*CreateAPIKeyRequest)(nil),                // 12: cdrom.idp.v1.CreateAPIKeyRequest
-	(*CreateAPIKeyResponse)(nil),               // 13: cdrom.idp.v1.CreateAPIKeyResponse
-	(*GetAPIKeyRequest)(nil),                   // 14: cdrom.idp.v1.GetAPIKeyRequest
-	(*ListAPIKeysRequest)(nil),                 // 15: cdrom.idp.v1.ListAPIKeysRequest
-	(*ListAPIKeysResponse)(nil),                // 16: cdrom.idp.v1.ListAPIKeysResponse
-	(*UpdateAPIKeyRequest)(nil),                // 17: cdrom.idp.v1.UpdateAPIKeyRequest
-	(*RotateAPIKeyRequest)(nil),                // 18: cdrom.idp.v1.RotateAPIKeyRequest
-	(*RotateAPIKeyResponse)(nil),               // 19: cdrom.idp.v1.RotateAPIKeyResponse
-	(*DeleteAPIKeyRequest)(nil),                // 20: cdrom.idp.v1.DeleteAPIKeyRequest
-	(*DeleteAPIKeyResponse)(nil),               // 21: cdrom.idp.v1.DeleteAPIKeyResponse
-	(*VerifyAPIKeyRequest)(nil),                // 22: cdrom.idp.v1.VerifyAPIKeyRequest
-	(*VerifyAPIKeyResponse)(nil),               // 23: cdrom.idp.v1.VerifyAPIKeyResponse
-	(*ResetAPIKeyLockoutRequest)(nil),          // 24: cdrom.idp.v1.ResetAPIKeyLockoutRequest
-	(*ResetAPIKeyLockoutResponse)(nil),         // 25: cdrom.idp.v1.ResetAPIKeyLockoutResponse
-	(*CreateServiceAccountRequest)(nil),        // 26: cdrom.idp.v1.CreateServiceAccountRequest
-	(*CreateServiceAccountResponse)(nil),       // 27: cdrom.idp.v1.CreateServiceAccountResponse
-	(*ServiceAccountPlaintextKey)(nil),         // 28: cdrom.idp.v1.ServiceAccountPlaintextKey
-	(*GetServiceAccountRequest)(nil),           // 29: cdrom.idp.v1.GetServiceAccountRequest
-	(*ListServiceAccountsRequest)(nil),         // 30: cdrom.idp.v1.ListServiceAccountsRequest
-	(*ListServiceAccountsResponse)(nil),        // 31: cdrom.idp.v1.ListServiceAccountsResponse
-	(*UpdateServiceAccountRequest)(nil),        // 32: cdrom.idp.v1.UpdateServiceAccountRequest
-	(*RotateServiceAccountKeyRequest)(nil),     // 33: cdrom.idp.v1.RotateServiceAccountKeyRequest
-	(*RotateServiceAccountKeyResponse)(nil),    // 34: cdrom.idp.v1.RotateServiceAccountKeyResponse
-	(*ServiceAccountStateRequest)(nil),         // 35: cdrom.idp.v1.ServiceAccountStateRequest
-	(*DeleteServiceAccountRequest)(nil),        // 36: cdrom.idp.v1.DeleteServiceAccountRequest
-	(*AssignServiceAccountRolesRequest)(nil),   // 37: cdrom.idp.v1.AssignServiceAccountRolesRequest
-	(*RemoveServiceAccountRoleRequest)(nil),    // 38: cdrom.idp.v1.RemoveServiceAccountRoleRequest
-	(*VerifyServiceAccountKeyRequest)(nil),     // 39: cdrom.idp.v1.VerifyServiceAccountKeyRequest
-	(*VerifyServiceAccountKeyResponse)(nil),    // 40: cdrom.idp.v1.VerifyServiceAccountKeyResponse
-	(*ResetServiceAccountLockoutRequest)(nil),  // 41: cdrom.idp.v1.ResetServiceAccountLockoutRequest
-	(*ResetServiceAccountLockoutResponse)(nil), // 42: cdrom.idp.v1.ResetServiceAccountLockoutResponse
-	(*DeriveScimKeyRequest)(nil),               // 43: cdrom.idp.v1.DeriveScimKeyRequest
-	(*DeriveScimKeyResponse)(nil),              // 44: cdrom.idp.v1.DeriveScimKeyResponse
-	(*AdmitPrincipalRequest)(nil),              // 45: cdrom.idp.v1.AdmitPrincipalRequest
-	(*AdmitPrincipalResponse)(nil),             // 46: cdrom.idp.v1.AdmitPrincipalResponse
-	(*DescribeSystemRequest)(nil),              // 47: cdrom.idp.v1.DescribeSystemRequest
-	(*DescribeSystemResponse)(nil),             // 48: cdrom.idp.v1.DescribeSystemResponse
-	(*GroupDetail)(nil),                        // 49: cdrom.idp.v1.GroupDetail
-	(*ResolvedGroupMember)(nil),                // 50: cdrom.idp.v1.ResolvedGroupMember
-	(*ListGroupDetailsRequest)(nil),            // 51: cdrom.idp.v1.ListGroupDetailsRequest
-	(*ListGroupDetailsResponse)(nil),           // 52: cdrom.idp.v1.ListGroupDetailsResponse
-	(*GetGroupDetailsRequest)(nil),             // 53: cdrom.idp.v1.GetGroupDetailsRequest
-	(*IssueAgentCredentialRequest)(nil),        // 54: cdrom.idp.v1.IssueAgentCredentialRequest
-	(*IssueAgentCredentialResponse)(nil),       // 55: cdrom.idp.v1.IssueAgentCredentialResponse
-	(*GetAgentCredentialRequest)(nil),          // 56: cdrom.idp.v1.GetAgentCredentialRequest
-	(*ListAgentCredentialsRequest)(nil),        // 57: cdrom.idp.v1.ListAgentCredentialsRequest
-	(*ListAgentCredentialsResponse)(nil),       // 58: cdrom.idp.v1.ListAgentCredentialsResponse
-	(*RenewAgentCredentialRequest)(nil),        // 59: cdrom.idp.v1.RenewAgentCredentialRequest
-	(*RotateAgentCredentialRequest)(nil),       // 60: cdrom.idp.v1.RotateAgentCredentialRequest
-	(*RevokeAgentCredentialRequest)(nil),       // 61: cdrom.idp.v1.RevokeAgentCredentialRequest
-	(*ListUsersRequest_FilterPredicate)(nil),   // 62: cdrom.idp.v1.ListUsersRequest.FilterPredicate
-	(*v1.IDPUser)(nil),                         // 63: cdrom.db.v1.IDPUser
-	(*v1.IDPAPIKey)(nil),                       // 64: cdrom.db.v1.IDPAPIKey
-	(*durationpb.Duration)(nil),                // 65: google.protobuf.Duration
-	(*v1.ServiceAccount)(nil),                  // 66: cdrom.db.v1.ServiceAccount
-	(*v1.AgentCredential)(nil),                 // 67: cdrom.db.v1.AgentCredential
+	(*RefreshRequest)(nil),                     // 5: cdrom.idp.v1.RefreshRequest
+	(*RefreshResponse)(nil),                    // 6: cdrom.idp.v1.RefreshResponse
+	(*RegisterRequest)(nil),                    // 7: cdrom.idp.v1.RegisterRequest
+	(*ListUsersRequest)(nil),                   // 8: cdrom.idp.v1.ListUsersRequest
+	(*ListUsersResponse)(nil),                  // 9: cdrom.idp.v1.ListUsersResponse
+	(*CreateUserRequest)(nil),                  // 10: cdrom.idp.v1.CreateUserRequest
+	(*UpdateUserRequest)(nil),                  // 11: cdrom.idp.v1.UpdateUserRequest
+	(*DeleteUserRequest)(nil),                  // 12: cdrom.idp.v1.DeleteUserRequest
+	(*DeleteUserResponse)(nil),                 // 13: cdrom.idp.v1.DeleteUserResponse
+	(*CreateAPIKeyRequest)(nil),                // 14: cdrom.idp.v1.CreateAPIKeyRequest
+	(*CreateAPIKeyResponse)(nil),               // 15: cdrom.idp.v1.CreateAPIKeyResponse
+	(*GetAPIKeyRequest)(nil),                   // 16: cdrom.idp.v1.GetAPIKeyRequest
+	(*ListAPIKeysRequest)(nil),                 // 17: cdrom.idp.v1.ListAPIKeysRequest
+	(*ListAPIKeysResponse)(nil),                // 18: cdrom.idp.v1.ListAPIKeysResponse
+	(*UpdateAPIKeyRequest)(nil),                // 19: cdrom.idp.v1.UpdateAPIKeyRequest
+	(*RotateAPIKeyRequest)(nil),                // 20: cdrom.idp.v1.RotateAPIKeyRequest
+	(*RotateAPIKeyResponse)(nil),               // 21: cdrom.idp.v1.RotateAPIKeyResponse
+	(*DeleteAPIKeyRequest)(nil),                // 22: cdrom.idp.v1.DeleteAPIKeyRequest
+	(*DeleteAPIKeyResponse)(nil),               // 23: cdrom.idp.v1.DeleteAPIKeyResponse
+	(*VerifyAPIKeyRequest)(nil),                // 24: cdrom.idp.v1.VerifyAPIKeyRequest
+	(*VerifyAPIKeyResponse)(nil),               // 25: cdrom.idp.v1.VerifyAPIKeyResponse
+	(*ResetAPIKeyLockoutRequest)(nil),          // 26: cdrom.idp.v1.ResetAPIKeyLockoutRequest
+	(*ResetAPIKeyLockoutResponse)(nil),         // 27: cdrom.idp.v1.ResetAPIKeyLockoutResponse
+	(*CreateServiceAccountRequest)(nil),        // 28: cdrom.idp.v1.CreateServiceAccountRequest
+	(*CreateServiceAccountResponse)(nil),       // 29: cdrom.idp.v1.CreateServiceAccountResponse
+	(*ServiceAccountPlaintextKey)(nil),         // 30: cdrom.idp.v1.ServiceAccountPlaintextKey
+	(*GetServiceAccountRequest)(nil),           // 31: cdrom.idp.v1.GetServiceAccountRequest
+	(*ListServiceAccountsRequest)(nil),         // 32: cdrom.idp.v1.ListServiceAccountsRequest
+	(*ListServiceAccountsResponse)(nil),        // 33: cdrom.idp.v1.ListServiceAccountsResponse
+	(*UpdateServiceAccountRequest)(nil),        // 34: cdrom.idp.v1.UpdateServiceAccountRequest
+	(*RotateServiceAccountKeyRequest)(nil),     // 35: cdrom.idp.v1.RotateServiceAccountKeyRequest
+	(*RotateServiceAccountKeyResponse)(nil),    // 36: cdrom.idp.v1.RotateServiceAccountKeyResponse
+	(*ServiceAccountStateRequest)(nil),         // 37: cdrom.idp.v1.ServiceAccountStateRequest
+	(*DeleteServiceAccountRequest)(nil),        // 38: cdrom.idp.v1.DeleteServiceAccountRequest
+	(*AssignServiceAccountRolesRequest)(nil),   // 39: cdrom.idp.v1.AssignServiceAccountRolesRequest
+	(*RemoveServiceAccountRoleRequest)(nil),    // 40: cdrom.idp.v1.RemoveServiceAccountRoleRequest
+	(*VerifyServiceAccountKeyRequest)(nil),     // 41: cdrom.idp.v1.VerifyServiceAccountKeyRequest
+	(*VerifyServiceAccountKeyResponse)(nil),    // 42: cdrom.idp.v1.VerifyServiceAccountKeyResponse
+	(*ResetServiceAccountLockoutRequest)(nil),  // 43: cdrom.idp.v1.ResetServiceAccountLockoutRequest
+	(*ResetServiceAccountLockoutResponse)(nil), // 44: cdrom.idp.v1.ResetServiceAccountLockoutResponse
+	(*DeriveScimKeyRequest)(nil),               // 45: cdrom.idp.v1.DeriveScimKeyRequest
+	(*DeriveScimKeyResponse)(nil),              // 46: cdrom.idp.v1.DeriveScimKeyResponse
+	(*AdmitPrincipalRequest)(nil),              // 47: cdrom.idp.v1.AdmitPrincipalRequest
+	(*AdmitPrincipalResponse)(nil),             // 48: cdrom.idp.v1.AdmitPrincipalResponse
+	(*DescribeSystemRequest)(nil),              // 49: cdrom.idp.v1.DescribeSystemRequest
+	(*DescribeSystemResponse)(nil),             // 50: cdrom.idp.v1.DescribeSystemResponse
+	(*GroupDetail)(nil),                        // 51: cdrom.idp.v1.GroupDetail
+	(*ResolvedGroupMember)(nil),                // 52: cdrom.idp.v1.ResolvedGroupMember
+	(*ListGroupDetailsRequest)(nil),            // 53: cdrom.idp.v1.ListGroupDetailsRequest
+	(*ListGroupDetailsResponse)(nil),           // 54: cdrom.idp.v1.ListGroupDetailsResponse
+	(*GetGroupDetailsRequest)(nil),             // 55: cdrom.idp.v1.GetGroupDetailsRequest
+	(*IssueAgentCredentialRequest)(nil),        // 56: cdrom.idp.v1.IssueAgentCredentialRequest
+	(*IssueAgentCredentialResponse)(nil),       // 57: cdrom.idp.v1.IssueAgentCredentialResponse
+	(*GetAgentCredentialRequest)(nil),          // 58: cdrom.idp.v1.GetAgentCredentialRequest
+	(*ListAgentCredentialsRequest)(nil),        // 59: cdrom.idp.v1.ListAgentCredentialsRequest
+	(*ListAgentCredentialsResponse)(nil),       // 60: cdrom.idp.v1.ListAgentCredentialsResponse
+	(*RenewAgentCredentialRequest)(nil),        // 61: cdrom.idp.v1.RenewAgentCredentialRequest
+	(*RotateAgentCredentialRequest)(nil),       // 62: cdrom.idp.v1.RotateAgentCredentialRequest
+	(*RevokeAgentCredentialRequest)(nil),       // 63: cdrom.idp.v1.RevokeAgentCredentialRequest
+	(*ListUsersRequest_FilterPredicate)(nil),   // 64: cdrom.idp.v1.ListUsersRequest.FilterPredicate
+	(*v1.IDPUser)(nil),                         // 65: cdrom.db.v1.IDPUser
+	(*v1.IDPAPIKey)(nil),                       // 66: cdrom.db.v1.IDPAPIKey
+	(*durationpb.Duration)(nil),                // 67: google.protobuf.Duration
+	(*v1.ServiceAccount)(nil),                  // 68: cdrom.db.v1.ServiceAccount
+	(*v1.AgentCredential)(nil),                 // 69: cdrom.db.v1.AgentCredential
 }
 var file_cdrom_idp_v1_idp_proto_depIdxs = []int32{
-	63, // 0: cdrom.idp.v1.LoginResponse.user:type_name -> cdrom.db.v1.IDPUser
-	62, // 1: cdrom.idp.v1.ListUsersRequest.generic_filter:type_name -> cdrom.idp.v1.ListUsersRequest.FilterPredicate
-	63, // 2: cdrom.idp.v1.ListUsersResponse.users:type_name -> cdrom.db.v1.IDPUser
-	64, // 3: cdrom.idp.v1.CreateAPIKeyResponse.key:type_name -> cdrom.db.v1.IDPAPIKey
-	64, // 4: cdrom.idp.v1.ListAPIKeysResponse.keys:type_name -> cdrom.db.v1.IDPAPIKey
-	64, // 5: cdrom.idp.v1.RotateAPIKeyResponse.key:type_name -> cdrom.db.v1.IDPAPIKey
-	65, // 6: cdrom.idp.v1.VerifyAPIKeyRequest.lockout_duration:type_name -> google.protobuf.Duration
-	64, // 7: cdrom.idp.v1.VerifyAPIKeyResponse.key:type_name -> cdrom.db.v1.IDPAPIKey
-	63, // 8: cdrom.idp.v1.VerifyAPIKeyResponse.owner:type_name -> cdrom.db.v1.IDPUser
-	66, // 9: cdrom.idp.v1.CreateServiceAccountResponse.account:type_name -> cdrom.db.v1.ServiceAccount
-	28, // 10: cdrom.idp.v1.CreateServiceAccountResponse.keys:type_name -> cdrom.idp.v1.ServiceAccountPlaintextKey
-	66, // 11: cdrom.idp.v1.ListServiceAccountsResponse.accounts:type_name -> cdrom.db.v1.ServiceAccount
-	66, // 12: cdrom.idp.v1.RotateServiceAccountKeyResponse.account:type_name -> cdrom.db.v1.ServiceAccount
-	28, // 13: cdrom.idp.v1.RotateServiceAccountKeyResponse.key:type_name -> cdrom.idp.v1.ServiceAccountPlaintextKey
-	65, // 14: cdrom.idp.v1.VerifyServiceAccountKeyRequest.lockout_duration:type_name -> google.protobuf.Duration
-	66, // 15: cdrom.idp.v1.VerifyServiceAccountKeyResponse.account:type_name -> cdrom.db.v1.ServiceAccount
+	65, // 0: cdrom.idp.v1.LoginResponse.user:type_name -> cdrom.db.v1.IDPUser
+	64, // 1: cdrom.idp.v1.ListUsersRequest.generic_filter:type_name -> cdrom.idp.v1.ListUsersRequest.FilterPredicate
+	65, // 2: cdrom.idp.v1.ListUsersResponse.users:type_name -> cdrom.db.v1.IDPUser
+	66, // 3: cdrom.idp.v1.CreateAPIKeyResponse.key:type_name -> cdrom.db.v1.IDPAPIKey
+	66, // 4: cdrom.idp.v1.ListAPIKeysResponse.keys:type_name -> cdrom.db.v1.IDPAPIKey
+	66, // 5: cdrom.idp.v1.RotateAPIKeyResponse.key:type_name -> cdrom.db.v1.IDPAPIKey
+	67, // 6: cdrom.idp.v1.VerifyAPIKeyRequest.lockout_duration:type_name -> google.protobuf.Duration
+	66, // 7: cdrom.idp.v1.VerifyAPIKeyResponse.key:type_name -> cdrom.db.v1.IDPAPIKey
+	65, // 8: cdrom.idp.v1.VerifyAPIKeyResponse.owner:type_name -> cdrom.db.v1.IDPUser
+	68, // 9: cdrom.idp.v1.CreateServiceAccountResponse.account:type_name -> cdrom.db.v1.ServiceAccount
+	30, // 10: cdrom.idp.v1.CreateServiceAccountResponse.keys:type_name -> cdrom.idp.v1.ServiceAccountPlaintextKey
+	68, // 11: cdrom.idp.v1.ListServiceAccountsResponse.accounts:type_name -> cdrom.db.v1.ServiceAccount
+	68, // 12: cdrom.idp.v1.RotateServiceAccountKeyResponse.account:type_name -> cdrom.db.v1.ServiceAccount
+	30, // 13: cdrom.idp.v1.RotateServiceAccountKeyResponse.key:type_name -> cdrom.idp.v1.ServiceAccountPlaintextKey
+	67, // 14: cdrom.idp.v1.VerifyServiceAccountKeyRequest.lockout_duration:type_name -> google.protobuf.Duration
+	68, // 15: cdrom.idp.v1.VerifyServiceAccountKeyResponse.account:type_name -> cdrom.db.v1.ServiceAccount
 	0,  // 16: cdrom.idp.v1.AdmitPrincipalResponse.verdict:type_name -> cdrom.idp.v1.AdmissionVerdict
-	63, // 17: cdrom.idp.v1.AdmitPrincipalResponse.user:type_name -> cdrom.db.v1.IDPUser
-	50, // 18: cdrom.idp.v1.GroupDetail.members:type_name -> cdrom.idp.v1.ResolvedGroupMember
-	49, // 19: cdrom.idp.v1.ListGroupDetailsResponse.groups:type_name -> cdrom.idp.v1.GroupDetail
-	67, // 20: cdrom.idp.v1.IssueAgentCredentialResponse.credential:type_name -> cdrom.db.v1.AgentCredential
-	67, // 21: cdrom.idp.v1.ListAgentCredentialsResponse.credentials:type_name -> cdrom.db.v1.AgentCredential
+	65, // 17: cdrom.idp.v1.AdmitPrincipalResponse.user:type_name -> cdrom.db.v1.IDPUser
+	52, // 18: cdrom.idp.v1.GroupDetail.members:type_name -> cdrom.idp.v1.ResolvedGroupMember
+	51, // 19: cdrom.idp.v1.ListGroupDetailsResponse.groups:type_name -> cdrom.idp.v1.GroupDetail
+	69, // 20: cdrom.idp.v1.IssueAgentCredentialResponse.credential:type_name -> cdrom.db.v1.AgentCredential
+	69, // 21: cdrom.idp.v1.ListAgentCredentialsResponse.credentials:type_name -> cdrom.db.v1.AgentCredential
 	1,  // 22: cdrom.idp.v1.IdP.MintJobToken:input_type -> cdrom.idp.v1.MintJobTokenRequest
 	3,  // 23: cdrom.idp.v1.IdP.Login:input_type -> cdrom.idp.v1.LoginRequest
-	5,  // 24: cdrom.idp.v1.IdP.Register:input_type -> cdrom.idp.v1.RegisterRequest
-	6,  // 25: cdrom.idp.v1.IdP.ListUsers:input_type -> cdrom.idp.v1.ListUsersRequest
-	8,  // 26: cdrom.idp.v1.IdP.CreateUser:input_type -> cdrom.idp.v1.CreateUserRequest
-	9,  // 27: cdrom.idp.v1.IdP.UpdateUser:input_type -> cdrom.idp.v1.UpdateUserRequest
-	10, // 28: cdrom.idp.v1.IdP.DeleteUser:input_type -> cdrom.idp.v1.DeleteUserRequest
-	12, // 29: cdrom.idp.v1.IdP.CreateAPIKey:input_type -> cdrom.idp.v1.CreateAPIKeyRequest
-	14, // 30: cdrom.idp.v1.IdP.GetAPIKey:input_type -> cdrom.idp.v1.GetAPIKeyRequest
-	15, // 31: cdrom.idp.v1.IdP.ListAPIKeys:input_type -> cdrom.idp.v1.ListAPIKeysRequest
-	17, // 32: cdrom.idp.v1.IdP.UpdateAPIKey:input_type -> cdrom.idp.v1.UpdateAPIKeyRequest
-	18, // 33: cdrom.idp.v1.IdP.RotateAPIKey:input_type -> cdrom.idp.v1.RotateAPIKeyRequest
-	20, // 34: cdrom.idp.v1.IdP.DeleteAPIKey:input_type -> cdrom.idp.v1.DeleteAPIKeyRequest
-	22, // 35: cdrom.idp.v1.IdP.VerifyAPIKey:input_type -> cdrom.idp.v1.VerifyAPIKeyRequest
-	24, // 36: cdrom.idp.v1.IdP.ResetAPIKeyLockout:input_type -> cdrom.idp.v1.ResetAPIKeyLockoutRequest
-	54, // 37: cdrom.idp.v1.IdP.IssueAgentCredential:input_type -> cdrom.idp.v1.IssueAgentCredentialRequest
-	56, // 38: cdrom.idp.v1.IdP.GetAgentCredential:input_type -> cdrom.idp.v1.GetAgentCredentialRequest
-	57, // 39: cdrom.idp.v1.IdP.ListAgentCredentials:input_type -> cdrom.idp.v1.ListAgentCredentialsRequest
-	59, // 40: cdrom.idp.v1.IdP.RenewAgentCredential:input_type -> cdrom.idp.v1.RenewAgentCredentialRequest
-	60, // 41: cdrom.idp.v1.IdP.RotateAgentCredential:input_type -> cdrom.idp.v1.RotateAgentCredentialRequest
-	61, // 42: cdrom.idp.v1.IdP.RevokeAgentCredential:input_type -> cdrom.idp.v1.RevokeAgentCredentialRequest
-	26, // 43: cdrom.idp.v1.IdP.CreateServiceAccount:input_type -> cdrom.idp.v1.CreateServiceAccountRequest
-	29, // 44: cdrom.idp.v1.IdP.GetServiceAccount:input_type -> cdrom.idp.v1.GetServiceAccountRequest
-	30, // 45: cdrom.idp.v1.IdP.ListServiceAccounts:input_type -> cdrom.idp.v1.ListServiceAccountsRequest
-	32, // 46: cdrom.idp.v1.IdP.UpdateServiceAccount:input_type -> cdrom.idp.v1.UpdateServiceAccountRequest
-	33, // 47: cdrom.idp.v1.IdP.RotateServiceAccountKey:input_type -> cdrom.idp.v1.RotateServiceAccountKeyRequest
-	35, // 48: cdrom.idp.v1.IdP.DisableServiceAccount:input_type -> cdrom.idp.v1.ServiceAccountStateRequest
-	35, // 49: cdrom.idp.v1.IdP.EnableServiceAccount:input_type -> cdrom.idp.v1.ServiceAccountStateRequest
-	36, // 50: cdrom.idp.v1.IdP.DeleteServiceAccount:input_type -> cdrom.idp.v1.DeleteServiceAccountRequest
-	37, // 51: cdrom.idp.v1.IdP.AssignServiceAccountRoles:input_type -> cdrom.idp.v1.AssignServiceAccountRolesRequest
-	38, // 52: cdrom.idp.v1.IdP.RemoveServiceAccountRole:input_type -> cdrom.idp.v1.RemoveServiceAccountRoleRequest
-	39, // 53: cdrom.idp.v1.IdP.VerifyServiceAccountKey:input_type -> cdrom.idp.v1.VerifyServiceAccountKeyRequest
-	41, // 54: cdrom.idp.v1.IdP.ResetServiceAccountLockout:input_type -> cdrom.idp.v1.ResetServiceAccountLockoutRequest
-	43, // 55: cdrom.idp.v1.IdP.DeriveScimKey:input_type -> cdrom.idp.v1.DeriveScimKeyRequest
-	45, // 56: cdrom.idp.v1.IdP.AdmitPrincipal:input_type -> cdrom.idp.v1.AdmitPrincipalRequest
-	47, // 57: cdrom.idp.v1.IdP.DescribeSystem:input_type -> cdrom.idp.v1.DescribeSystemRequest
-	51, // 58: cdrom.idp.v1.IdP.ListGroupDetails:input_type -> cdrom.idp.v1.ListGroupDetailsRequest
-	53, // 59: cdrom.idp.v1.IdP.GetGroupDetails:input_type -> cdrom.idp.v1.GetGroupDetailsRequest
-	2,  // 60: cdrom.idp.v1.IdP.MintJobToken:output_type -> cdrom.idp.v1.MintJobTokenResponse
-	4,  // 61: cdrom.idp.v1.IdP.Login:output_type -> cdrom.idp.v1.LoginResponse
-	63, // 62: cdrom.idp.v1.IdP.Register:output_type -> cdrom.db.v1.IDPUser
-	7,  // 63: cdrom.idp.v1.IdP.ListUsers:output_type -> cdrom.idp.v1.ListUsersResponse
-	63, // 64: cdrom.idp.v1.IdP.CreateUser:output_type -> cdrom.db.v1.IDPUser
-	63, // 65: cdrom.idp.v1.IdP.UpdateUser:output_type -> cdrom.db.v1.IDPUser
-	11, // 66: cdrom.idp.v1.IdP.DeleteUser:output_type -> cdrom.idp.v1.DeleteUserResponse
-	13, // 67: cdrom.idp.v1.IdP.CreateAPIKey:output_type -> cdrom.idp.v1.CreateAPIKeyResponse
-	64, // 68: cdrom.idp.v1.IdP.GetAPIKey:output_type -> cdrom.db.v1.IDPAPIKey
-	16, // 69: cdrom.idp.v1.IdP.ListAPIKeys:output_type -> cdrom.idp.v1.ListAPIKeysResponse
-	64, // 70: cdrom.idp.v1.IdP.UpdateAPIKey:output_type -> cdrom.db.v1.IDPAPIKey
-	19, // 71: cdrom.idp.v1.IdP.RotateAPIKey:output_type -> cdrom.idp.v1.RotateAPIKeyResponse
-	21, // 72: cdrom.idp.v1.IdP.DeleteAPIKey:output_type -> cdrom.idp.v1.DeleteAPIKeyResponse
-	23, // 73: cdrom.idp.v1.IdP.VerifyAPIKey:output_type -> cdrom.idp.v1.VerifyAPIKeyResponse
-	25, // 74: cdrom.idp.v1.IdP.ResetAPIKeyLockout:output_type -> cdrom.idp.v1.ResetAPIKeyLockoutResponse
-	55, // 75: cdrom.idp.v1.IdP.IssueAgentCredential:output_type -> cdrom.idp.v1.IssueAgentCredentialResponse
-	67, // 76: cdrom.idp.v1.IdP.GetAgentCredential:output_type -> cdrom.db.v1.AgentCredential
-	58, // 77: cdrom.idp.v1.IdP.ListAgentCredentials:output_type -> cdrom.idp.v1.ListAgentCredentialsResponse
-	67, // 78: cdrom.idp.v1.IdP.RenewAgentCredential:output_type -> cdrom.db.v1.AgentCredential
-	55, // 79: cdrom.idp.v1.IdP.RotateAgentCredential:output_type -> cdrom.idp.v1.IssueAgentCredentialResponse
-	67, // 80: cdrom.idp.v1.IdP.RevokeAgentCredential:output_type -> cdrom.db.v1.AgentCredential
-	27, // 81: cdrom.idp.v1.IdP.CreateServiceAccount:output_type -> cdrom.idp.v1.CreateServiceAccountResponse
-	66, // 82: cdrom.idp.v1.IdP.GetServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
-	31, // 83: cdrom.idp.v1.IdP.ListServiceAccounts:output_type -> cdrom.idp.v1.ListServiceAccountsResponse
-	66, // 84: cdrom.idp.v1.IdP.UpdateServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
-	34, // 85: cdrom.idp.v1.IdP.RotateServiceAccountKey:output_type -> cdrom.idp.v1.RotateServiceAccountKeyResponse
-	66, // 86: cdrom.idp.v1.IdP.DisableServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
-	66, // 87: cdrom.idp.v1.IdP.EnableServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
-	66, // 88: cdrom.idp.v1.IdP.DeleteServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
-	66, // 89: cdrom.idp.v1.IdP.AssignServiceAccountRoles:output_type -> cdrom.db.v1.ServiceAccount
-	66, // 90: cdrom.idp.v1.IdP.RemoveServiceAccountRole:output_type -> cdrom.db.v1.ServiceAccount
-	40, // 91: cdrom.idp.v1.IdP.VerifyServiceAccountKey:output_type -> cdrom.idp.v1.VerifyServiceAccountKeyResponse
-	42, // 92: cdrom.idp.v1.IdP.ResetServiceAccountLockout:output_type -> cdrom.idp.v1.ResetServiceAccountLockoutResponse
-	44, // 93: cdrom.idp.v1.IdP.DeriveScimKey:output_type -> cdrom.idp.v1.DeriveScimKeyResponse
-	46, // 94: cdrom.idp.v1.IdP.AdmitPrincipal:output_type -> cdrom.idp.v1.AdmitPrincipalResponse
-	48, // 95: cdrom.idp.v1.IdP.DescribeSystem:output_type -> cdrom.idp.v1.DescribeSystemResponse
-	52, // 96: cdrom.idp.v1.IdP.ListGroupDetails:output_type -> cdrom.idp.v1.ListGroupDetailsResponse
-	49, // 97: cdrom.idp.v1.IdP.GetGroupDetails:output_type -> cdrom.idp.v1.GroupDetail
-	60, // [60:98] is the sub-list for method output_type
-	22, // [22:60] is the sub-list for method input_type
+	5,  // 24: cdrom.idp.v1.IdP.Refresh:input_type -> cdrom.idp.v1.RefreshRequest
+	7,  // 25: cdrom.idp.v1.IdP.Register:input_type -> cdrom.idp.v1.RegisterRequest
+	8,  // 26: cdrom.idp.v1.IdP.ListUsers:input_type -> cdrom.idp.v1.ListUsersRequest
+	10, // 27: cdrom.idp.v1.IdP.CreateUser:input_type -> cdrom.idp.v1.CreateUserRequest
+	11, // 28: cdrom.idp.v1.IdP.UpdateUser:input_type -> cdrom.idp.v1.UpdateUserRequest
+	12, // 29: cdrom.idp.v1.IdP.DeleteUser:input_type -> cdrom.idp.v1.DeleteUserRequest
+	14, // 30: cdrom.idp.v1.IdP.CreateAPIKey:input_type -> cdrom.idp.v1.CreateAPIKeyRequest
+	16, // 31: cdrom.idp.v1.IdP.GetAPIKey:input_type -> cdrom.idp.v1.GetAPIKeyRequest
+	17, // 32: cdrom.idp.v1.IdP.ListAPIKeys:input_type -> cdrom.idp.v1.ListAPIKeysRequest
+	19, // 33: cdrom.idp.v1.IdP.UpdateAPIKey:input_type -> cdrom.idp.v1.UpdateAPIKeyRequest
+	20, // 34: cdrom.idp.v1.IdP.RotateAPIKey:input_type -> cdrom.idp.v1.RotateAPIKeyRequest
+	22, // 35: cdrom.idp.v1.IdP.DeleteAPIKey:input_type -> cdrom.idp.v1.DeleteAPIKeyRequest
+	24, // 36: cdrom.idp.v1.IdP.VerifyAPIKey:input_type -> cdrom.idp.v1.VerifyAPIKeyRequest
+	26, // 37: cdrom.idp.v1.IdP.ResetAPIKeyLockout:input_type -> cdrom.idp.v1.ResetAPIKeyLockoutRequest
+	56, // 38: cdrom.idp.v1.IdP.IssueAgentCredential:input_type -> cdrom.idp.v1.IssueAgentCredentialRequest
+	58, // 39: cdrom.idp.v1.IdP.GetAgentCredential:input_type -> cdrom.idp.v1.GetAgentCredentialRequest
+	59, // 40: cdrom.idp.v1.IdP.ListAgentCredentials:input_type -> cdrom.idp.v1.ListAgentCredentialsRequest
+	61, // 41: cdrom.idp.v1.IdP.RenewAgentCredential:input_type -> cdrom.idp.v1.RenewAgentCredentialRequest
+	62, // 42: cdrom.idp.v1.IdP.RotateAgentCredential:input_type -> cdrom.idp.v1.RotateAgentCredentialRequest
+	63, // 43: cdrom.idp.v1.IdP.RevokeAgentCredential:input_type -> cdrom.idp.v1.RevokeAgentCredentialRequest
+	28, // 44: cdrom.idp.v1.IdP.CreateServiceAccount:input_type -> cdrom.idp.v1.CreateServiceAccountRequest
+	31, // 45: cdrom.idp.v1.IdP.GetServiceAccount:input_type -> cdrom.idp.v1.GetServiceAccountRequest
+	32, // 46: cdrom.idp.v1.IdP.ListServiceAccounts:input_type -> cdrom.idp.v1.ListServiceAccountsRequest
+	34, // 47: cdrom.idp.v1.IdP.UpdateServiceAccount:input_type -> cdrom.idp.v1.UpdateServiceAccountRequest
+	35, // 48: cdrom.idp.v1.IdP.RotateServiceAccountKey:input_type -> cdrom.idp.v1.RotateServiceAccountKeyRequest
+	37, // 49: cdrom.idp.v1.IdP.DisableServiceAccount:input_type -> cdrom.idp.v1.ServiceAccountStateRequest
+	37, // 50: cdrom.idp.v1.IdP.EnableServiceAccount:input_type -> cdrom.idp.v1.ServiceAccountStateRequest
+	38, // 51: cdrom.idp.v1.IdP.DeleteServiceAccount:input_type -> cdrom.idp.v1.DeleteServiceAccountRequest
+	39, // 52: cdrom.idp.v1.IdP.AssignServiceAccountRoles:input_type -> cdrom.idp.v1.AssignServiceAccountRolesRequest
+	40, // 53: cdrom.idp.v1.IdP.RemoveServiceAccountRole:input_type -> cdrom.idp.v1.RemoveServiceAccountRoleRequest
+	41, // 54: cdrom.idp.v1.IdP.VerifyServiceAccountKey:input_type -> cdrom.idp.v1.VerifyServiceAccountKeyRequest
+	43, // 55: cdrom.idp.v1.IdP.ResetServiceAccountLockout:input_type -> cdrom.idp.v1.ResetServiceAccountLockoutRequest
+	45, // 56: cdrom.idp.v1.IdP.DeriveScimKey:input_type -> cdrom.idp.v1.DeriveScimKeyRequest
+	47, // 57: cdrom.idp.v1.IdP.AdmitPrincipal:input_type -> cdrom.idp.v1.AdmitPrincipalRequest
+	49, // 58: cdrom.idp.v1.IdP.DescribeSystem:input_type -> cdrom.idp.v1.DescribeSystemRequest
+	53, // 59: cdrom.idp.v1.IdP.ListGroupDetails:input_type -> cdrom.idp.v1.ListGroupDetailsRequest
+	55, // 60: cdrom.idp.v1.IdP.GetGroupDetails:input_type -> cdrom.idp.v1.GetGroupDetailsRequest
+	2,  // 61: cdrom.idp.v1.IdP.MintJobToken:output_type -> cdrom.idp.v1.MintJobTokenResponse
+	4,  // 62: cdrom.idp.v1.IdP.Login:output_type -> cdrom.idp.v1.LoginResponse
+	6,  // 63: cdrom.idp.v1.IdP.Refresh:output_type -> cdrom.idp.v1.RefreshResponse
+	65, // 64: cdrom.idp.v1.IdP.Register:output_type -> cdrom.db.v1.IDPUser
+	9,  // 65: cdrom.idp.v1.IdP.ListUsers:output_type -> cdrom.idp.v1.ListUsersResponse
+	65, // 66: cdrom.idp.v1.IdP.CreateUser:output_type -> cdrom.db.v1.IDPUser
+	65, // 67: cdrom.idp.v1.IdP.UpdateUser:output_type -> cdrom.db.v1.IDPUser
+	13, // 68: cdrom.idp.v1.IdP.DeleteUser:output_type -> cdrom.idp.v1.DeleteUserResponse
+	15, // 69: cdrom.idp.v1.IdP.CreateAPIKey:output_type -> cdrom.idp.v1.CreateAPIKeyResponse
+	66, // 70: cdrom.idp.v1.IdP.GetAPIKey:output_type -> cdrom.db.v1.IDPAPIKey
+	18, // 71: cdrom.idp.v1.IdP.ListAPIKeys:output_type -> cdrom.idp.v1.ListAPIKeysResponse
+	66, // 72: cdrom.idp.v1.IdP.UpdateAPIKey:output_type -> cdrom.db.v1.IDPAPIKey
+	21, // 73: cdrom.idp.v1.IdP.RotateAPIKey:output_type -> cdrom.idp.v1.RotateAPIKeyResponse
+	23, // 74: cdrom.idp.v1.IdP.DeleteAPIKey:output_type -> cdrom.idp.v1.DeleteAPIKeyResponse
+	25, // 75: cdrom.idp.v1.IdP.VerifyAPIKey:output_type -> cdrom.idp.v1.VerifyAPIKeyResponse
+	27, // 76: cdrom.idp.v1.IdP.ResetAPIKeyLockout:output_type -> cdrom.idp.v1.ResetAPIKeyLockoutResponse
+	57, // 77: cdrom.idp.v1.IdP.IssueAgentCredential:output_type -> cdrom.idp.v1.IssueAgentCredentialResponse
+	69, // 78: cdrom.idp.v1.IdP.GetAgentCredential:output_type -> cdrom.db.v1.AgentCredential
+	60, // 79: cdrom.idp.v1.IdP.ListAgentCredentials:output_type -> cdrom.idp.v1.ListAgentCredentialsResponse
+	69, // 80: cdrom.idp.v1.IdP.RenewAgentCredential:output_type -> cdrom.db.v1.AgentCredential
+	57, // 81: cdrom.idp.v1.IdP.RotateAgentCredential:output_type -> cdrom.idp.v1.IssueAgentCredentialResponse
+	69, // 82: cdrom.idp.v1.IdP.RevokeAgentCredential:output_type -> cdrom.db.v1.AgentCredential
+	29, // 83: cdrom.idp.v1.IdP.CreateServiceAccount:output_type -> cdrom.idp.v1.CreateServiceAccountResponse
+	68, // 84: cdrom.idp.v1.IdP.GetServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
+	33, // 85: cdrom.idp.v1.IdP.ListServiceAccounts:output_type -> cdrom.idp.v1.ListServiceAccountsResponse
+	68, // 86: cdrom.idp.v1.IdP.UpdateServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
+	36, // 87: cdrom.idp.v1.IdP.RotateServiceAccountKey:output_type -> cdrom.idp.v1.RotateServiceAccountKeyResponse
+	68, // 88: cdrom.idp.v1.IdP.DisableServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
+	68, // 89: cdrom.idp.v1.IdP.EnableServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
+	68, // 90: cdrom.idp.v1.IdP.DeleteServiceAccount:output_type -> cdrom.db.v1.ServiceAccount
+	68, // 91: cdrom.idp.v1.IdP.AssignServiceAccountRoles:output_type -> cdrom.db.v1.ServiceAccount
+	68, // 92: cdrom.idp.v1.IdP.RemoveServiceAccountRole:output_type -> cdrom.db.v1.ServiceAccount
+	42, // 93: cdrom.idp.v1.IdP.VerifyServiceAccountKey:output_type -> cdrom.idp.v1.VerifyServiceAccountKeyResponse
+	44, // 94: cdrom.idp.v1.IdP.ResetServiceAccountLockout:output_type -> cdrom.idp.v1.ResetServiceAccountLockoutResponse
+	46, // 95: cdrom.idp.v1.IdP.DeriveScimKey:output_type -> cdrom.idp.v1.DeriveScimKeyResponse
+	48, // 96: cdrom.idp.v1.IdP.AdmitPrincipal:output_type -> cdrom.idp.v1.AdmitPrincipalResponse
+	50, // 97: cdrom.idp.v1.IdP.DescribeSystem:output_type -> cdrom.idp.v1.DescribeSystemResponse
+	54, // 98: cdrom.idp.v1.IdP.ListGroupDetails:output_type -> cdrom.idp.v1.ListGroupDetailsResponse
+	51, // 99: cdrom.idp.v1.IdP.GetGroupDetails:output_type -> cdrom.idp.v1.GroupDetail
+	61, // [61:100] is the sub-list for method output_type
+	22, // [22:61] is the sub-list for method input_type
 	22, // [22:22] is the sub-list for extension type_name
 	22, // [22:22] is the sub-list for extension extendee
 	0,  // [0:22] is the sub-list for field type_name
@@ -4515,14 +4687,14 @@ func file_cdrom_idp_v1_idp_proto_init() {
 	if File_cdrom_idp_v1_idp_proto != nil {
 		return
 	}
-	file_cdrom_idp_v1_idp_proto_msgTypes[49].OneofWrappers = []any{}
+	file_cdrom_idp_v1_idp_proto_msgTypes[51].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cdrom_idp_v1_idp_proto_rawDesc), len(file_cdrom_idp_v1_idp_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   62,
+			NumMessages:   64,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

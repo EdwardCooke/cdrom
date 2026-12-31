@@ -102,7 +102,10 @@ function PasswordForm({onSignedIn}) {
         setError('Sign-in returned no token.');
         return;
       }
-      saveToken(data);
+      saveToken(data.access_token, Date.now() + Math.max(0, (data.expires_in || 0) * 1000), {
+        kind: 'userpass',
+        refreshToken: data.refresh_token || '',
+      });
       if (typeof onSignedIn === 'function') onSignedIn('/');
       else window.location.assign('/');
     } catch {

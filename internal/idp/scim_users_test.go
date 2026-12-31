@@ -572,6 +572,13 @@ func TestSCIMUsers_PATCH_ActiveToggle(t *testing.T) {
 	if code != http.StatusOK || patched["active"] != true {
 		t.Fatalf("PATCH activate = %d/%v, want 200/true", code, patched)
 	}
+	// String booleans are accepted case-insensitively (connector quirk).
+	code, patched = scimCall(t, http.MethodPatch, url+"/"+id, map[string]any{
+		"operations": []map[string]any{{"op": "replace", "path": "/active", "value": "False"}},
+	})
+	if code != http.StatusOK || patched["active"] != false {
+		t.Fatalf("PATCH deactivate (string) = %d/%v, want 200/false", code, patched)
+	}
 }
 
 func TestSCIMUsers_PATCH_Negatives(t *testing.T) {
@@ -1112,6 +1119,19 @@ func TestDecodeSCIMUserUnits(t *testing.T) {
 	// active absent ⇒ nil (default territory).
 	if p.Active != nil {
 		t.Errorf("absent active = %v, want nil", *p.Active)
+	}
+	// active accepts case-insensitive string booleans (some connectors
+	// serialize "True"/"FALSE" instead of JSON booleans).
+	for raw, want := range map[any]bool{"True": true, "TRUE": true, "1": true, "False": false, "FALSE": false, "0": false} {
+		pa, err := decodeSCIMUser(map[string]any{"userName": "bool.str", "active": raw})
+		if err != nil || pa.Active == nil || *pa.Active != want {
+			t.Errorf("active=%v decode = %v (%v), want %v", raw, pa.Active, err, want)
+		}
+	}
+	// Unparseable string ⇒ treated as absent (nil), not an error.
+	pu, err := decodeSCIMUser(map[string]any{"userName": "bool.unparsed", "active": "maybe"})
+	if err != nil || pu.Active != nil {
+		t.Errorf("active=\"maybe\" decode = %v (%v), want nil", pu.Active, err)
 	}
 	// Compact STRING name tolerated: first token ⇒ given, remainder ⇒ family.
 	pc, err := decodeSCIMUser(map[string]any{"userName": "compact.name", "name": "Jane Q. Public"})

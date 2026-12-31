@@ -303,26 +303,13 @@ func (s *GRPCServer) Login(ctx context.Context, req *idppb.LoginRequest) (*idppb
 	if issuer == "" {
 		issuer = s.cfg.EffectiveIssuer()
 	}
-	now := time.Now()
-	claims := map[string]any{
-		"iss": issuer,
-		// The token's SUBJECT is the user's USERNAME (F-28.4): the admission
-		// gate and the approver-set matching correlate on it. The numeric ID
-		// travels as a convenience claim.
-		"sub":     user.Username,
-		"user_id": user.ID,
-		"aud":     audience,
-		"exp":     now.Add(s.cfg.TokenLifetime).Unix(),
-		"iat":     now.Unix(),
-		"name":    userName(user),
-		"email":   user.Email,
-	}
-	if len(user.Roles) > 0 {
-		claims["roles"] = user.Roles
-	}
-	token, err := s.km.Sign(claims)
+	token, err := s.mintUserToken(user, audience, issuer)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "idp: sign user token: %v", err)
+	}
+	refresh, err := s.mintRefreshToken(user, audience, issuer)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "idp: sign refresh token: %v", err)
 	}
 	s.logger.Info("idp: user login", "username", user.Username, "email", user.Email, "roles", user.Roles)
 	if s.metrics != nil {
@@ -330,12 +317,13 @@ func (s *GRPCServer) Login(ctx context.Context, req *idppb.LoginRequest) (*idppb
 		s.metrics.RecordTokenMinted("ui")
 	}
 	return &idppb.LoginResponse{
-		AccessToken: token,
-		TokenType:   "Bearer",
-		ExpiresIn:   int64(s.cfg.TokenLifetime.Seconds()),
-		IdToken:     token,
-		User:        userToProto(user),
-		Channel:     channel,
+		AccessToken:  token,
+		TokenType:    "Bearer",
+		ExpiresIn:    int64(s.cfg.TokenLifetime.Seconds()),
+		IdToken:      token,
+		User:         userToProto(user),
+		Channel:      channel,
+		RefreshToken: refresh,
 	}, nil
 }
 

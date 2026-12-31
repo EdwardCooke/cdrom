@@ -490,6 +490,7 @@ func (s *Server) Handler() http.Handler {
 	// user/role management requires an authenticated (admin) caller. They are
 	// disabled (501) when username/password auth is not enabled.
 	mux.HandleFunc("POST /api/login", s.login)
+	mux.HandleFunc("POST /api/refresh", s.refresh)
 	mux.HandleFunc("POST /api/register", s.register)
 	// System info (F-28.4 Slice 4): unauthenticated, strictly non-secret
 	// whitelist the UI reads on load to drive show/hide decisions.
@@ -3122,6 +3123,36 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		ActorKind:  audit.ActorKindUser,
 		Details:    auditJSON(map[string]any{"roles": result.Roles}),
 	})
+	writeJSON(w, http.StatusOK, result)
+}
+
+// refreshRequest is the body of POST /api/refresh: the refresh token to
+// trade for a fresh access token.
+type refreshRequest struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
+// refresh is the silent session renewal: it trades a refresh token for a
+// fresh access token (and a rotated refresh token). Unauthenticated — the
+// refresh token IS the credential.
+func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
+	if !s.requireUserPass(w) {
+		return
+	}
+	var req refreshRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httpError(w, http.StatusBadRequest, "invalid body: %v", err)
+		return
+	}
+	if req.RefreshToken == "" {
+		httpError(w, http.StatusBadRequest, "refresh_token is required")
+		return
+	}
+	result, err := s.userpass.Refresh(r.Context(), req.RefreshToken)
+	if err != nil {
+		httpError(w, userPassStatus(err), "%s", userPassMessage(err))
+		return
+	}
 	writeJSON(w, http.StatusOK, result)
 }
 

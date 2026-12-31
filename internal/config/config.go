@@ -598,6 +598,11 @@ type OIDCProviderConfig struct {
 	// ClientID is the OIDC client ID registered with the identity provider.
 	// Required.
 	ClientID string
+	// ClientSecret is the client's secret (confidential clients only, e.g.
+	// Azure Entra apps registered as web/confidential). Sent as
+	// client_secret on the token requests; public clients (PKCE-only)
+	// leave it empty. Optional.
+	ClientSecret string
 	// RedirectURL is the absolute URL the identity provider redirects back to
 	// after the client completes the authorization flow. It is advertised in
 	// the provider's discovery document so a client (the UI or the OpenAPI
@@ -946,6 +951,10 @@ type IdPConfig struct {
 	RotateBefore time.Duration
 	// TokenLifetime is how long issued ID tokens are valid for.
 	TokenLifetime time.Duration
+	// RefreshTokenLifetime is how long a refresh token stays valid for
+	// (the UI trades it for fresh access tokens). Zero resolves to the
+	// 7-day default via EffectiveRefreshTokenLifetime.
+	RefreshTokenLifetime time.Duration
 	// CheckInterval is how often the IdP checks whether the current key needs
 	// rotating.
 	CheckInterval time.Duration
@@ -1188,6 +1197,19 @@ func (c IdPConfig) EffectiveAgentCredentialTTL() time.Duration {
 	return c.AgentCredentialTTL
 }
 
+// defaultRefreshTokenLifetime is the refresh-token horizon when
+// IdPConfig.RefreshTokenLifetime is unset.
+const defaultRefreshTokenLifetime = 7 * 24 * time.Hour
+
+// EffectiveRefreshTokenLifetime returns the configured refresh-token TTL or
+// the default.
+func (c IdPConfig) EffectiveRefreshTokenLifetime() time.Duration {
+	if c.RefreshTokenLifetime <= 0 {
+		return defaultRefreshTokenLifetime
+	}
+	return c.RefreshTokenLifetime
+}
+
 // Validate checks that the IdP configuration is sane. It is only enforced for
 // the idp binary; the values are optional and fall back to defaults.
 func (c IdPConfig) Validate() error {
@@ -1202,6 +1224,9 @@ func (c IdPConfig) Validate() error {
 	}
 	if c.TokenLifetime <= 0 {
 		return fmt.Errorf("idp: token_lifetime must be positive")
+	}
+	if c.RefreshTokenLifetime < 0 {
+		return fmt.Errorf("idp: refresh_token_lifetime must not be negative")
 	}
 	if c.CheckInterval <= 0 {
 		return fmt.Errorf("idp: check_interval must be positive")
@@ -1372,7 +1397,8 @@ func LoadWithFile(file string) (*Config, error) {
 			Issuer:        defaultIdPIssuer,
 			KeyLifetime:   90 * 24 * time.Hour,
 			RotateBefore:  14 * 24 * time.Hour,
-			TokenLifetime: time.Hour,
+			TokenLifetime:        time.Hour,
+			RefreshTokenLifetime: 7 * 24 * time.Hour,
 			CheckInterval: time.Hour,
 			// The SCIM surface (F-28.1) is disabled by default; its page
 			// bound defaults to 100 and its public base is request-derived
@@ -1534,6 +1560,7 @@ type fileConfig struct {
 		KeyLifetime   *string   `yaml:"key_lifetime"`
 		RotateBefore  *string   `yaml:"rotate_before"`
 		TokenLifetime *string   `yaml:"token_lifetime"`
+		RefreshTokenLifetime *string `yaml:"refresh_token_lifetime"`
 		CheckInterval *string   `yaml:"check_interval"`
 		Audiences     *[]string `yaml:"audiences"`
 		// AgentCredentialTTL is the deadline horizon for issued/renewed agent
@@ -1816,6 +1843,13 @@ func applyFile(cfg *Config, path string) error {
 				cfg.IdP.TokenLifetime = d
 			} else {
 				return fmt.Errorf("config: parse idp.token_lifetime %q: %w", *f.IdP.TokenLifetime, err)
+			}
+		}
+		if f.IdP.RefreshTokenLifetime != nil {
+			if d, err := time.ParseDuration(*f.IdP.RefreshTokenLifetime); err == nil {
+				cfg.IdP.RefreshTokenLifetime = d
+			} else {
+				return fmt.Errorf("config: parse idp.refresh_token_lifetime %q: %w", *f.IdP.RefreshTokenLifetime, err)
 			}
 		}
 		if f.IdP.CheckInterval != nil {
@@ -2104,6 +2138,7 @@ func applyEnv(cfg *Config) {
 		cfg.Auth.IdP.Name = "idp"
 		cfg.Auth.IdP.Issuer = envOr("CDROM_AUTH_ISSUER", cfg.Auth.IdP.Issuer)
 		cfg.Auth.IdP.ClientID = envOr("CDROM_AUTH_CLIENT_ID", cfg.Auth.IdP.ClientID)
+		cfg.Auth.IdP.ClientSecret = envOr("CDROM_AUTH_CLIENT_SECRET", cfg.Auth.IdP.ClientSecret)
 		cfg.Auth.IdP.RedirectURL = envOr("CDROM_AUTH_REDIRECT_URL", cfg.Auth.IdP.RedirectURL)
 		cfg.Auth.IdP.TokenAudience = envOr("CDROM_AUTH_TOKEN_AUDIENCE", cfg.Auth.IdP.TokenAudience)
 		cfg.Auth.IdP.SubjectClaim = envOr("CDROM_AUTH_SUBJECT_CLAIM", cfg.Auth.IdP.SubjectClaim)
@@ -2147,6 +2182,11 @@ func applyEnv(cfg *Config) {
 	if v := envOr("CDROM_IDP_TOKEN_LIFETIME", ""); v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
 			cfg.IdP.TokenLifetime = d
+		}
+	}
+	if v := envOr("CDROM_IDP_REFRESH_TOKEN_LIFETIME", ""); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			cfg.IdP.RefreshTokenLifetime = d
 		}
 	}
 	if v := envOr("CDROM_IDP_CHECK_INTERVAL", ""); v != "" {
@@ -2327,6 +2367,7 @@ type oidcProviderFileSection struct {
 	Name          *string                `yaml:"name"`
 	Issuer        *string                `yaml:"issuer"`
 	ClientID      *string                `yaml:"client_id"`
+	ClientSecret  *string                `yaml:"client_secret"`
 	RedirectURL   *string                `yaml:"redirect_url"`
 	Scopes        []string               `yaml:"scopes"`
 	TokenAudience *string                `yaml:"token_audience"`
@@ -2368,6 +2409,9 @@ func mergeOIDCProviderFromFile(dst *OIDCProviderConfig, src *oidcProviderFileSec
 	}
 	if src.ClientID != nil {
 		dst.ClientID = *src.ClientID
+	}
+	if src.ClientSecret != nil {
+		dst.ClientSecret = *src.ClientSecret
 	}
 	if src.RedirectURL != nil {
 		dst.RedirectURL = *src.RedirectURL

@@ -48,6 +48,10 @@ func (f *fakeUserPass) Login(_ context.Context, username, password string) (*Log
 	return f.loginResult, nil
 }
 
+func (f *fakeUserPass) Refresh(_ context.Context, refreshToken string) (*LoginResult, error) {
+	return &LoginResult{AccessToken: "refreshed-" + refreshToken, TokenType: "Bearer", ExpiresIn: 3600, RefreshToken: "rotated-" + refreshToken}, nil
+}
+
 func (f *fakeUserPass) Register(_ context.Context, req RegisterRequest) (*UserResult, error) {
 	f.registered = req
 	if f.registerErr != nil {
@@ -164,6 +168,26 @@ func TestAPILogin(t *testing.T) {
 	ts2 := userPassServer(t, fake2, auth.User{})
 	if code, _ := postJSONBody(t, ts2.URL+"/api/login", `{"username":"a","password":"b"}`); code != http.StatusUnauthorized {
 		t.Errorf("failed login status = %d, want 401", code)
+	}
+}
+
+// TestAPIRefresh checks that /api/refresh trades a refresh token for a
+// fresh access token.
+func TestAPIRefresh(t *testing.T) {
+	ts := userPassServer(t, &fakeUserPass{}, auth.User{})
+	code, body := postJSONBody(t, ts.URL+"/api/refresh", `{"refresh_token":"rt-1"}`)
+	if code != http.StatusOK {
+		t.Fatalf("refresh status = %d, want 200 (body %s)", code, body)
+	}
+	var out LoginResult
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if out.AccessToken != "refreshed-rt-1" || out.RefreshToken != "rotated-rt-1" {
+		t.Errorf("refresh = %+v, want refreshed-rt-1 / rotated-rt-1", out)
+	}
+	if code, _ := postJSONBody(t, ts.URL+"/api/refresh", `{}`); code != http.StatusBadRequest {
+		t.Errorf("missing token: status = %d, want 400", code)
 	}
 }
 

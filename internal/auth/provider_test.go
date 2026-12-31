@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,13 @@ type fakeIDP struct {
 	issuer string
 	key    *rsa.PrivateKey
 	kid    string
+	// lastSecret is the client_secret the last authorization_code token
+	// request carried ("" when none was sent).
+	lastSecret string
+	// azureShape makes the token endpoint return an Azure-shaped pair: a
+	// v1.0 access token (Graph audience, no roles) and a v2.0 id_token
+	// (client audience, roles claim).
+	azureShape bool
 }
 
 func newFakeIDP(t *testing.T) *fakeIDP {
@@ -58,6 +66,59 @@ func newFakeIDP(t *testing.T) *fakeIDP {
 	})
 	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
+		if r.FormValue("grant_type") == "authorization_code" && r.FormValue("client_secret") != "" {
+			idp.lastSecret = r.FormValue("client_secret")
+		}
+		if r.FormValue("grant_type") == "refresh_token" {
+			claims := map[string]any{
+				"iss":       idp.issuer,
+				"sub":       "test-user",
+				"aud":       r.FormValue("client_id"),
+				"exp":       time.Now().Add(time.Hour).Unix(),
+				"iat":       time.Now().Unix(),
+				"name":      "Test User",
+				"email":     "test@example.com",
+				"refreshed": true,
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"access_token":  signJWT(t, key, kid, claims),
+				"id_token":      signJWT(t, key, kid, claims),
+				"token_type":    "Bearer",
+				"expires_in":    3600,
+				"refresh_token": "rt-rotated",
+			})
+			return
+		}
+		if idp.azureShape {
+			accessClaims := map[string]any{
+				"iss":   idp.issuer,
+				"sub":   "test-user",
+				"aud":   "00000003-0000-0000-c000-000000000000",
+				"exp":   time.Now().Add(time.Hour).Unix(),
+				"iat":   time.Now().Unix(),
+				"typ":   "Bearer",
+				"name":  "Test User",
+				"email": "test@example.com",
+			}
+			idClaims := map[string]any{
+				"iss":   idp.issuer,
+				"sub":   "test-user",
+				"aud":   r.FormValue("client_id"),
+				"exp":   time.Now().Add(time.Hour).Unix(),
+				"iat":   time.Now().Unix(),
+				"name":  "Test User",
+				"email": "test@example.com",
+				"roles": []string{"operators"},
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"access_token": signJWT(t, key, kid, accessClaims),
+				"id_token":     signJWT(t, key, kid, idClaims),
+				"token_type":   "Bearer",
+			})
+			return
+		}
 		claims := map[string]any{
 			"iss":   idp.issuer,
 			"sub":   "test-user",
@@ -504,6 +565,88 @@ func TestServeExchange(t *testing.T) {
 	}
 	if rec := post(`{"provider":"nope","code":"abc","code_verifier":"v"}`); rec.Code != http.StatusNotFound {
 		t.Errorf("unknown provider: status = %d, want 404", rec.Code)
+	}
+}
+
+// TestServeRefresh verifies the POST /api/auth/refresh handler trades a
+// refresh token for a fresh token set (and rejects a missing token).
+func TestServeRefresh(t *testing.T) {
+	idp := newFakeIDP(t)
+	a, err := New(context.Background(), testAuthConfig(idp))
+	if err != nil {
+		t.Fatalf("auth.New: %v", err)
+	}
+	post := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		a.ServeRefresh(rec, httptest.NewRequest(http.MethodPost, "/api/auth/refresh", strings.NewReader(body)))
+		return rec
+	}
+	rec := post(`{"provider":"idp","refresh_token":"rt-1"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	var set TokenSet
+	if err := json.NewDecoder(rec.Body).Decode(&set); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if set.AccessToken == "" || set.RefreshToken != "rt-rotated" {
+		t.Errorf("set = %+v, want access token + rotated refresh token", set)
+	}
+	if rec := post(`{"provider":"idp"}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("missing token: status = %d, want 400", rec.Code)
+	}
+}
+
+// TestExchangeSendsClientSecret verifies a configured client_secret rides
+// on the token request (confidential clients, e.g. Azure Entra apps).
+func TestExchangeSendsClientSecret(t *testing.T) {
+	idp := newFakeIDP(t)
+	cfg := testAuthConfig(idp)
+	cfg.IdP.ClientSecret = "shh"
+	p, err := NewProvider(context.Background(), cfg.IdP)
+	if err != nil {
+		t.Fatalf("NewProvider: %v", err)
+	}
+	if _, err := p.ExchangeCallback(context.Background(), "code", "verifier"); err != nil {
+		t.Fatalf("ExchangeCallback: %v", err)
+	}
+	if idp.lastSecret != "shh" {
+		t.Errorf("client_secret sent = %q, want shh", idp.lastSecret)
+	}
+}
+
+// TestExchangePrefersIDTokenForAzureShape verifies an Azure-shaped token
+// response (access token with a Graph audience, id_token with the app's
+// roles) yields the id_token as the Bearer token, so the roles claim
+// reaches the API.
+func TestExchangePrefersIDTokenForAzureShape(t *testing.T) {
+	idp := newFakeIDP(t)
+	idp.azureShape = true
+	cfg := testAuthConfig(idp)
+	cfg.IdP.Roles = config.RolesConfig{
+		RoleClaim:    "roles",
+		RoleMappings: map[string]string{"operators": "operator"},
+	}
+	p, err := NewProvider(context.Background(), cfg.IdP)
+	if err != nil {
+		t.Fatalf("NewProvider: %v", err)
+	}
+	set, err := p.ExchangeCallback(context.Background(), "code", "verifier")
+	if err != nil {
+		t.Fatalf("ExchangeCallback: %v", err)
+	}
+	if set.AccessToken != set.IDToken {
+		t.Errorf("AccessToken != IDToken, want the id_token as the Bearer token")
+	}
+	// And the Bearer token verifies and maps roles.
+	req := httptest.NewRequest(http.MethodGet, "/api/pipelines", nil)
+	req.Header.Set("Authorization", "Bearer "+set.AccessToken)
+	user, err := p.UserFromRequest(req)
+	if err != nil {
+		t.Fatalf("UserFromRequest: %v", err)
+	}
+	if !slices.Contains(user.Roles, "operator") {
+		t.Errorf("user roles = %v, want to include operator (mapped from the roles claim)", user.Roles)
 	}
 }
 
