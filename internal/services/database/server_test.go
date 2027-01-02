@@ -2187,7 +2187,7 @@ func TestIDPUsers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateUser: %v", err)
 	}
-	if created.GetId() == "" {
+	if created.GetId() <= 0 {
 		t.Fatal("created user has no ID")
 	}
 	if created.GetUsername() != "ada" {
@@ -2207,7 +2207,7 @@ func TestIDPUsers(t *testing.T) {
 		t.Fatalf("GetIDPUser by username: %v", err)
 	}
 	if byUsername.GetId() != id {
-		t.Errorf("by username id = %q, want %q", byUsername.GetId(), id)
+		t.Errorf("by username id = %d, want %d", byUsername.GetId(), id)
 	}
 
 	// Get by ID.
@@ -2264,7 +2264,7 @@ func TestIDPUsers(t *testing.T) {
 		t.Fatalf("GetIDPUser by external_id: %v", err)
 	}
 	if byExt.GetId() != extUpdated.GetId() {
-		t.Errorf("by external_id id = %q, want %q", byExt.GetId(), extUpdated.GetId())
+		t.Errorf("by external_id id = %d, want %d", byExt.GetId(), extUpdated.GetId())
 	}
 
 	// Upsert on username: creating with the same username updates the
@@ -2294,7 +2294,7 @@ func TestIDPUsers(t *testing.T) {
 	if again, err := client.DeleteIDPUser(ctx, &dbpb.DeleteIDPUserRequest{Id: id}); err != nil {
 		t.Errorf("re-delete = %v, want idempotent success", err)
 	} else if again.GetId() != id || again.GetDeletedAt() == nil {
-		t.Errorf("re-delete row = id:%q tombstone:nil?, want the tombstoned original", again.GetId())
+		t.Errorf("re-delete row = id:%d tombstone:nil?, want the tombstoned original", again.GetId())
 	}
 }
 
@@ -2327,11 +2327,11 @@ func TestAPIKeys(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateAPIKey: %v", err)
 	}
-	if created.GetId() == "" {
+	if created.GetId() <= 0 {
 		t.Fatal("created key has no ID")
 	}
 	if created.GetOwnerId() != ownerID {
-		t.Errorf("owner = %q, want %q", created.GetOwnerId(), ownerID)
+		t.Errorf("owner = %d, want %d", created.GetOwnerId(), ownerID)
 	}
 	if created.GetKeyHash() != "hash-1" {
 		t.Errorf("hash = %q, want hash-1", created.GetKeyHash())
@@ -2343,7 +2343,7 @@ func TestAPIKeys(t *testing.T) {
 
 	// Creating a key for a missing owner is InvalidArgument.
 	if _, err := client.CreateAPIKey(ctx, &dbpb.CreateIDPAPIKeyRequest{
-		Key: &dbpb.IDPAPIKey{OwnerId: "999999", KeyHash: "h"},
+		Key: &dbpb.IDPAPIKey{OwnerId: 999999, KeyHash: "h"},
 	}); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("create for missing owner = %v, want InvalidArgument", err)
 	}
@@ -2358,7 +2358,7 @@ func TestAPIKeys(t *testing.T) {
 	}
 
 	// A missing key is NotFound.
-	if _, err := client.GetAPIKey(ctx, &dbpb.GetIDPAPIKeyRequest{Id: "424242"}); status.Code(err) != codes.NotFound {
+	if _, err := client.GetAPIKey(ctx, &dbpb.GetIDPAPIKeyRequest{Id: 424242}); status.Code(err) != codes.NotFound {
 		t.Errorf("get missing = %v, want NotFound", err)
 	}
 
@@ -2472,7 +2472,7 @@ func TestAPIKeys(t *testing.T) {
 		t.Errorf("locked until = %v, want absent (cleared)", ts.AsTime())
 	}
 	// Resetting a missing user is NotFound.
-	if _, err := client.ResetAPIKeyLockout(ctx, &dbpb.ResetIDPAPIKeyLockoutRequest{UserId: "424242"}); status.Code(err) != codes.NotFound {
+	if _, err := client.ResetAPIKeyLockout(ctx, &dbpb.ResetIDPAPIKeyLockoutRequest{UserId: 424242}); status.Code(err) != codes.NotFound {
 		t.Errorf("reset missing user = %v, want NotFound", err)
 	}
 
@@ -3181,7 +3181,7 @@ func TestUpdateRunRetargetMovesPendingJobs(t *testing.T) {
 	}
 	for _, job := range after.GetJobs() {
 		if job.GetEnvironment() != "retarget-env" {
-			t.Errorf("instance %d environment = %q, want retarget-env", job.GetId(), job.GetEnvironment())
+			t.Errorf("instance %d environment = %s, want retarget-env", job.GetId(), job.GetEnvironment())
 		}
 	}
 
@@ -3213,7 +3213,7 @@ func TestUpdateRunRetargetMovesPendingJobs(t *testing.T) {
 			wantEnv = "prod-ish"
 		}
 		if job.GetEnvironment() != wantEnv {
-			t.Errorf("instance %d (%s) environment = %q, want %q", job.GetId(), job.GetKey(), job.GetEnvironment(), wantEnv)
+			t.Errorf("instance %d (%s) environment = %s, want %s", job.GetId(), job.GetKey(), job.GetEnvironment(), wantEnv)
 		}
 	}
 	// An unknown ENVIRONMENT in the per-key map is rejected too.

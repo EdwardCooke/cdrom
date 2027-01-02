@@ -297,6 +297,9 @@ func main() {
 	// OIDC/API-key/service-account switches (managers reach it with a normal
 	// UI credential holding the scim-keys.* permissions).
 	apiServer.SetScimKeyClient(api.NewScimKeyClient(clients.Database, idpClient))
+	// SCIM mapping groups (F-28.5): named group→role translation sets
+	// attached to SCIM keys; data plane over the Database service.
+	apiServer.SetScimMappingGroupClient(api.NewScimMappingGroupClient(clients.Database))
 
 	// System info (F-28.4 Slice 4): the API's GET /api/system/info reads the
 	// IdP's enablement flags through DescribeSystem (lazy dial — a down IdP

@@ -4,6 +4,8 @@ import {TrashIcon} from '@primer/octicons-react';
 import {apiFetch} from '../lib/session';
 import {navigate} from '../lib/router';
 import {usePermissions} from '../lib/permissions';
+import {SelectPicker} from '../components/SelectPicker';
+import {mappingId, mappingName} from './ScimMappings';
 import {
   PERM_DELETE, PERM_EDIT, PERM_REINSTATE, PERM_REVOKE, PERM_VIEW,
   formatDate, fromLocalInput, jsonOrThrow, keyCreatedAt, keyCreatedBy,
@@ -12,9 +14,18 @@ import {
 } from './ScimKeys';
 
 // The SCIM key DETAIL page (F-28.2): one key's metadata (editable
-// description / expiration), its lifecycle facts, and the Danger zone —
-// revoke / reinstate / delete, each behind a confirmation dialog. Reached
-// from the SCIM list at /auth/scim/<id>.
+// description / expiration / mapping-set attachment), its lifecycle facts,
+// and the Danger zone — revoke / reinstate / delete, each behind a
+// confirmation dialog. Reached from the SCIM list at /auth/scim/<id>.
+
+// The API marshals protobuf messages with encoding/json, so proto fields
+// arrive in their Go struct form (PascalCase); read either casing.
+function field(object, ...names) {
+  for (const name of names) {
+    if (object && object[name] !== undefined && object[name] !== null) return object[name];
+  }
+  return undefined;
+}
 
 function DangerCard({title, text, label, busyLabel, busy, variant, leadingVisual, onClick}) {
   return (
@@ -59,6 +70,8 @@ export default function ScimKeyDetail({id}) {
   const [loadError, setLoadError] = useState('');
   const [description, setDescription] = useState('');
   const [expiresLocal, setExpiresLocal] = useState('');
+  const [mappingGroupId, setMappingGroupId] = useState(0);
+  const [mappings, setMappings] = useState([]);
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -72,12 +85,22 @@ export default function ScimKeyDetail({id}) {
         setScimKey(data);
         setDescription(keyDescription(data));
         setExpiresLocal(toLocalInput(keyExpiresAt(data)));
+        setMappingGroupId(Number(field(data, 'mapping_group_id', 'mappingGroupId', 'MappingGroupId')) || 0);
       })
       .catch(reason => {
         if (reason.name !== 'AbortError') setLoadError(reason.message);
       });
     return () => controller.abort();
   }, [id]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    apiFetch('/api/scim/mappings', {signal: controller.signal})
+      .then(jsonOrThrow)
+      .then(data => setMappings(Array.isArray(data) ? data : []))
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   async function saveMetadata(event) {
     event.preventDefault();
@@ -100,7 +123,7 @@ export default function ScimKeyDetail({id}) {
       return;
     }
     try {
-      const body = {description: description.trim(), expiresAt};
+      const body = {description: description.trim(), expiresAt, mappingGroupId: mappingGroupId || null};
       setScimKey(await jsonOrThrow(await apiFetch(`/api/scim/keys/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         headers: {'Content-Type': 'application/json'},
@@ -214,6 +237,21 @@ export default function ScimKeyDetail({id}) {
             disabled={!editable}
             required
           />
+        </div>
+        <div className="field">
+          <label htmlFor="scim-key-detail-mapping">Mapping set <span className="optional">(optional)</span></label>
+          <SelectPicker
+            id="scim-key-detail-mapping"
+            value={mappingGroupId}
+            onChange={event => setMappingGroupId(Number(event.target.value) || 0)}
+            disabled={!editable}
+            options={[
+              {value: 0, label: 'None — group names become role names'},
+              ...mappings.map(mapping => ({value: Number(mappingId(mapping)), label: mappingName(mapping) || '(unnamed)'})),
+            ]}
+            placeholder="None — group names become role names"
+          />
+          <span className="field-hint">Attach a mapping set to translate this connector&apos;s group names into roles. None = group names are used as role names directly.</span>
         </div>
         <div className="field">
           <label htmlFor="scim-key-detail-expires">Expiration <span className="optional">(optional)</span></label>

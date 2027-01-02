@@ -119,6 +119,12 @@ const (
 	PermScimKeysRevoke    = "scim-keys.can-revoke"
 	PermScimKeysReinstate = "scim-keys.can-reinstate"
 	PermScimKeysDelete    = "scim-keys.can-delete"
+	// SCIM mapping-group management (F-28.5): named group→role translation
+	// sets attached to SCIM keys. Platform-wide, denied by default.
+	PermScimMappingsView   = "scim-mappings.can-view"
+	PermScimMappingsCreate = "scim-mappings.can-create"
+	PermScimMappingsEdit   = "scim-mappings.can-edit"
+	PermScimMappingsDelete = "scim-mappings.can-delete"
 )
 
 // AllPermissions is the complete catalog of permissions the platform knows
@@ -175,6 +181,10 @@ var AllPermissions = []string{
 	PermScimKeysRevoke,
 	PermScimKeysReinstate,
 	PermScimKeysDelete,
+	PermScimMappingsView,
+	PermScimMappingsCreate,
+	PermScimMappingsEdit,
+	PermScimMappingsDelete,
 }
 
 // permissionCatalog is the set of known permission names, used to validate a

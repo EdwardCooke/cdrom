@@ -51,7 +51,7 @@ func (s *Server) SetGroupDetailsService(d groupDetailsService) {
 // names, no secrets). Rendered from the IdP's proto so the wire contract is
 // insulated from proto reshuffles.
 type groupDetailDTO struct {
-	ID           string              `json:"id"`
+	ID           int64               `json:"id"`
 	DisplayName  string              `json:"display_name"`
 	Description  string              `json:"description"`
 	ExternalID   string              `json:"external_id,omitempty"`
@@ -145,7 +145,11 @@ func (s *Server) getGroup(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusServiceUnavailable, "the identity provider is not reachable")
 		return
 	}
-	id := r.PathValue("id")
+	id, perr := parsePathID(r.PathValue("id"))
+	if perr != nil {
+		httpError(w, http.StatusBadRequest, "group id is required")
+		return
+	}
 	resp, err := s.groupSvc.GetGroupDetails(r.Context(), &idppb.GetGroupDetailsRequest{Id: id})
 	if err != nil {
 		s.writeGroupBridgeError(w, err)

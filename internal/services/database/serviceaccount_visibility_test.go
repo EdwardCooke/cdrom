@@ -15,7 +15,7 @@ func TestServiceAccountListingVisibility(t *testing.T) {
 	client := startServer(t)
 	ctx := context.Background()
 
-	newAccount := func(login string) string {
+	newAccount := func(login string) int64 {
 		t.Helper()
 		acc, err := client.CreateServiceAccount(ctx, &dbpb.CreateServiceAccountRequest{
 			Account: &dbpb.ServiceAccount{LoginName: login, DisplayName: login, CreatedBy: "test"},
@@ -82,6 +82,6 @@ func TestServiceAccountListingVisibility(t *testing.T) {
 		t.Fatalf("second DeleteServiceAccount (idempotency): %v", err)
 	}
 	if again.GetId() != ghost {
-		t.Errorf("second delete returned %q, want %q", again.GetId(), ghost)
+		t.Errorf("second delete returned %d, want %d", again.GetId(), ghost)
 	}
 }

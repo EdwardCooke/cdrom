@@ -35,9 +35,9 @@ type fakeUserPass struct {
 	loginUsername, loginPassword string
 	registered                   RegisterRequest
 	created                      RegisterRequest
-	updatedID                    string
+	updatedID                    int64
 	updated                      UpdateUserRequest
-	deletedID                    string
+	deletedID                    int64
 }
 
 func (f *fakeUserPass) Login(_ context.Context, username, password string) (*LoginResult, error) {
@@ -84,7 +84,7 @@ func (f *fakeUserPass) CreateUser(_ context.Context, req RegisterRequest) (*User
 	return f.createResult, nil
 }
 
-func (f *fakeUserPass) UpdateUser(_ context.Context, id string, req UpdateUserRequest) (*UserResult, error) {
+func (f *fakeUserPass) UpdateUser(_ context.Context, id int64, req UpdateUserRequest) (*UserResult, error) {
 	f.updatedID, f.updated = id, req
 	if f.updateErr != nil {
 		return nil, f.updateErr
@@ -92,7 +92,7 @@ func (f *fakeUserPass) UpdateUser(_ context.Context, id string, req UpdateUserRe
 	return f.updateResult, nil
 }
 
-func (f *fakeUserPass) DeleteUser(_ context.Context, id string) error {
+func (f *fakeUserPass) DeleteUser(_ context.Context, id int64) error {
 	f.deletedID = id
 	return f.deleteErr
 }
@@ -262,23 +262,23 @@ func TestAPIUserManagement(t *testing.T) {
 	// An admin can update a user's roles.
 	fake2 := &fakeUserPass{updateResult: &UserResult{ID: "u2", Roles: []string{"admin"}}}
 	tsUpdate := userPassServer(t, fake2, admin)
-	code, _ = doRequest(t, http.MethodPut, tsUpdate.URL+"/api/users/u2", `{"roles":["admin"]}`)
+	code, _ = doRequest(t, http.MethodPut, tsUpdate.URL+"/api/users/2", `{"roles":["admin"]}`)
 	if code != http.StatusOK {
 		t.Fatalf("admin update status = %d, want 200", code)
 	}
-	if fake2.updatedID != "u2" || !hasRoleStr(fake2.updated.Roles, "admin") {
-		t.Errorf("forwarded update = %q %+v, want u2 [admin]", fake2.updatedID, fake2.updated)
+	if fake2.updatedID != 2 || !hasRoleStr(fake2.updated.Roles, "admin") {
+		t.Errorf("forwarded update = %d %+v, want 2 [admin]", fake2.updatedID, fake2.updated)
 	}
 
 	// An admin can delete a user.
 	fake3 := &fakeUserPass{}
 	tsDelete := userPassServer(t, fake3, admin)
-	code, _ = doRequest(t, http.MethodDelete, tsDelete.URL+"/api/users/u2", "")
+	code, _ = doRequest(t, http.MethodDelete, tsDelete.URL+"/api/users/2", "")
 	if code != http.StatusOK {
 		t.Fatalf("admin delete status = %d, want 200", code)
 	}
-	if fake3.deletedID != "u2" {
-		t.Errorf("forwarded delete = %q, want u2", fake3.deletedID)
+	if fake3.deletedID != 2 {
+		t.Errorf("forwarded delete = %d, want 2", fake3.deletedID)
 	}
 }
 
@@ -427,7 +427,7 @@ func TestAPIUpdateProvisionedPasswordRefusal(t *testing.T) {
 		updateErr: &userPassError{code: codes.FailedPrecondition, msg: "cannot set a password on a provisioned user; it is managed by the identity provider"},
 	}
 	ts := userPassServer(t, fake, admin)
-	code, body := doRequest(t, http.MethodPut, ts.URL+"/api/users/uprov", `{"password":"snatched"}`)
+	code, body := doRequest(t, http.MethodPut, ts.URL+"/api/users/7", `{"password":"snatched"}`)
 	if code != http.StatusConflict {
 		t.Fatalf("password update status = %d, want 409 (body %s)", code, body)
 	}
@@ -437,7 +437,7 @@ func TestAPIUpdateProvisionedPasswordRefusal(t *testing.T) {
 
 	okFake := &fakeUserPass{updateResult: &UserResult{ID: "uprof", FirstName: "New"}}
 	tsOk := userPassServer(t, okFake, admin)
-	code, _ = doRequest(t, http.MethodPut, tsOk.URL+"/api/users/uprof", `{"first_name":"New"}`)
+	code, _ = doRequest(t, http.MethodPut, tsOk.URL+"/api/users/8", `{"first_name":"New"}`)
 	if code != http.StatusOK {
 		t.Fatalf("profile update status = %d, want 200", code)
 	}
@@ -449,7 +449,7 @@ func TestAPIDeprovisionResponseShape(t *testing.T) {
 	admin := auth.User{Subject: "admin-1", Roles: []string{"admin"}}
 	fake := &fakeUserPass{}
 	ts := userPassServer(t, fake, admin)
-	code, body := doRequest(t, http.MethodDelete, ts.URL+"/api/users/udead", "")
+	code, body := doRequest(t, http.MethodDelete, ts.URL+"/api/users/9", "")
 	if code != http.StatusOK {
 		t.Fatalf("delete status = %d, want 200", code)
 	}

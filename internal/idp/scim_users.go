@@ -238,7 +238,7 @@ func splitCompactName(full string) (string, string) {
 func (s *Server) scimUserDoc(r *http.Request, u *User) map[string]any {
 	doc := map[string]any{
 		"schemas":  []string{scimSchemaUser},
-		"id":       u.ID,
+		"id":       strconv.FormatInt(u.ID, 10),
 		"userName": u.Username,
 		"name":     map[string]any{"givenName": u.FirstName, "familyName": u.LastName},
 		"active":   u.Active,
@@ -251,7 +251,7 @@ func (s *Server) scimUserDoc(r *http.Request, u *User) map[string]any {
 	}
 	meta := map[string]any{
 		"resourceType": scimRTUser,
-		"location":     s.scimLocation(r, "/Users/"+u.ID),
+		"location":     s.scimLocation(r, "/Users/"+strconv.FormatInt(u.ID, 10)),
 	}
 	if !u.CreatedAt.IsZero() {
 		meta["created"] = u.CreatedAt.UTC().Format(time.RFC3339)
@@ -669,8 +669,8 @@ func (s *Server) handleSCIMUsersCreate(w http.ResponseWriter, r *http.Request) {
 		// derivation; unknown references are logged + ignored.
 		s.scimEnsureEmbeddedGroups(r, user.Username, payload.EmbeddedGroups)
 		s.finishSCIMOp(r, "provision", "success")
-		s.auditSCIMOp(r, "provision", user.ID, user.Username, nil, user)
-		w.Header().Set("Location", s.scimLocation(r, "/Users/"+user.ID))
+		s.auditSCIMOp(r, "provision", strconv.FormatInt(user.ID, 10), user.Username, nil, user)
+		w.Header().Set("Location", s.scimLocation(r, "/Users/"+strconv.FormatInt(user.ID, 10)))
 		s.scimWrite(w, r, http.StatusCreated, s.scimUserDoc(r, user))
 
 	case matched.DeletedAt != nil:
@@ -697,7 +697,7 @@ func (s *Server) handleSCIMUsersCreate(w http.ResponseWriter, r *http.Request) {
 		// the gap-fill heals it).
 		s.scimEnsureEmbeddedGroups(r, repopulated.Username, payload.EmbeddedGroups)
 		s.finishSCIMOp(r, "reprovision", "success")
-		s.auditSCIMOp(r, "reprovision", repopulated.ID, repopulated.Username, matched, repopulated)
+		s.auditSCIMOp(r, "reprovision", strconv.FormatInt(repopulated.ID, 10), repopulated.Username, matched, repopulated)
 		s.scimWrite(w, r, http.StatusOK, s.scimUserDoc(r, repopulated))
 
 	case payload.ExternalID != "" && matched.ExternalID == payload.ExternalID:
@@ -716,7 +716,7 @@ func (s *Server) handleSCIMUsersCreate(w http.ResponseWriter, r *http.Request) {
 		// group references too (best-effort supplements, as everywhere).
 		s.scimEnsureEmbeddedGroups(r, refreshed.Username, payload.EmbeddedGroups)
 		s.finishSCIMOp(r, "update", "success")
-		s.auditSCIMOp(r, "update", refreshed.ID, refreshed.Username, matched, refreshed)
+		s.auditSCIMOp(r, "update", strconv.FormatInt(refreshed.ID, 10), refreshed.Username, matched, refreshed)
 		s.scimWrite(w, r, http.StatusOK, s.scimUserDoc(r, refreshed))
 
 	default:
@@ -732,7 +732,7 @@ func (s *Server) handleSCIMUsersCreate(w http.ResponseWriter, r *http.Request) {
 // DEFINITE REPLACE (ReplaceProfile): names/email/username set to the posted
 // values (blanks clear), roles set to the GIVEN set (typically the row's
 // current roles — preservation), active set to the desired state.
-func (s *Server) definiteProfile(ctx context.Context, store UserStore, id string, p *scimUserPayload, roles []string, desiredActive bool) (*User, error) {
+func (s *Server) definiteProfile(ctx context.Context, store UserStore, id int64, p *scimUserPayload, roles []string, desiredActive bool) (*User, error) {
 	active := desiredActive
 	_, err := store.ReplaceProfile(ctx, &ProfileReplacement{
 		ID:             id,
@@ -777,14 +777,21 @@ func (s *Server) loadSCIMUser(w http.ResponseWriter, r *http.Request) (*User, bo
 		s.scimErrTyped(w, r, http.StatusServiceUnavailable, "", "the user directory is not configured")
 		return nil, false
 	}
-	id := r.PathValue("id")
+	idRaw := r.PathValue("id")
+	id, err := strconv.ParseInt(idRaw, 10, 64)
+	if err != nil {
+		// The id space is numeric: anything else is simply unknown.
+		s.logger.Error("scim: user not found in SCIM processing", "id", idRaw, "err", "NotFound")
+		s.scimErrTyped(w, r, http.StatusNotFound, scimTypeNotFound, "no user with id "+strconv.Quote(idRaw))
+		return nil, false
+	}
 	u, err := store.GetByID(r.Context(), id, false)
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
-			s.logger.Error("scim: user not found in SCIM processing", "id", id, "err", "NotFound")
-			s.scimErrTyped(w, r, http.StatusNotFound, scimTypeNotFound, "no user with id "+strconv.Quote(id))
+			s.logger.Error("scim: user not found in SCIM processing", "id", idRaw, "err", "NotFound")
+			s.scimErrTyped(w, r, http.StatusNotFound, scimTypeNotFound, "no user with id "+strconv.Quote(idRaw))
 		} else {
-			s.logger.Error("scim: error loading user in SCIM processing", "id", id, "err", err.Error())
+			s.logger.Error("scim: error loading user in SCIM processing", "id", idRaw, "err", err.Error())
 			s.scimErrTyped(w, r, http.StatusInternalServerError, "", "loading the user failed")
 		}
 		return nil, false
@@ -857,7 +864,7 @@ func (s *Server) handleSCIMUserPut(w http.ResponseWriter, r *http.Request) {
 	s.scimEnsureEmbeddedGroups(r, refreshed.Username, payload.EmbeddedGroups)
 	op := scimTransitionOp(prevActive, refreshed.Active)
 	s.finishSCIMOp(r, op, "success")
-	s.auditSCIMOp(r, op, refreshed.ID, refreshed.Username, current, refreshed)
+	s.auditSCIMOp(r, op, strconv.FormatInt(refreshed.ID, 10), refreshed.Username, current, refreshed)
 	s.scimWrite(w, r, http.StatusOK, s.scimUserDoc(r, refreshed))
 }
 
@@ -957,7 +964,7 @@ func (s *Server) handleSCIMUserPatch(w http.ResponseWriter, r *http.Request) {
 	s.scimEnsureEmbeddedGroups(r, refreshed.Username, work.EmbeddedGroups)
 	op := scimTransitionOp(prevActive, refreshed.Active)
 	s.finishSCIMOp(r, op, "success")
-	s.auditSCIMOp(r, op, refreshed.ID, refreshed.Username, current, refreshed)
+	s.auditSCIMOp(r, op, strconv.FormatInt(refreshed.ID, 10), refreshed.Username, current, refreshed)
 	s.scimWrite(w, r, http.StatusOK, s.scimUserDoc(r, refreshed))
 }
 
@@ -1111,6 +1118,6 @@ func (s *Server) handleSCIMUserDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.finishSCIMOp(r, "deprovision", "success")
-	s.auditSCIMOp(r, "deprovision", current.ID, current.Username, current, nil)
+	s.auditSCIMOp(r, "deprovision", strconv.FormatInt(current.ID, 10), current.Username, current, nil)
 	w.WriteHeader(http.StatusNoContent)
 }

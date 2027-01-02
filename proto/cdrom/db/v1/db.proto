@@ -545,6 +545,17 @@ service Database {
   // periodic sweep.
   rpc PruneScimKeys(PruneScimKeysRequest) returns (PruneScimKeysResponse);
 
+  // SCIM mapping groups (F-28.5): named, data-driven translation tables
+  // from incoming SCIM group displayNames to Cdrom roles. A SCIM key OPTIONALLY attaches to one set
+  // (ScimKey.mapping_group_id); an unattached key uses group names as role
+  // names directly. Sets are replaced wholesale on update (the entry list
+  // is the whole truth); deleting a set detaches its keys.
+  rpc CreateScimMappingGroup(CreateScimMappingGroupRequest) returns (ScimMappingGroup);
+  rpc GetScimMappingGroup(GetScimMappingGroupRequest) returns (ScimMappingGroup);
+  rpc ListScimMappingGroups(ListScimMappingGroupsRequest) returns (ListScimMappingGroupsResponse);
+  rpc UpdateScimMappingGroup(UpdateScimMappingGroupRequest) returns (ScimMappingGroup);
+  rpc DeleteScimMappingGroup(DeleteScimMappingGroupRequest) returns (ScimMappingGroup);
+
   // Secrets (F-12). NextSecretNonce returns the next value of the named
   // secret-nonce counter and atomically increments it. The counter is what
   // keeps the AES-GCM nonces unique across every API replica (they all share
@@ -3631,7 +3642,7 @@ message PruneIDPAuthCodesRequest {
 // user's tokens so the API can enforce role-based access.
 message IDPUser {
   // id is the user's stable identifier (the token's subject).
-  string id = 1;
+  int64 id = 1;
   string first_name = 2;
   string last_name = 3;
   // email is the user's OPTIONAL electronic-mail address (F-28.4): purely
@@ -3705,7 +3716,7 @@ message CreateIDPUserRequest {
 // reported NotFound (F-28.3).
 message GetIDPUserRequest {
   // id is the user's stable identifier (numeric, decimal string).
-  string id = 1;
+  int64 id = 1;
   // username is the user's unique login identifier.
   string username = 2;
   // include_deleted, when true, returns a tombstoned (deprovisioned) user
@@ -3784,7 +3795,7 @@ message UpdateIDPUserRequest {
 // credentials, and the lockout state.
 message ReplaceIDPUserProfileRequest {
   // id is the user's stable identifier (addressed by id, as UpdateIDPUser).
-  string id = 1;
+  int64 id = 1;
   string first_name = 2;
   string last_name = 3;
   string email = 4;
@@ -3800,19 +3811,19 @@ message ReplaceIDPUserProfileRequest {
 }
 
 message DeleteIDPUserRequest {
-  string id = 1;
+  int64 id = 1;
 }
 
 // UserStateChangeRequest addresses a user by id for the lifecycle state RPCs
 // (ActivateIDPUser, DeactivateIDPUser, ReactivateIDPUser).
 message UserStateChangeRequest {
-  string id = 1;
+  int64 id = 1;
 }
 
 // ExpireTemporaryPasswordRequest addresses a user by id for the temporal-
 // credential expiry (F-28.3 break-glass hygiene).
 message ExpireTemporaryPasswordRequest {
-  string id = 1;
+  int64 id = 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -3825,9 +3836,9 @@ message ExpireTemporaryPasswordRequest {
 message IDPAPIKey {
   // id is the key's stable identifier (the database's auto-increment primary
   // key, rendered as a string on the wire).
-  string id = 1;
+  int64 id = 1;
   // owner_id is the user (IDPUser.id) the key belongs to.
-  string owner_id = 2;
+  int64 owner_id = 2;
   // description is a human-readable label for the key.
   string description = 3;
   // key_hash is the Argon2ID encoding of the key's plaintext (PHC format;
@@ -3858,14 +3869,14 @@ message CreateIDPAPIKeyRequest {
 
 message GetIDPAPIKeyRequest {
   // id is the key's identifier.
-  string id = 1;
+  int64 id = 1;
 }
 
 // ListIDPAPIKeysRequest lists API keys. When owner_id is set only that
 // user's keys are returned; when empty, all keys are returned (used by an
 // admin to list every key in the system).
 message ListIDPAPIKeysRequest {
-  string owner_id = 1;
+  int64 owner_id = 1;
 }
 
 message ListIDPAPIKeysResponse {
@@ -3898,13 +3909,13 @@ message UpdateIDPAPIKeyRequest {
 // plaintext); the previous secret stops working. The key's id, description,
 // expiration, and pipeline scope are unchanged.
 message RotateIDPAPIKeyRequest {
-  string id = 1;
+  int64 id = 1;
   string key_hash = 2;
   string key_prefix = 3;
 }
 
 message DeleteIDPAPIKeyRequest {
-  string id = 1;
+  int64 id = 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -4006,7 +4017,7 @@ message MarkAgentCredentialSeenRequest {
 // clear it (WRITE NULL).
 message AdjustAPIKeyLockoutRequest {
   // user_id is the owner's identifier.
-  string user_id = 1;
+  int64 user_id = 1;
   // failed_delta is added to the owner's current failure counter (negative
   // to clear it on a successful verification).
   int32 failed_delta = 2;
@@ -4019,7 +4030,7 @@ message AdjustAPIKeyLockoutRequest {
 // failed counter and the lockout instant).
 message ResetIDPAPIKeyLockoutRequest {
   // user_id is the user's identifier.
-  string user_id = 1;
+  int64 user_id = 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -4033,9 +4044,9 @@ message ResetIDPAPIKeyLockoutRequest {
 message ServiceAccountKey {
   // id is the slot's stable identifier (the database's auto-increment primary
   // key, rendered as a string on the wire).
-  string id = 1;
+  int64 id = 1;
   // service_account_id is the account the slot belongs to.
-  string service_account_id = 2;
+  int64 service_account_id = 2;
   // slot is the slot number (1 or 2).
   int32 slot = 3;
   // key_hash is the Argon2ID encoding of the key's plaintext (PHC format;
@@ -4058,7 +4069,7 @@ message ServiceAccountKey {
 message ServiceAccount {
   // id is the account's stable identifier (the database's auto-increment
   // primary key, rendered as a string on the wire).
-  string id = 1;
+  int64 id = 1;
   // login_name is the account's unique, immutable login identifier (the
   // identity a client presents in `Bearer <login-name>:cdrom-sa-…`).
   string login_name = 2;
@@ -4111,7 +4122,7 @@ message CreateServiceAccountRequest {
 
 message GetServiceAccountRequest {
   // id is the account's identifier; when empty, login_name is used.
-  string id = 1;
+  int64 id = 1;
   // login_name is the account's login identifier (used when id is empty).
   string login_name = 2;
   // include_deleted, when true, returns a deleted (tombstoned) account; when
@@ -4156,7 +4167,7 @@ message UpdateServiceAccountRequest {
 // revision is Aborted).
 message RotateServiceAccountKeyRequest {
   // service_account_id is the account the slot belongs to.
-  string service_account_id = 1;
+  int64 service_account_id = 1;
   // slot is the slot to rotate (1 or 2).
   int32 slot = 2;
   // key_hash is the new key's Argon2ID encoding (PHC format; the salt is
@@ -4174,7 +4185,7 @@ message RotateServiceAccountKeyRequest {
 // ServiceAccountStateRequest is the request to disable or enable an account.
 message ServiceAccountStateRequest {
   // id is the account's identifier.
-  string id = 1;
+  int64 id = 1;
   // revision is the account's revision the caller last saw; a mismatch is
   // Aborted (a concurrent mutation).
   int64 revision = 2;
@@ -4186,7 +4197,7 @@ message ServiceAccountStateRequest {
 // tombstone, marking it disabled, and zeroing both key slots).
 message DeleteServiceAccountRequest {
   // id is the account's identifier.
-  string id = 1;
+  int64 id = 1;
   // updated_by is the identity of the principal making the change.
   string updated_by = 2;
 }
@@ -4200,7 +4211,7 @@ message DeleteServiceAccountRequest {
 // maximum.
 message RecordServiceAccountKeyAttemptRequest {
   // id is the account's identifier.
-  string id = 1;
+  int64 id = 1;
   // success is true when the presented key matched a slot (resetting the
   // failure counter) and false when it did not (incrementing it).
   bool success = 2;
@@ -4217,7 +4228,7 @@ message RecordServiceAccountKeyAttemptRequest {
 // failed counter and the lockout instant).
 message ResetServiceAccountLockoutRequest {
   // id is the account's identifier.
-  string id = 1;
+  int64 id = 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -4237,7 +4248,7 @@ message ResetServiceAccountLockoutRequest {
 message ScimKey {
   // id is the key's stable identifier (the database's auto-increment primary
   // key, rendered as a string on the wire).
-  string id = 1;
+  int64 id = 1;
   // hash is the Argon2ID encoding of the key's plaintext (PHC format; the
   // salt and parameters are embedded in the encoding, and a configured pepper
   // is prepended to the KDF input). It is never returned to the API/UI.
@@ -4260,6 +4271,10 @@ message ScimKey {
   google.protobuf.Timestamp revoked_at = 8;
   google.protobuf.Timestamp created_at = 9;
   google.protobuf.Timestamp updated_at = 10;
+  // mapping_group_id is the OPTIONAL mapping set (ScimMappingGroup) this
+  // key's connector syncs under. Zero means unattached: incoming group
+  // names are used as role names directly.
+  uint64 mapping_group_id = 11;
 }
 
 // CreateScimKeyRequest saves a new pool entry. The caller (the IdP) supplies
@@ -4275,7 +4290,7 @@ message CreateScimKeyRequest {
 
 message GetScimKeyRequest {
   // id is the key's identifier.
-  string id = 1;
+  int64 id = 1;
 }
 
 // ListScimKeysRequest lists pool entries. When include_revoked is false (the
@@ -4297,7 +4312,7 @@ message ListScimKeysResponse {
 // expiration).
 message UpdateScimKeyRequest {
   // id is the key's identifier.
-  string id = 1;
+  int64 id = 1;
   // description, when has_description is true, replaces the key's label.
   string description = 2;
   // has_description indicates whether description should be applied (true) or
@@ -4312,6 +4327,88 @@ message UpdateScimKeyRequest {
   // clear_expires_at, when true, removes the expiration (WRITE NULL). Takes
   // precedence over has_expires_at.
   bool clear_expires_at = 6;
+  // mapping_group_id, when has_mapping_group_id is true, attaches the key
+  // to that mapping set (zero detaches it — group names become role names).
+  uint64 mapping_group_id = 7;
+  // has_mapping_group_id indicates whether mapping_group_id should be
+  // APPLIED (true) or left unchanged (false).
+  bool has_mapping_group_id = 8;
+}
+
+// ---------------------------------------------------------------------------
+// SCIM mapping groups (F-28.5): named group→role translation tables.
+
+// ScimMappingEntry is one translation RULE: a set of incoming SCIM group
+// displayNames (exact, case-sensitive) maps to a set of role targets. The
+// rule expands to the cartesian product of group_names × targets (one stored
+// pair per combination), so one group can confer several roles, and several
+// group names can share the same targets.
+message ScimMappingEntry {
+  // group_names are the incoming SCIM group displayNames this rule covers.
+  repeated string group_names = 1;
+  // targets are the role names conferred by membership in any of
+  // group_names.
+  repeated string targets = 2;
+}
+
+// ScimMappingGroup is a named set of ScimMappingEntry translations. Attached
+// to a SCIM key, it translates that connector's incoming groups; a key with
+// no attachment (or an empty set) uses group names as role names directly.
+message ScimMappingGroup {
+  // id is the group's stable identifier (database primary key as a string).
+  int64 id = 1;
+  // name is the operator-facing label (unique, case-sensitive).
+  string name = 2;
+  // description is the operator-supplied label (what this set is for).
+  string description = 3;
+  // entries are the group→target translations (whole-set truth).
+  repeated ScimMappingEntry entries = 4;
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+message CreateScimMappingGroupRequest {
+  // name is the unique label for the new set.
+  string name = 1;
+  // description is the operator-supplied label.
+  string description = 2;
+  // entries are the initial translations (may be empty).
+  repeated ScimMappingEntry entries = 3;
+}
+
+message GetScimMappingGroupRequest {
+  // id is the mapping group's identifier.
+  int64 id = 1;
+}
+
+message ListScimMappingGroupsRequest {}
+
+message ListScimMappingGroupsResponse {
+  // groups are all mapping sets, newest first.
+  repeated ScimMappingGroup groups = 1;
+}
+
+// UpdateScimMappingGroupRequest replaces a set wholesale: the supplied
+// entries BECOME the set (omitted entries vanish). Name and description
+// are applied only when their has_* flags are true.
+message UpdateScimMappingGroupRequest {
+  // id is the mapping group's identifier.
+  int64 id = 1;
+  // name, when has_name is true, replaces the set's label.
+  string name = 2;
+  // has_name indicates whether name should be applied.
+  bool has_name = 3;
+  // description, when has_description is true, replaces the label text.
+  string description = 4;
+  // has_description indicates whether description should be applied.
+  bool has_description = 5;
+  // entries become the set's whole translation list.
+  repeated ScimMappingEntry entries = 6;
+}
+
+message DeleteScimMappingGroupRequest {
+  // id is the mapping group's identifier.
+  int64 id = 1;
 }
 
 // RevokeScimKeyRequest stamps a key's revocation (VALIDATION stops instantly).
@@ -4320,7 +4417,7 @@ message UpdateScimKeyRequest {
 // no-op dressed as success.
 message RevokeScimKeyRequest {
   // id is the key's identifier.
-  string id = 1;
+  int64 id = 1;
 }
 
 // ReinstateScimKeyRequest clears a key's revocation stamp (recovering an
@@ -4328,12 +4425,12 @@ message RevokeScimKeyRequest {
 // (compare-and-set); a pruned row is NotFound.
 message ReinstateScimKeyRequest {
   // id is the key's identifier.
-  string id = 1;
+  int64 id = 1;
 }
 
 message DeleteScimKeyRequest {
   // id is the key's identifier.
-  string id = 1;
+  int64 id = 1;
 }
 
 // BundleScimKeysRequest pulls the VALIDATION MATERIAL: the non-revoked rows'
@@ -4353,7 +4450,7 @@ message BundleScimKeysResponse {
 // no-op). Best-effort: the IdP ignores failures.
 message MarkScimKeyUsedRequest {
   // id is the key's identifier.
-  string id = 1;
+  int64 id = 1;
   // throttle, when positive, suppresses a bump closer than this to the
   // previous one.
   google.protobuf.Duration throttle = 2;
@@ -4572,7 +4669,7 @@ message UpdateRoleBindingRequest {
 message IDPGroup {
   // id is the group's stable identifier (numeric, decimal string — the SCIM
   // resource id).
-  string id = 1;
+  int64 id = 1;
   string display_name = 2;
   string description = 3;
   // member_values are the group's verbatim membership strings, in insertion
@@ -4602,7 +4699,7 @@ message CreateGroupRequest {
 // GetGroupRequest fetches a group by id.
 message GetGroupRequest {
   // id is the group's stable identifier (decimal string).
-  string id = 1;
+  int64 id = 1;
 }
 
 // ListGroupsRequest lists groups, narrowed by generic EQUALITY predicates
@@ -4635,7 +4732,7 @@ message ListGroupsResponse {
 // identity is stable for the group's life).
 message ReplaceGroupRequest {
   // id is the group's stable identifier (decimal string).
-  string id = 1;
+  int64 id = 1;
   string display_name = 2;
   string description = 3;
   repeated string member_values = 4;
@@ -4648,7 +4745,7 @@ message ReplaceGroupRequest {
 // non-empty (otherwise InvalidArgument).
 message PatchGroupMembersRequest {
   // id is the group's stable identifier (decimal string).
-  string id = 1;
+  int64 id = 1;
   repeated string add = 2;
   repeated string remove = 3;
 }
@@ -4656,7 +4753,7 @@ message PatchGroupMembersRequest {
 // DeleteGroupRequest hard-deletes a group (cascading its membership rows).
 message DeleteGroupRequest {
   // id is the group's stable identifier (decimal string).
-  string id = 1;
+  int64 id = 1;
 }
 
 // ListRoleBindingsRequest lists role bindings, optionally filtered by

@@ -19,8 +19,7 @@
 #     /api/role-bindings) survives the group's removal — only the
 #     scim_group-derived binding is stripped;
 #   - DELETE /Groups revokes the derivation (permission gone again);
-#   - STRETCH (F-27): an "ag:" mapping target mirrors membership into the
-#     named approval group (additive, idempotent);
+#   - a second mapping (reviews -> viewer) derives a second role;
 #   - /api/groups: admin 200 (enriched docs: resolved members,
 #     derived_roles), non-manager 403, mutating verbs 405 (read-only);
 #   - the durable audit log carries the group mutations + the role-diff
@@ -75,7 +74,7 @@ ADMIN_TOKEN=$(e2e_login "$RBAC" "$E2E_USER_ADA_USERNAME" "$E2E_USER_ADA_PASSWORD
 
 # --- the peppered IdP replica (WITH the mapping table) + the fifth API -----
 PEPPER="s5-e2e-pepper"
-MAPS="engineering=operator,reviews=ag:release-reviewers"
+MAPS="engineering=operator,reviews=viewer"
 e2e_start idp-g "$WORK/idp-g.log" 'idp starting' \
   CDROM_LISTEN_ADDR=127.0.0.1:7119 CDROM_IDP_GRPC_ADDR=127.0.0.1:7118 \
   CDROM_IDP_ISSUER=https://127.0.0.1:7104 CDROM_DB_ADDR=127.0.0.1:7101 \
@@ -278,20 +277,12 @@ if ! wait_perm "$API_G" "$DANA_TOK2" "roles.can-assign" yes; then
   exit 1
 fi
 
-# --- STRETCH: the "ag:" target mirrors membership into the approval group ----
-log ">> POST /Groups reviews (ag: mapping) mirrors dana into release-reviewers"
+# --- Second mapping: reviews -> viewer derives a second role -----------------
+log ">> POST /Groups reviews (viewer mapping) derives viewer for dana"
 scim_req POST "/Groups" '{"displayName":"reviews","members":[{"value":"az-dana"}]}'
 [ "$SCIM_CODE" = "201" ] || { echo ">> create reviews = $SCIM_CODE, want 201 ($SCIM_BODY)"; exit 1; }
 REV_ID=$(printf '%s' "$SCIM_BODY" | jq -r '.id')
-MIRROR_OK=no
-for i in $(seq 1 10); do
-  api_req GET "$RBAC/api/approval-groups/release-reviewers" "$ADMIN_TOKEN"
-  if [ "$HTTP_CODE" = "200" ] && printf '%s' "$HTTP_BODY" | jq -e '.members | index("dana.eng") != null' >/dev/null 2>&1; then
-    MIRROR_OK=yes; break
-  fi
-  sleep 0.5
-done
-[ "$MIRROR_OK" = "yes" ] || { echo ">> approval-group mirror never landed: $HTTP_BODY"; exit 1; }
+wait_perm "$API_G" "$DANA_TOK2" "secrets.can-view" yes || { echo ">> viewer derivation never landed"; exit 1; }
 
 # --- /api/groups admin surface -------------------------------------------------
 log ">> GET /api/groups (admin 200, enriched; non-manager 403; verbs 405)"
@@ -299,7 +290,7 @@ api_req GET "$API_G/api/groups" "$ADA_G_TOKEN"
 [ "$HTTP_CODE" = "200" ] || { echo ">> admin GET /api/groups = $HTTP_CODE, want 200 ($HTTP_BODY)"; exit 1; }
 REV_DOC=$(printf '%s' "$HTTP_BODY" | jq -c --arg id "$REV_ID" '.[] | select(.id==$id)')
 [ -n "$REV_DOC" ] && [ "$REV_DOC" != "null" ] || { echo ">> reviews group missing from /api/groups: $HTTP_BODY"; exit 1; }
-printf '%s' "$REV_DOC" | jq -e '.display_name=="reviews" and (.members | length)==1 and .members[0].value=="az-dana" and .members[0].username=="dana.eng" and (.derived_roles | length)==0' >/dev/null \
+printf '%s' "$REV_DOC" | jq -e '.display_name=="reviews" and (.members | length)==1 and .members[0].value=="az-dana" and .members[0].username=="dana.eng" and (.derived_roles | length)==1 and .derived_roles[0]=="viewer"' >/dev/null \
   || { echo ">> reviews doc shape wrong: $REV_DOC"; exit 1; }
 # Single-item fetch.
 api_req GET "$API_G/api/groups/$REV_ID" "$ADA_G_TOKEN"

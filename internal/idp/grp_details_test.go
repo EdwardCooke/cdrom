@@ -81,8 +81,8 @@ func TestGroupDetails_Enrichment(t *testing.T) {
 
 	// POD: resolution + projection.
 	pod := resp.GetGroups()[byName["Pod"]]
-	if pod.GetId() == "" || pod.GetDisplayName() != "Pod" || pod.GetExternalId() != "ext-Pod" {
-		t.Errorf("pod scalars wrong: id=%q name=%q ext=%q", pod.GetId(), pod.GetDisplayName(), pod.GetExternalId())
+	if pod.GetId() <= 0 || pod.GetDisplayName() != "Pod" || pod.GetExternalId() != "ext-Pod" {
+		t.Errorf("pod scalars wrong: id=%d name=%q ext=%q", pod.GetId(), pod.GetDisplayName(), pod.GetExternalId())
 	}
 	if len(pod.GetMemberValues()) != 2 {
 		t.Fatalf("pod member_values = %v, want 2", pod.GetMemberValues())
@@ -127,14 +127,14 @@ func TestGroupDetails_GetById(t *testing.T) {
 		t.Fatalf("GetGroupDetails(hit): %v", err)
 	}
 	if got.GetId() != g.ID || got.GetDisplayName() != "Solo" {
-		t.Errorf("get = %q/%q, want %q/Solo", got.GetId(), got.GetDisplayName(), g.ID)
+		t.Errorf("get = %d/%q, want %d/Solo", got.GetId(), got.GetDisplayName(), g.ID)
 	}
 	if len(got.GetDerivedRoles()) != 1 || got.GetDerivedRoles()[0] != "operator" {
 		t.Errorf("solo derived_roles = %v, want [operator]", got.GetDerivedRoles())
 	}
 
 	// Miss ⇒ NotFound.
-	if _, err := w.g.GetGroupDetails(context.Background(), &idppb.GetGroupDetailsRequest{Id: "999"}); status.Code(err) != codes.NotFound {
+	if _, err := w.g.GetGroupDetails(context.Background(), &idppb.GetGroupDetailsRequest{Id: 999}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetGroupDetails(miss) err = %v, want NotFound", err)
 	}
 }
@@ -150,7 +150,7 @@ func TestGroupDetails_Unimplemented(t *testing.T) {
 	if _, err := g.ListGroupDetails(context.Background(), nil); status.Code(err) != codes.Unimplemented {
 		t.Errorf("ListGroupDetails(no store) err = %v, want Unimplemented", err)
 	}
-	if _, err := g.GetGroupDetails(context.Background(), &idppb.GetGroupDetailsRequest{Id: "1"}); status.Code(err) != codes.Unimplemented {
+	if _, err := g.GetGroupDetails(context.Background(), &idppb.GetGroupDetailsRequest{Id: 1}); status.Code(err) != codes.Unimplemented {
 		t.Errorf("GetGroupDetails(no store) err = %v, want Unimplemented", err)
 	}
 }

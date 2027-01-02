@@ -108,7 +108,7 @@ func TestAPIKeyCRUD(t *testing.T) {
 	if !strings.HasPrefix(plaintext, apiKeyPrefix) {
 		t.Errorf("plaintext = %q, want prefix %q", plaintext, apiKeyPrefix)
 	}
-	if created.GetKey().GetId() == "" {
+	if created.GetKey().GetId() <= 0 {
 		t.Fatal("created key has no ID")
 	}
 	if created.GetKey().GetKeyHash() == "" {
@@ -132,7 +132,7 @@ func TestAPIKeyCRUD(t *testing.T) {
 	}
 
 	// A missing key is NotFound.
-	if _, err := idp.client.GetAPIKey(ctx, &idppb.GetAPIKeyRequest{Id: "999"}); status.Code(err) != codes.NotFound {
+	if _, err := idp.client.GetAPIKey(ctx, &idppb.GetAPIKeyRequest{Id: 999}); status.Code(err) != codes.NotFound {
 		t.Errorf("get missing = %v, want NotFound", err)
 	}
 
@@ -301,7 +301,7 @@ func TestAPIKeyVerifyAndLockout(t *testing.T) {
 	}
 
 	// Resetting a missing user is NotFound.
-	if _, err := idp.client.ResetAPIKeyLockout(ctx, &idppb.ResetAPIKeyLockoutRequest{UserId: "999"}); status.Code(err) != codes.NotFound {
+	if _, err := idp.client.ResetAPIKeyLockout(ctx, &idppb.ResetAPIKeyLockoutRequest{UserId: 999}); status.Code(err) != codes.NotFound {
 		t.Errorf("reset missing user = %v, want NotFound", err)
 	}
 }

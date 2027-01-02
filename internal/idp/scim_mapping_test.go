@@ -23,12 +23,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
 	"cdrom/internal/config"
@@ -165,7 +164,7 @@ func (w *scimMapWorld) bindings(username string) (manual, scim map[string]int64)
 		w.t.Fatalf("bindings(%s): resolve user: %v", username, err)
 	}
 	resp, err := w.db.ListRoleBindings(context.Background(), &dbpb.ListRoleBindingsRequest{
-		PrincipalKind: "user", PrincipalId: u.ID,
+		PrincipalKind: "user", PrincipalId: strconv.FormatInt(u.ID, 10),
 	})
 	if err != nil {
 		w.t.Fatalf("ListRoleBindings(%s): %v", username, err)
@@ -216,7 +215,7 @@ func (w *scimMapWorld) reconcileDirect(groupDisplayName string, joined, left []s
 
 // patchDirect simulates the PATCH trigger: membership add/remove, then the
 // reconciliation over the movement operands.
-func (w *scimMapWorld) patchDirect(id string, add, rem []string) {
+func (w *scimMapWorld) patchDirect(id int64, add, rem []string) {
 	w.t.Helper()
 	merged, err := w.groups.PatchMembers(context.Background(), id, add, rem)
 	if err != nil {
@@ -226,7 +225,7 @@ func (w *scimMapWorld) patchDirect(id string, add, rem []string) {
 }
 
 // removeDirect patches with a removal only.
-func (w *scimMapWorld) removeDirect(id, value string) {
+func (w *scimMapWorld) removeDirect(id int64, value string) {
 	w.t.Helper()
 	w.patchDirect(id, nil, []string{value})
 }
@@ -311,7 +310,7 @@ func TestSCIMMapping_OperatorGrantSurvival(t *testing.T) {
 		w.t.Fatalf("resolve bob: %v", err)
 	}
 	if _, err := w.db.AddRoleBinding(context.Background(), &dbpb.AddRoleBindingRequest{
-		PrincipalKind: "user", PrincipalId: bob.ID, RoleName: "viewer",
+		PrincipalKind: "user", PrincipalId: strconv.FormatInt(bob.ID, 10), RoleName: "viewer",
 	}); err != nil {
 		t.Fatalf("operator grant: %v", err)
 	}
@@ -406,7 +405,7 @@ func TestSCIMMapping_GroupDeleteRevokes(t *testing.T) {
 		t.Fatalf("setup: erin missing operator: %v", scim)
 	}
 
-	code, _ := scimCall(t, http.MethodDelete, w.ts.URL+"/scim/v2/Groups/"+doomed.ID, nil)
+	code, _ := scimCall(t, http.MethodDelete, w.ts.URL+"/scim/v2/Groups/"+strconv.FormatInt(doomed.ID, 10), nil)
 	if code != http.StatusNoContent {
 		t.Fatalf("DELETE group = %d, want 204", code)
 	}
@@ -435,7 +434,7 @@ func TestSCIMMapping_DeprovisionNeutrality(t *testing.T) {
 
 	// Frank is TOMBSTONED via the HTTP façade (the user DELETE handler —
 	// no group involvement by design).
-	code, _ := scimCall(t, http.MethodDelete, w.ts.URL+"/scim/v2/Users/"+fr.ID, nil)
+	code, _ := scimCall(t, http.MethodDelete, w.ts.URL+"/scim/v2/Users/"+strconv.FormatInt(fr.ID, 10), nil)
 	if code != http.StatusNoContent {
 		t.Fatalf("DELETE user = %d, want 204", code)
 	}
@@ -536,56 +535,6 @@ func TestSCIMMapping_InertWithoutBackings(t *testing.T) {
 	}
 }
 
-// TestSCIMMapping_ApprovalGroupMirror proves the STRETCH (F-27): a mapping
-// target of "ag:<name>" mirrors the user's membership INTO the named
-// approval group (additive, idempotent), and a MISSING approval group is
-// skipped (no mirror, no fault).
-func TestSCIMMapping_ApprovalGroupMirror(t *testing.T) {
-	w := newScimMapWorld(t, map[string]string{
-		"reviewers-ag": "ag:release-reviewers", // existent target
-		"ghosts-ag":    "ag:no-such-group",     // missing target ⇒ skip
-	})
-	w.seedUser("mia", "ext-mia")
-
-	// Create the approval group (the API's createApprovalGroup path).
-	if _, err := w.db.CreateApprovalGroup(context.Background(), &dbpb.CreateApprovalGroupRequest{
-		Name: "release-reviewers",
-	}); err != nil {
-		t.Fatalf("CreateApprovalGroup: %v", err)
-	}
-
-	// Mia joins reviewers-ag ⇒ MIRRORED into release-reviewers.
-	g := w.seedGroup("reviewers-ag", "ext-mia")
-	w.reconcileDirect(g.DisplayName, g.MemberValues, nil)
-	ag, err := w.db.GetApprovalGroup(context.Background(), &dbpb.GetApprovalGroupRequest{Name: "release-reviewers"})
-	if err != nil {
-		t.Fatalf("GetApprovalGroup: %v", err)
-	}
-	if !containsStr(ag.GetMembers(), "mia") {
-		t.Errorf("mirror FAILED: release-reviewers members = %v, want mia", ag.GetMembers())
-	}
-	// Mirroring is ADDITIVE + IDEMPOTENT: re-replaying the reconciliation
-	// does not duplicate the member.
-	w.reconcileDirect(g.DisplayName, []string{"ext-mia"}, nil)
-	ag2, _ := w.db.GetApprovalGroup(context.Background(), &dbpb.GetApprovalGroupRequest{Name: "release-reviewers"})
-	count := 0
-	for _, m := range ag2.GetMembers() {
-		if m == "mia" {
-			count++
-		}
-	}
-	if count != 1 {
-		t.Errorf("mirror duplicated on replay: mia appears %dx in %v", count, ag2.GetMembers())
-	}
-
-	// Missing target: ghost-ag mirrors NOWHERE (no fault, no phantom group).
-	wg := w.seedGroup("ghosts-ag", "ext-mia")
-	w.reconcileDirect(wg.DisplayName, wg.MemberValues, nil)
-	if _, err := w.db.GetApprovalGroup(context.Background(), &dbpb.GetApprovalGroupRequest{Name: "no-such-group"}); status.Code(err) != codes.NotFound {
-		t.Errorf("phantom approval group CREATED (want NotFound), got %v", err)
-	}
-}
-
 // TestSCIMMapping_UserDocumentImmutabilityRegression guards the adjacent
 // invariant: a user PUT with a DIFFERING externalId still 400s (the
 // switchover didn't loosen the /Users immutability check).
@@ -601,11 +550,90 @@ func TestSCIMMapping_UserDocumentImmutabilityRegression(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lookup kevin: %v", err)
 	}
-	put, _ := scimCall(t, http.MethodPut, w.ts.URL+"/scim/v2/Users/"+kb.ID, map[string]any{
+	put, _ := scimCall(t, http.MethodPut, w.ts.URL+"/scim/v2/Users/"+strconv.FormatInt(kb.ID, 10), map[string]any{
 		"userName": "kevin.bacon", "externalId": "kb-other",
 	})
 	if put != http.StatusBadRequest {
 		t.Errorf("PUT differing externalId = %d, want 400", put)
+	}
+}
+
+// TestSCIMMapping_AttachedSetTranslates proves the data-driven mapping set:
+// a key attached to a set translates incoming group displayNames through
+// the set's entries (overriding the legacy config table), while a group
+// NOT in the set falls back to its own name as the role name.
+func TestSCIMMapping_AttachedSetTranslates(t *testing.T) {
+	w := newScimMapWorld(t, map[string]string{"ops": "viewer"}) // legacy table
+	w.addCustomRole("deployers")
+	w.seedUser("nadia", "ext-nadia")
+
+	set, err := w.db.CreateScimMappingGroup(context.Background(), &dbpb.CreateScimMappingGroupRequest{
+		Name: "corp",
+		Entries: []*dbpb.ScimMappingEntry{
+			// ops confers TWO role targets.
+			{GroupNames: []string{"ops"}, Targets: []string{"deployers", "operator"}},
+			{GroupNames: []string{"reviewers"}, Targets: []string{"operator"}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateScimMappingGroup: %v", err)
+	}
+	// Drive derivation UNDER the attached set (as the SCIM guard would).
+	attachedNum := uint64(set.GetId())
+	attachedCtx := withSCIMMappingGroup(context.Background(), attachedNum)
+	reconcileUnder := func(displayName string, joined, left []string) {
+		req := httptest.NewRequest(http.MethodPatch, "/scim/v2/Groups/x", nil)
+		req = req.WithContext(attachedCtx)
+		w.srv.scimReconcileGroup(req, displayName, joined, left)
+	}
+
+	gOps := w.seedGroup("ops", "ext-nadia")
+	reconcileUnder(gOps.DisplayName, gOps.MemberValues, nil)
+	_, scim := w.bindings("nadia")
+	if _, ok := scim["deployers"]; !ok {
+		t.Errorf("attached set: deployers missing: %v", scim)
+	}
+	if _, ok := scim["viewer"]; ok {
+		t.Errorf("attached set: legacy viewer leaked through: %v", scim)
+	}
+	// The SECOND target of the same group binds too.
+	if _, ok := scim["operator"]; !ok {
+		t.Errorf("attached set: operator (second target) missing: %v", scim)
+	}
+
+	// Unlisted group falls back to its own name as the role name.
+	w.addCustomRole("field-ops")
+	gField := w.seedGroup("field-ops", "ext-nadia")
+	reconcileUnder(gField.DisplayName, gField.MemberValues, nil)
+	_, scim = w.bindings("nadia")
+	if _, ok := scim["field-ops"]; !ok {
+		t.Errorf("unlisted group: field-ops role missing (name fallback): %v", scim)
+	}
+
+}
+
+// TestSCIMMapping_UnattachedUsesGroupNames proves the fallback: with NO
+// mapping set attached and NO legacy table, a group whose displayName IS a
+// catalogued role confers that role; a non-role name confers nothing.
+func TestSCIMMapping_UnattachedUsesGroupNames(t *testing.T) {
+	w := newScimMapWorld(t, nil)
+	w.seedUser("omar", "ext-omar")
+
+	gViewer := w.seedGroup("viewer", "ext-omar")
+	w.reconcileDirect(gViewer.DisplayName, gViewer.MemberValues, nil)
+	_, scim := w.bindings("omar")
+	if _, ok := scim["viewer"]; !ok {
+		t.Errorf("unattached: viewer role missing: %v", scim)
+	}
+
+	gRandom := w.seedGroup("random-club", "ext-omar")
+	w.reconcileDirect(gRandom.DisplayName, gRandom.MemberValues, nil)
+	_, scim = w.bindings("omar")
+	if _, ok := scim["random-club"]; ok {
+		t.Errorf("unattached: non-catalogued name became a binding: %v", scim)
+	}
+	if _, ok := scim["viewer"]; !ok {
+		t.Errorf("unattached: viewer lost after second group: %v", scim)
 	}
 }
 

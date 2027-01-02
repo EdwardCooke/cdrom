@@ -372,7 +372,7 @@ message CreateUserRequest {
 // Empty fields are left unchanged; an empty password leaves the existing
 // password untouched.
 message UpdateUserRequest {
-  string id = 1;
+  int64 id = 1;
   string first_name = 2;
   string last_name = 3;
   string email = 4;
@@ -384,7 +384,7 @@ message UpdateUserRequest {
 
 // DeleteUserRequest is the request to remove a user by ID.
 message DeleteUserRequest {
-  string id = 1;
+  int64 id = 1;
 }
 
 // DeleteUserResponse is the result of removing a user.
@@ -432,14 +432,14 @@ message CreateAPIKeyResponse {
 
 message GetAPIKeyRequest {
   // id is the key's identifier.
-  string id = 1;
+  int64 id = 1;
 }
 
 // ListAPIKeysRequest lists API keys. When owner_id is set only that user's
 // keys are returned; when empty, all keys in the system are returned (an
 // admin listing every key).
 message ListAPIKeysRequest {
-  string owner_id = 1;
+  int64 owner_id = 1;
 }
 
 message ListAPIKeysResponse {
@@ -452,7 +452,7 @@ message ListAPIKeysResponse {
 // unchanged).
 message UpdateAPIKeyRequest {
   // id is the key's identifier.
-  string id = 1;
+  int64 id = 1;
   // description is the new description.
   string description = 2;
   // expires_in is the new lifetime (a duration string); empty means the key
@@ -474,7 +474,7 @@ message UpdateAPIKeyRequest {
 
 message RotateAPIKeyRequest {
   // id is the key's identifier.
-  string id = 1;
+  int64 id = 1;
   // pepper is the secret the caller PREPENDS to the KDF input of the new
   // key's Argon2ID encoding; empty encodes the key on its own.
   string pepper = 2;
@@ -492,7 +492,7 @@ message RotateAPIKeyResponse {
 
 message DeleteAPIKeyRequest {
   // id is the key's identifier.
-  string id = 1;
+  int64 id = 1;
 }
 
 message DeleteAPIKeyResponse {
@@ -530,7 +530,7 @@ message VerifyAPIKeyResponse {
 
 message ResetAPIKeyLockoutRequest {
   // user_id is the user's identifier.
-  string user_id = 1;
+  int64 user_id = 1;
 }
 
 message ResetAPIKeyLockoutResponse {
@@ -587,7 +587,7 @@ message ServiceAccountPlaintextKey {
 
 message GetServiceAccountRequest {
   // id is the account's identifier; when empty, login_name is used.
-  string id = 1;
+  int64 id = 1;
   // login_name is the account's login identifier (used when id is empty).
   string login_name = 2;
   // include_deleted, when true, returns a deleted (tombstoned) account.
@@ -609,7 +609,7 @@ message ListServiceAccountsResponse {
 // revision is Aborted).
 message UpdateServiceAccountRequest {
   // id is the account's identifier.
-  string id = 1;
+  int64 id = 1;
   // display_name is the new display name.
   string display_name = 2;
   // description is the new description.
@@ -633,7 +633,7 @@ message UpdateServiceAccountRequest {
 // new plaintext exactly once.
 message RotateServiceAccountKeyRequest {
   // id is the account's identifier.
-  string id = 1;
+  int64 id = 1;
   // slot is the slot to rotate (1 or 2).
   int32 slot = 2;
   // pepper is the secret mixed into the new key's hash (alongside the per-key
@@ -661,7 +661,7 @@ message RotateServiceAccountKeyResponse {
 // ServiceAccountStateRequest is the request to disable or enable an account.
 message ServiceAccountStateRequest {
   // id is the account's identifier.
-  string id = 1;
+  int64 id = 1;
   // revision is the account's revision the caller last saw; a mismatch is
   // Aborted (a concurrent mutation).
   int64 revision = 2;
@@ -672,7 +672,7 @@ message ServiceAccountStateRequest {
 // DeleteServiceAccountRequest permanently soft-deletes an account.
 message DeleteServiceAccountRequest {
   // id is the account's identifier.
-  string id = 1;
+  int64 id = 1;
   // updated_by is the identity of the principal making the change.
   string updated_by = 2;
 }
@@ -680,7 +680,7 @@ message DeleteServiceAccountRequest {
 // AssignServiceAccountRolesRequest adds role bindings to an account.
 message AssignServiceAccountRolesRequest {
   // id is the account's identifier.
-  string id = 1;
+  int64 id = 1;
   // roles are the role names to bind to the account.
   repeated string roles = 2;
   // updated_by is the identity of the principal making the change.
@@ -690,7 +690,7 @@ message AssignServiceAccountRolesRequest {
 // RemoveServiceAccountRoleRequest removes a role binding from an account.
 message RemoveServiceAccountRoleRequest {
   // id is the account's identifier.
-  string id = 1;
+  int64 id = 1;
   // role is the name of the role to remove.
   string role = 2;
   // updated_by is the identity of the principal making the change.
@@ -729,7 +729,7 @@ message VerifyServiceAccountKeyResponse {
 
 message ResetServiceAccountLockoutRequest {
   // id is the account's identifier.
-  string id = 1;
+  int64 id = 1;
 }
 
 message ResetServiceAccountLockoutResponse {
@@ -850,7 +850,7 @@ message DescribeSystemResponse {
 // RFC3339 strings (matching this proto's flat-string convention).
 message GroupDetail {
   // id is the group's stable identifier (decimal string — the SCIM id).
-  string id = 1;
+  int64 id = 1;
   string display_name = 2;
   string description = 3;
   // external_id is the corporate directory's group identifier (empty when
@@ -892,7 +892,7 @@ message ListGroupDetailsResponse {
 
 // GetGroupDetailsRequest fetches one enriched group by id.
 message GetGroupDetailsRequest {
-  string id = 1;
+  int64 id = 1;
 }
 
 // ---------------------------------------------------------------------------

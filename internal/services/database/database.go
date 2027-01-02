@@ -164,6 +164,9 @@ func Migrate(db *gorm.DB, logger *slog.Logger) error {
 	if err := backfillUserRoleBindings(db); err != nil {
 		return fmt.Errorf("database: migrate: %w", err)
 	}
+	if err := dropLegacyScimMappingEntryIndex(db); err != nil {
+		return fmt.Errorf("database: migrate: %w", err)
+	}
 	if err := EnsureIndexes(db, logger); err != nil {
 		return fmt.Errorf("database: migrate: %w", err)
 	}
@@ -253,6 +256,20 @@ func backfillIDPUserUsernameKeys(db *gorm.DB) error {
 // authority now. Idempotent: DROP INDEX IF EXISTS on both backends.
 func dropLegacyIDPUserUsernameIndex(db *gorm.DB) error {
 	return db.Exec("DROP INDEX IF EXISTS idx_id_p_users_username").Error
+}
+
+// dropLegacyScimMappingEntryIndex removes the pre-multi-target UNIQUE index
+// on scim_mapping_entries(mapping_group_id, group_name) — the old
+// one-target-per-group shape — and ensures the current triple index
+// (mapping_group_id, group_name, target) exists. AutoMigrate only creates
+// indexes on fresh tables, so an upgraded database needs the explicit
+// CREATE (the old index shared the new one's name, so a plain drop would
+// have left no unique index at all). Idempotent on both backends.
+func dropLegacyScimMappingEntryIndex(db *gorm.DB) error {
+	if err := db.Exec("DROP INDEX IF EXISTS uk_scim_mapping_entry").Error; err != nil {
+		return err
+	}
+	return db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS uk_scim_mapping_pair ON scim_mapping_entries(mapping_group_id, group_name, target)").Error
 }
 
 // backfillUserRoleBindings migrates user roles from the legacy IDPUser.Roles

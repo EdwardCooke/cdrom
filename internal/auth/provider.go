@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	oidc "github.com/coreos/go-oidc/v3/oidc"
 
@@ -49,6 +50,7 @@ func NewProvider(ctx context.Context, cfg config.OIDCProviderConfig) (*Provider,
 func NewProviderWithClient(ctx context.Context, cfg config.OIDCProviderConfig, httpClient *http.Client) (*Provider, error) {
 	if httpClient == nil {
 		httpClient = http.DefaultClient
+		httpClient.Timeout = 30 * time.Second
 	}
 	provider, err := oidc.NewProvider(oidc.ClientContext(ctx, httpClient), cfg.Issuer)
 	if err != nil {

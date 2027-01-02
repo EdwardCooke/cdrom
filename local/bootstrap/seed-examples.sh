@@ -210,7 +210,7 @@ elif [ "$HTTP_STATUS" = "409" ]; then
   # each account object).
   call GET /api/service-accounts
   expect "list service accounts" "200"
-  SA_ID="$(printf '%s' "$HTTP_BODY" | sed -n 's/.*"id":"\([0-9]*\)"[^}]*"login_name":"demo-bot".*/\1/p' | head -1)"
+  SA_ID="$(printf '%s' "$HTTP_BODY" | sed -n 's/.*"id":\([0-9]*\)[^}]*"login_name":"demo-bot".*/\1/p' | head -1)"
 else
   echo "seed: service account demo-bot: HTTP ${HTTP_STATUS:-unknown}: $HTTP_BODY" >&2
   exit 1

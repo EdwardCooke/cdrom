@@ -30,7 +30,7 @@ import (
 type fakeGroupSvc struct {
 	idppb.IdPClient
 	listFn func() (*idppb.ListGroupDetailsResponse, error)
-	getFn  func(id string) (*idppb.GroupDetail, error)
+	getFn  func(id int64) (*idppb.GroupDetail, error)
 }
 
 func (f *fakeGroupSvc) ListGroupDetails(_ context.Context, _ *idppb.ListGroupDetailsRequest, _ ...grpc.CallOption) (*idppb.ListGroupDetailsResponse, error) {
@@ -71,7 +71,7 @@ func strPtr(s string) *string { return &s }
 // sampleGroupDetail is a representative enriched document for shape legs.
 func sampleGroupDetail() *idppb.GroupDetail {
 	return &idppb.GroupDetail{
-		Id:           "1",
+		Id:           1,
 		DisplayName:  "Pod",
 		Description:  "the pod team",
 		ExternalId:   "ext-pod",
@@ -130,8 +130,8 @@ func TestGroupsShape(t *testing.T) {
 		listFn: func() (*idppb.ListGroupDetailsResponse, error) {
 			return &idppb.ListGroupDetailsResponse{Groups: []*idppb.GroupDetail{sampleGroupDetail()}}, nil
 		},
-		getFn: func(id string) (*idppb.GroupDetail, error) {
-			if id == "1" {
+		getFn: func(id int64) (*idppb.GroupDetail, error) {
+			if id == 1 {
 				return sampleGroupDetail(), nil
 			}
 			return nil, status.Error(codes.NotFound, "no such group")
@@ -152,7 +152,7 @@ func TestGroupsShape(t *testing.T) {
 		t.Fatalf("list len = %d, want 1", len(items))
 	}
 	it := items[0]
-	if it.ID != "1" || it.DisplayName != "Pod" || it.Description != "the pod team" || it.ExternalID != "ext-pod" {
+	if it.ID != 1 || it.DisplayName != "Pod" || it.Description != "the pod team" || it.ExternalID != "ext-pod" {
 		t.Errorf("scalar fields wrong: %+v", it)
 	}
 	if len(it.MemberValues) != 2 || it.MemberValues[0] != "ext-alice" || it.MemberValues[1] != "ghost" {
@@ -183,7 +183,7 @@ func TestGroupsShape(t *testing.T) {
 	if err := json.Unmarshal(body, &one); err != nil {
 		t.Fatalf("get body not an object: %v (%s)", err, body)
 	}
-	if one.ID != "1" || one.DisplayName != "Pod" {
+	if one.ID != 1 || one.DisplayName != "Pod" {
 		t.Errorf("get fields wrong: %+v", one)
 	}
 }
@@ -207,7 +207,7 @@ func TestGroupsDegradation(t *testing.T) {
 		listFn: func() (*idppb.ListGroupDetailsResponse, error) {
 			return nil, status.Error(codes.Unavailable, "io: connection refused")
 		},
-		getFn: func(string) (*idppb.GroupDetail, error) {
+		getFn: func(int64) (*idppb.GroupDetail, error) {
 			return nil, status.Error(codes.Unavailable, "io: connection refused")
 		},
 	})
@@ -220,7 +220,7 @@ func TestGroupsDegradation(t *testing.T) {
 
 	// (c) Unknown id ⇒ 404.
 	notFoundTs := groupsTestServer(t, admin, &fakeGroupSvc{
-		getFn: func(string) (*idppb.GroupDetail, error) {
+		getFn: func(int64) (*idppb.GroupDetail, error) {
 			return nil, status.Error(codes.NotFound, "no such group")
 		},
 	})

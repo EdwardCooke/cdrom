@@ -185,6 +185,11 @@ const (
 	ActionScimKeyReinstate = "scim-key.reinstate"
 	ActionScimKeyDelete    = "scim-key.delete"
 	ActionScimKeyPrune     = "scim-key.prune"
+	// ActionScimMappingGroup* are the SCIM mapping-set actions (F-28.5):
+	// named group→role translation tables attached to SCIM keys.
+	ActionScimMappingGroupCreate = "scim-mapping-group.create"
+	ActionScimMappingGroupUpdate = "scim-mapping-group.update"
+	ActionScimMappingGroupDelete = "scim-mapping-group.delete"
 	// ActionBreakGlassCoin is a break-glass escape-hatch invocation (F-28.3):
 	// an ephemeral random-identity admin was coined (or coinage was refused).
 	// The actor is the CALLER'S CERTIFICATE LEAF (CN, SAN, serial) — the
@@ -290,6 +295,9 @@ const (
 	TargetServiceAccount = "service-account"
 	// TargetScimKey is the target kind of a SCIM connector key (F-28.2).
 	TargetScimKey = "scim-key"
+	// TargetScimMappingGroup is the target kind of a SCIM mapping set
+	// (F-28.5): a named group→role translation table.
+	TargetScimMappingGroup = "scim-mapping-group"
 	// TargetConcurrencyLimit is the target kind of a concurrency limit rule
 	// (F-16).
 	TargetConcurrencyLimit = "concurrency-limit"

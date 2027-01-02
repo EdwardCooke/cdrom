@@ -357,17 +357,17 @@ func TestSCIMUsers_PostRehirePreservesIDHistory(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("provision = %d, want 201", code)
 	}
-	origID := doc["id"].(string)
+	origID, _ := strconv.ParseInt(doc["id"].(string), 10, 64)
 	// Operator grants an EXTRA role while the user is employed.
 	if _, err := store.Update(context.Background(), &User{ID: origID, Roles: []string{scimStockRolePlaceholder, "ops"}}); err != nil {
 		t.Fatalf("grant role: %v", err)
 	}
 	// Deprovision.
-	if code, _ := scimCall(t, http.MethodDelete, url+"/"+origID, nil); code != http.StatusNoContent {
+	if code, _ := scimCall(t, http.MethodDelete, url+"/"+strconv.FormatInt(origID, 10), nil); code != http.StatusNoContent {
 		t.Fatalf("DELETE = %d, want 204", code)
 	}
 	// Item ops on the tombstone are 404.
-	if code, _ := scimCall(t, http.MethodGet, url+"/"+origID, nil); code != http.StatusNotFound {
+	if code, _ := scimCall(t, http.MethodGet, url+"/"+strconv.FormatInt(origID, 10), nil); code != http.StatusNotFound {
 		t.Fatalf("GET tombstone = %d, want 404", code)
 	}
 	// REHIRED VIA POST (same userName): 200, SAME id, history intact.
@@ -375,8 +375,8 @@ func TestSCIMUsers_PostRehirePreservesIDHistory(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("rehire POST = %d, want 200 (%v)", code, rehired)
 	}
-	if rehired["id"] != origID {
-		t.Fatalf("rehired id = %v, want the SAME %v", rehired["id"], origID)
+	if rehired["id"] != strconv.FormatInt(origID, 10) {
+		t.Fatalf("rehired id = %v, want the SAME %v", rehired["id"], strconv.FormatInt(origID, 10))
 	}
 	if rehired["active"] != true {
 		t.Errorf("rehired active = %v, want true", rehired["active"])
@@ -497,9 +497,9 @@ func TestSCIMUsers_PUT_DefiniteReplaceClearsBlanks(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("provision = %d, want 201", code)
 	}
-	id := doc["id"].(string)
+	id, _ := strconv.ParseInt(doc["id"].(string), 10, 64)
 	// PUT posting ONLY userName (names/email omitted ⇒ DEFAULTS "").
-	code, put := scimCall(t, http.MethodPut, url+"/"+id, map[string]any{"userName": "put.target"})
+	code, put := scimCall(t, http.MethodPut, url+"/"+strconv.FormatInt(id, 10), map[string]any{"userName": "put.target"})
 	if code != http.StatusOK {
 		t.Fatalf("PUT = %d, want 200 (%v)", code, put)
 	}
@@ -529,14 +529,14 @@ func TestSCIMUsers_PUT_ImmutableExternalID(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("provision = %d, want 201", code)
 	}
-	id := doc["id"].(string)
+	id, _ := strconv.ParseInt(doc["id"].(string), 10, 64)
 	// Altering the corporate link ⇒ 400.
-	code, put := scimCall(t, http.MethodPut, url+"/"+id, map[string]any{"userName": "sticky.ext", "externalId": "az-other"})
+	code, put := scimCall(t, http.MethodPut, url+"/"+strconv.FormatInt(id, 10), map[string]any{"userName": "sticky.ext", "externalId": "az-other"})
 	if code != http.StatusBadRequest {
 		t.Fatalf("PUT alter externalId = %d, want 400 (%v)", code, put)
 	}
 	// Equalling it is a no-op (fine).
-	code, _ = scimCall(t, http.MethodPut, url+"/"+id, map[string]any{"userName": "sticky.ext", "externalId": "az-fixed"})
+	code, _ = scimCall(t, http.MethodPut, url+"/"+strconv.FormatInt(id, 10), map[string]any{"userName": "sticky.ext", "externalId": "az-fixed"})
 	if code != http.StatusOK {
 		t.Errorf("PUT equal externalId = %d, want 200", code)
 	}
@@ -549,9 +549,9 @@ func TestSCIMUsers_PATCH_ActiveToggle(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("provision = %d, want 201", code)
 	}
-	id := doc["id"].(string)
+	id, _ := strconv.ParseInt(doc["id"].(string), 10, 64)
 	// Deactivate.
-	code, patched := scimCall(t, http.MethodPatch, url+"/"+id, map[string]any{
+	code, patched := scimCall(t, http.MethodPatch, url+"/"+strconv.FormatInt(id, 10), map[string]any{
 		"schemas":    []string{"urn:ietf:params:scim:api:messages:2.0:PatchOp"},
 		"operations": []map[string]any{{"op": "replace", "path": "/active", "value": false}},
 	})
@@ -566,14 +566,14 @@ func TestSCIMUsers_PATCH_ActiveToggle(t *testing.T) {
 		t.Error("store active = true after deactivate, want false")
 	}
 	// Reactivate.
-	code, patched = scimCall(t, http.MethodPatch, url+"/"+id, map[string]any{
+	code, patched = scimCall(t, http.MethodPatch, url+"/"+strconv.FormatInt(id, 10), map[string]any{
 		"operations": []map[string]any{{"op": "replace", "path": "/active", "value": true}},
 	})
 	if code != http.StatusOK || patched["active"] != true {
 		t.Fatalf("PATCH activate = %d/%v, want 200/true", code, patched)
 	}
 	// String booleans are accepted case-insensitively (connector quirk).
-	code, patched = scimCall(t, http.MethodPatch, url+"/"+id, map[string]any{
+	code, patched = scimCall(t, http.MethodPatch, url+"/"+strconv.FormatInt(id, 10), map[string]any{
 		"operations": []map[string]any{{"op": "replace", "path": "/active", "value": "False"}},
 	})
 	if code != http.StatusOK || patched["active"] != false {
@@ -588,7 +588,7 @@ func TestSCIMUsers_PATCH_Negatives(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("provision = %d, want 201", code)
 	}
-	id := doc["id"].(string)
+	id, _ := strconv.ParseInt(doc["id"].(string), 10, 64)
 	cases := []struct {
 		code  int
 		label string
@@ -602,13 +602,13 @@ func TestSCIMUsers_PATCH_Negatives(t *testing.T) {
 		{http.StatusBadRequest, "remove externalId (immutable)", map[string]any{"operations": []map[string]any{{"op": "remove", "path": "/externalId"}}}},
 	}
 	for _, tc := range cases {
-		code, doc := scimCall(t, http.MethodPatch, url+"/"+id, tc.body)
+		code, doc := scimCall(t, http.MethodPatch, url+"/"+strconv.FormatInt(id, 10), tc.body)
 		if code != tc.code {
 			t.Errorf("%s: PATCH = %d, want %d (%v)", tc.label, code, tc.code, doc)
 		}
 	}
 	// Remove of a CLEARABLE attribute succeeds (name.givenName → "").
-	code, patched := scimCall(t, http.MethodPatch, url+"/"+id, map[string]any{
+	code, patched := scimCall(t, http.MethodPatch, url+"/"+strconv.FormatInt(id, 10), map[string]any{
 		"operations": []map[string]any{{"op": "remove", "path": "/name/givenName"}},
 	})
 	if code != http.StatusOK {
@@ -618,7 +618,7 @@ func TestSCIMUsers_PATCH_Negatives(t *testing.T) {
 		t.Errorf("givenName after remove = %q, want \"\"", got)
 	}
 	// The compact STRING name is accepted on patch too (both forms).
-	code, patched = scimCall(t, http.MethodPatch, url+"/"+id, map[string]any{
+	code, patched = scimCall(t, http.MethodPatch, url+"/"+strconv.FormatInt(id, 10), map[string]any{
 		"operations": []map[string]any{{"op": "replace", "path": "/name", "value": "Ada Lovelace"}},
 	})
 	if code != http.StatusOK {
@@ -630,7 +630,7 @@ func TestSCIMUsers_PATCH_Negatives(t *testing.T) {
 	if f := scimDocField(t, patched, "name.familyName"); f != "Lovelace" {
 		t.Errorf("familyName = %q, want Lovelace", f)
 	}
-	code, patched = scimCall(t, http.MethodPatch, url+"/"+id, map[string]any{
+	code, patched = scimCall(t, http.MethodPatch, url+"/"+strconv.FormatInt(id, 10), map[string]any{
 		"operations": []map[string]any{{"op": "replace", "path": "/name", "value": map[string]any{"givenName": "Grace", "familyName": "Hopper"}}},
 	})
 	if code != http.StatusOK {
@@ -640,7 +640,7 @@ func TestSCIMUsers_PATCH_Negatives(t *testing.T) {
 		t.Errorf("givenName = %q, want Grace", g)
 	}
 	// The compact STRING name is accepted on patch too (both forms).
-	code, patched = scimCall(t, http.MethodPatch, url+"/"+id, map[string]any{
+	code, patched = scimCall(t, http.MethodPatch, url+"/"+strconv.FormatInt(id, 10), map[string]any{
 		"operations": []map[string]any{{"op": "replace", "path": "/name", "value": "Ada Lovelace"}},
 	})
 	if code != http.StatusOK {
@@ -652,7 +652,7 @@ func TestSCIMUsers_PATCH_Negatives(t *testing.T) {
 	if f := scimDocField(t, patched, "name.familyName"); f != "Lovelace" {
 		t.Errorf("familyName = %q, want Lovelace", f)
 	}
-	code, patched = scimCall(t, http.MethodPatch, url+"/"+id, map[string]any{
+	code, patched = scimCall(t, http.MethodPatch, url+"/"+strconv.FormatInt(id, 10), map[string]any{
 		"operations": []map[string]any{{"op": "replace", "path": "/name", "value": map[string]any{"givenName": "Grace", "familyName": "Hopper"}}},
 	})
 	if code != http.StatusOK {
@@ -907,11 +907,11 @@ func TestSCIMUsers_MutationsAuditedConnectorAttributed(t *testing.T) {
 		t.Fatalf("could not locate %s", userName)
 		return ""
 	}
-	id := locate("audit.check")
+	id, _ := strconv.ParseInt(locate("audit.check"), 10, 64)
 	// RESYNC CONTACT (no movement): a PUT reposting the SAME profile must
 	// record a LEAN event — the contact fact, but NO profile blobs (the
 	// anti-noise rule for thousand-scale bulk syncs).
-	scimCall(t, http.MethodPut, url+"/"+id, map[string]any{"userName": "audit.check", "active": true})
+	scimCall(t, http.MethodPut, url+"/"+strconv.FormatInt(id, 10), map[string]any{"userName": "audit.check", "active": true})
 	ev = aud.events[len(aud.events)-1]
 	if ev.Action != "scim.update" {
 		t.Errorf("resync action = %q, want scim.update", ev.Action)
@@ -924,7 +924,7 @@ func TestSCIMUsers_MutationsAuditedConnectorAttributed(t *testing.T) {
 	}
 	// REAL CHANGE (movement): renaming the userName attaches the FULL
 	// before/after profiles — structured documents showing the transition.
-	scimCall(t, http.MethodPut, url+"/"+id, map[string]any{"userName": "audit.moved", "active": true})
+	scimCall(t, http.MethodPut, url+"/"+strconv.FormatInt(id, 10), map[string]any{"userName": "audit.moved", "active": true})
 	ev = aud.events[len(aud.events)-1]
 	if !auditChangedFlag(t, ev) {
 		t.Fatalf("change audit claims UNCHANGED (details=%v)", ev.Details)
@@ -956,19 +956,19 @@ func TestSCIMUsers_OperationMetered(t *testing.T) {
 	// Patch deactivate (counts as an "activate"/"deactivate" op).
 	code, doc := scimCall(t, http.MethodGet, url, nil)
 	_ = code
-	id := ""
+	var id int64
 	if rs, ok := doc["Resources"].([]any); ok && len(rs) > 0 {
 		for _, r := range rs {
 			if r.(map[string]any)["userName"] == "meter.check" {
-				id = r.(map[string]any)["id"].(string)
+				id, _ = strconv.ParseInt(r.(map[string]any)["id"].(string), 10, 64)
 			}
 		}
 	}
-	if id == "" {
+	if id <= 0 {
 		t.Fatal("could not find the metered user")
 	}
-	scimCall(t, http.MethodPatch, url+"/"+id, map[string]any{"operations": []map[string]any{{"op": "replace", "path": "/active", "value": false}}})
-	scimCall(t, http.MethodDelete, url+"/"+id, nil)
+	scimCall(t, http.MethodPatch, url+"/"+strconv.FormatInt(id, 10), map[string]any{"operations": []map[string]any{{"op": "replace", "path": "/active", "value": false}}})
+	scimCall(t, http.MethodDelete, url+"/"+strconv.FormatInt(id, 10), nil)
 	if got := scimCounter(t, reg, name); got != 3 {
 		t.Errorf("operations = %v, want 3 (provision + deactivate + deprovision)", got)
 	}

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -30,33 +31,33 @@ type ServiceAccountClient interface {
 	CreateServiceAccount(ctx context.Context, loginName, displayName, description string, roles []string) (*ServiceAccountResult, []ServiceAccountPlaintextKey, error)
 	// GetServiceAccount returns an account's metadata and both slots'
 	// non-secret metadata (never the plaintext or hash) by id.
-	GetServiceAccount(ctx context.Context, id string) (*ServiceAccountResult, error)
+	GetServiceAccount(ctx context.Context, id int64) (*ServiceAccountResult, error)
 	// ListServiceAccounts returns service accounts. When includeDeleted is
 	// false deleted (tombstoned) accounts are excluded.
 	ListServiceAccounts(ctx context.Context, includeDeleted bool) ([]ServiceAccountResult, error)
 	// UpdateServiceAccount edits an account's display name/description (never
 	// its roles, status, or keys). A stale revision is a conflict.
-	UpdateServiceAccount(ctx context.Context, id string, req UpdateServiceAccountRequest) (*ServiceAccountResult, error)
+	UpdateServiceAccount(ctx context.Context, id int64, req UpdateServiceAccountRequest) (*ServiceAccountResult, error)
 	// RotateServiceAccountKey generates a brand-new `cdrom-sa-…` secret for the
 	// selected slot (1 or 2) and returns the account's metadata plus the new
 	// plaintext key (shown to the caller exactly once); the previous key stops
 	// working. A stale revision is a conflict.
-	RotateServiceAccountKey(ctx context.Context, id string, slot int, revision int64) (*ServiceAccountResult, *ServiceAccountPlaintextKey, error)
+	RotateServiceAccountKey(ctx context.Context, id int64, slot int, revision int64) (*ServiceAccountResult, *ServiceAccountPlaintextKey, error)
 	// DisableServiceAccount temporarily disables an account (rejecting both
 	// keys while preserving the hashes and role bindings). A stale revision is
 	// a conflict.
-	DisableServiceAccount(ctx context.Context, id string, revision int64) (*ServiceAccountResult, error)
+	DisableServiceAccount(ctx context.Context, id int64, revision int64) (*ServiceAccountResult, error)
 	// EnableServiceAccount re-enables a disabled, non-deleted account
 	// (restoring both keys with the same keys and current roles). A stale
 	// revision is a conflict.
-	EnableServiceAccount(ctx context.Context, id string, revision int64) (*ServiceAccountResult, error)
+	EnableServiceAccount(ctx context.Context, id int64, revision int64) (*ServiceAccountResult, error)
 	// DeleteServiceAccount permanently soft-deletes an account (tombstone +
 	// zeroed key slots). Repeated delete is idempotent.
-	DeleteServiceAccount(ctx context.Context, id string) (*ServiceAccountResult, error)
+	DeleteServiceAccount(ctx context.Context, id int64) (*ServiceAccountResult, error)
 	// AssignServiceAccountRoles adds role bindings to an account.
-	AssignServiceAccountRoles(ctx context.Context, id string, roles []string) (*ServiceAccountResult, error)
+	AssignServiceAccountRoles(ctx context.Context, id int64, roles []string) (*ServiceAccountResult, error)
 	// RemoveServiceAccountRole removes a role binding from an account.
-	RemoveServiceAccountRole(ctx context.Context, id, role string) (*ServiceAccountResult, error)
+	RemoveServiceAccountRole(ctx context.Context, id int64, role string) (*ServiceAccountResult, error)
 	// VerifyServiceAccountKey checks a presented `login-name:cdrom-sa-…`
 	// credential against the account's two key slots and, on success, returns
 	// the account's authenticated principal (a service-account kind with the
@@ -64,7 +65,7 @@ type ServiceAccountClient interface {
 	// 401.
 	VerifyServiceAccountKey(ctx context.Context, loginName, apiKey string) (auth.User, error)
 	// ResetServiceAccountLockout clears an account's key lockout state.
-	ResetServiceAccountLockout(ctx context.Context, id string) error
+	ResetServiceAccountLockout(ctx context.Context, id int64) error
 }
 
 // ServiceAccountPlaintextKey is a slot number and its plaintext key (returned
@@ -88,7 +89,7 @@ type ServiceAccountKeySlot struct {
 // plaintext or hash): its identity, editable fields, lifecycle state, roles,
 // and its two key slots' non-secret metadata.
 type ServiceAccountResult struct {
-	ID          string                  `json:"id"`
+	ID          int64                   `json:"id"`
 	LoginName   string                  `json:"login_name"`
 	DisplayName string                  `json:"display_name,omitempty"`
 	Description string                  `json:"description,omitempty"`
@@ -156,7 +157,7 @@ func (c *grpcServiceAccountClient) CreateServiceAccount(ctx context.Context, log
 	return serviceAccountResult(resp.GetAccount()), keys, nil
 }
 
-func (c *grpcServiceAccountClient) GetServiceAccount(ctx context.Context, id string) (*ServiceAccountResult, error) {
+func (c *grpcServiceAccountClient) GetServiceAccount(ctx context.Context, id int64) (*ServiceAccountResult, error) {
 	resp, err := c.idp.GetServiceAccount(ctx, &idppb.GetServiceAccountRequest{Id: id})
 	if err != nil {
 		return nil, &serviceAccountError{code: status.Code(err), msg: status.Convert(err).Message()}
@@ -176,7 +177,7 @@ func (c *grpcServiceAccountClient) ListServiceAccounts(ctx context.Context, incl
 	return out, nil
 }
 
-func (c *grpcServiceAccountClient) UpdateServiceAccount(ctx context.Context, id string, req UpdateServiceAccountRequest) (*ServiceAccountResult, error) {
+func (c *grpcServiceAccountClient) UpdateServiceAccount(ctx context.Context, id int64, req UpdateServiceAccountRequest) (*ServiceAccountResult, error) {
 	resp, err := c.idp.UpdateServiceAccount(ctx, &idppb.UpdateServiceAccountRequest{
 		Id:             id,
 		DisplayName:    req.DisplayName,
@@ -191,7 +192,7 @@ func (c *grpcServiceAccountClient) UpdateServiceAccount(ctx context.Context, id 
 	return serviceAccountResult(resp), nil
 }
 
-func (c *grpcServiceAccountClient) RotateServiceAccountKey(ctx context.Context, id string, slot int, revision int64) (*ServiceAccountResult, *ServiceAccountPlaintextKey, error) {
+func (c *grpcServiceAccountClient) RotateServiceAccountKey(ctx context.Context, id int64, slot int, revision int64) (*ServiceAccountResult, *ServiceAccountPlaintextKey, error) {
 	resp, err := c.idp.RotateServiceAccountKey(ctx, &idppb.RotateServiceAccountKeyRequest{
 		Id:       id,
 		Slot:     int32(slot),
@@ -208,7 +209,7 @@ func (c *grpcServiceAccountClient) RotateServiceAccountKey(ctx context.Context, 
 	return serviceAccountResult(resp.GetAccount()), key, nil
 }
 
-func (c *grpcServiceAccountClient) DisableServiceAccount(ctx context.Context, id string, revision int64) (*ServiceAccountResult, error) {
+func (c *grpcServiceAccountClient) DisableServiceAccount(ctx context.Context, id int64, revision int64) (*ServiceAccountResult, error) {
 	resp, err := c.idp.DisableServiceAccount(ctx, &idppb.ServiceAccountStateRequest{Id: id, Revision: revision})
 	if err != nil {
 		return nil, &serviceAccountError{code: status.Code(err), msg: status.Convert(err).Message()}
@@ -216,7 +217,7 @@ func (c *grpcServiceAccountClient) DisableServiceAccount(ctx context.Context, id
 	return serviceAccountResult(resp), nil
 }
 
-func (c *grpcServiceAccountClient) EnableServiceAccount(ctx context.Context, id string, revision int64) (*ServiceAccountResult, error) {
+func (c *grpcServiceAccountClient) EnableServiceAccount(ctx context.Context, id int64, revision int64) (*ServiceAccountResult, error) {
 	resp, err := c.idp.EnableServiceAccount(ctx, &idppb.ServiceAccountStateRequest{Id: id, Revision: revision})
 	if err != nil {
 		return nil, &serviceAccountError{code: status.Code(err), msg: status.Convert(err).Message()}
@@ -224,7 +225,7 @@ func (c *grpcServiceAccountClient) EnableServiceAccount(ctx context.Context, id 
 	return serviceAccountResult(resp), nil
 }
 
-func (c *grpcServiceAccountClient) DeleteServiceAccount(ctx context.Context, id string) (*ServiceAccountResult, error) {
+func (c *grpcServiceAccountClient) DeleteServiceAccount(ctx context.Context, id int64) (*ServiceAccountResult, error) {
 	resp, err := c.idp.DeleteServiceAccount(ctx, &idppb.DeleteServiceAccountRequest{Id: id})
 	if err != nil {
 		return nil, &serviceAccountError{code: status.Code(err), msg: status.Convert(err).Message()}
@@ -232,7 +233,7 @@ func (c *grpcServiceAccountClient) DeleteServiceAccount(ctx context.Context, id 
 	return serviceAccountResult(resp), nil
 }
 
-func (c *grpcServiceAccountClient) AssignServiceAccountRoles(ctx context.Context, id string, roles []string) (*ServiceAccountResult, error) {
+func (c *grpcServiceAccountClient) AssignServiceAccountRoles(ctx context.Context, id int64, roles []string) (*ServiceAccountResult, error) {
 	resp, err := c.idp.AssignServiceAccountRoles(ctx, &idppb.AssignServiceAccountRolesRequest{Id: id, Roles: roles})
 	if err != nil {
 		return nil, &serviceAccountError{code: status.Code(err), msg: status.Convert(err).Message()}
@@ -240,7 +241,7 @@ func (c *grpcServiceAccountClient) AssignServiceAccountRoles(ctx context.Context
 	return serviceAccountResult(resp), nil
 }
 
-func (c *grpcServiceAccountClient) RemoveServiceAccountRole(ctx context.Context, id, role string) (*ServiceAccountResult, error) {
+func (c *grpcServiceAccountClient) RemoveServiceAccountRole(ctx context.Context, id int64, role string) (*ServiceAccountResult, error) {
 	resp, err := c.idp.RemoveServiceAccountRole(ctx, &idppb.RemoveServiceAccountRoleRequest{Id: id, Role: role})
 	if err != nil {
 		return nil, &serviceAccountError{code: status.Code(err), msg: status.Convert(err).Message()}
@@ -265,14 +266,14 @@ func (c *grpcServiceAccountClient) VerifyServiceAccountKey(ctx context.Context, 
 		name = acc.GetLoginName()
 	}
 	return auth.User{
-		Subject: acc.GetId(),
+		Subject: strconv.FormatInt(acc.GetId(), 10),
 		Kind:    "service-account",
 		Name:    name,
 		Roles:   nonNil(acc.GetRoles()),
 	}, nil
 }
 
-func (c *grpcServiceAccountClient) ResetServiceAccountLockout(ctx context.Context, id string) error {
+func (c *grpcServiceAccountClient) ResetServiceAccountLockout(ctx context.Context, id int64) error {
 	_, err := c.idp.ResetServiceAccountLockout(ctx, &idppb.ResetServiceAccountLockoutRequest{Id: id})
 	if err != nil {
 		return &serviceAccountError{code: status.Code(err), msg: status.Convert(err).Message()}

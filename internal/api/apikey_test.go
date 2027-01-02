@@ -34,13 +34,13 @@ type fakeAPIKey struct {
 
 	createdOwner, createdDesc, createdExpires string
 	createdScope                              []uint
-	createdID                                 string
-	listOwner                                 string
-	updatedID                                 string
+	createdID                                 int64
+	listOwner                                 int64
+	updatedID                                 int64
 	updated                                   UpdateAPIKeyRequest
-	rotatedID                                 string
-	deletedID                                 string
-	resetUserID                               string
+	rotatedID                                 int64
+	deletedID                                 int64
+	resetUserID                               int64
 	verifiedUser, verifiedKey                 string
 }
 
@@ -50,7 +50,7 @@ func (f *fakeAPIKey) CreateAPIKey(_ context.Context, ownerUsername, description,
 		return nil, "", f.createErr
 	}
 	if f.createResult == nil {
-		f.createResult = &APIKeyResult{ID: "k1", OwnerID: "u1", KeyPrefix: "cdrom-ab"}
+		f.createResult = &APIKeyResult{ID: 1, OwnerID: 1, KeyPrefix: "cdrom-ab"}
 	}
 	if f.createPlaintext == "" {
 		f.createPlaintext = "cdrom-" + "a1b2c3d4"
@@ -58,7 +58,7 @@ func (f *fakeAPIKey) CreateAPIKey(_ context.Context, ownerUsername, description,
 	return f.createResult, f.createPlaintext, nil
 }
 
-func (f *fakeAPIKey) GetAPIKey(_ context.Context, id string) (*APIKeyResult, error) {
+func (f *fakeAPIKey) GetAPIKey(_ context.Context, id int64) (*APIKeyResult, error) {
 	if f.getErr != nil {
 		return nil, f.getErr
 	}
@@ -73,15 +73,15 @@ func (f *fakeAPIKey) GetAPIKey(_ context.Context, id string) (*APIKeyResult, err
 			return &out, nil
 		}
 	}
-	return &APIKeyResult{ID: id, OwnerID: "u1", KeyPrefix: "cdrom-ab"}, nil
+	return &APIKeyResult{ID: id, OwnerID: 1, KeyPrefix: "cdrom-ab"}, nil
 }
 
-func (f *fakeAPIKey) ListAPIKeys(_ context.Context, ownerID string) ([]APIKeyResult, error) {
+func (f *fakeAPIKey) ListAPIKeys(_ context.Context, ownerID int64) ([]APIKeyResult, error) {
 	f.listOwner = ownerID
 	if f.listErr != nil {
 		return nil, f.listErr
 	}
-	if ownerID != "" {
+	if ownerID != 0 {
 		out := make([]APIKeyResult, 0, len(f.keys))
 		for _, k := range f.keys {
 			if k.OwnerID == ownerID {
@@ -93,7 +93,7 @@ func (f *fakeAPIKey) ListAPIKeys(_ context.Context, ownerID string) ([]APIKeyRes
 	return f.keys, nil
 }
 
-func (f *fakeAPIKey) UpdateAPIKey(_ context.Context, id string, req UpdateAPIKeyRequest) (*APIKeyResult, error) {
+func (f *fakeAPIKey) UpdateAPIKey(_ context.Context, id int64, req UpdateAPIKeyRequest) (*APIKeyResult, error) {
 	f.updatedID, f.updated = id, req
 	if f.updateErr != nil {
 		return nil, f.updateErr
@@ -101,16 +101,16 @@ func (f *fakeAPIKey) UpdateAPIKey(_ context.Context, id string, req UpdateAPIKey
 	if f.updateResult != nil {
 		return f.updateResult, nil
 	}
-	return &APIKeyResult{ID: id, OwnerID: "u1", Description: req.Description, KeyPrefix: "cdrom-ab"}, nil
+	return &APIKeyResult{ID: id, OwnerID: 1, Description: req.Description, KeyPrefix: "cdrom-ab"}, nil
 }
 
-func (f *fakeAPIKey) RotateAPIKey(_ context.Context, id string) (*APIKeyResult, string, error) {
+func (f *fakeAPIKey) RotateAPIKey(_ context.Context, id int64) (*APIKeyResult, string, error) {
 	f.rotatedID = id
 	if f.rotateErr != nil {
 		return nil, "", f.rotateErr
 	}
 	if f.rotateResult == nil {
-		f.rotateResult = &APIKeyResult{ID: id, OwnerID: "u1", KeyPrefix: "cdrom-xy"}
+		f.rotateResult = &APIKeyResult{ID: id, OwnerID: 1, KeyPrefix: "cdrom-xy"}
 	}
 	if f.rotatePlaintext == "" {
 		f.rotatePlaintext = "cdrom-" + "newkey"
@@ -118,7 +118,7 @@ func (f *fakeAPIKey) RotateAPIKey(_ context.Context, id string) (*APIKeyResult, 
 	return f.rotateResult, f.rotatePlaintext, nil
 }
 
-func (f *fakeAPIKey) DeleteAPIKey(_ context.Context, id string) error {
+func (f *fakeAPIKey) DeleteAPIKey(_ context.Context, id int64) error {
 	f.deletedID = id
 	return f.deleteErr
 }
@@ -129,12 +129,12 @@ func (f *fakeAPIKey) VerifyAPIKey(_ context.Context, username, apiKey string) (a
 		return auth.User{}, f.verifyErr
 	}
 	if f.verifyResult.Username == "" {
-		f.verifyResult = auth.User{Subject: "u1", Username: username, UserID: "u1", Roles: []string{"user"}}
+		f.verifyResult = auth.User{Subject: "u1", Username: username, UserID: "1", Roles: []string{"user"}}
 	}
 	return f.verifyResult, nil
 }
 
-func (f *fakeAPIKey) ResetAPIKeyLockout(_ context.Context, userID string) error {
+func (f *fakeAPIKey) ResetAPIKeyLockout(_ context.Context, userID int64) error {
 	f.resetUserID = userID
 	return f.resetErr
 }
@@ -169,19 +169,19 @@ func TestAPIKeyDisabled(t *testing.T) {
 	if code, _ := doRequest(t, http.MethodGet, ts.URL+"/api/api-keys", ""); code != http.StatusNotImplemented {
 		t.Errorf("list status = %d, want 501", code)
 	}
-	if code, _ := doRequest(t, http.MethodGet, ts.URL+"/api/api-keys/k1", ""); code != http.StatusNotImplemented {
+	if code, _ := doRequest(t, http.MethodGet, ts.URL+"/api/api-keys/1", ""); code != http.StatusNotImplemented {
 		t.Errorf("get status = %d, want 501", code)
 	}
-	if code, _ := doRequest(t, http.MethodPut, ts.URL+"/api/api-keys/k1", `{"description":"x"}`); code != http.StatusNotImplemented {
+	if code, _ := doRequest(t, http.MethodPut, ts.URL+"/api/api-keys/1", `{"description":"x"}`); code != http.StatusNotImplemented {
 		t.Errorf("update status = %d, want 501", code)
 	}
-	if code, _ := doRequest(t, http.MethodPost, ts.URL+"/api/api-keys/k1/rotate", ""); code != http.StatusNotImplemented {
+	if code, _ := doRequest(t, http.MethodPost, ts.URL+"/api/api-keys/1/rotate", ""); code != http.StatusNotImplemented {
 		t.Errorf("rotate status = %d, want 501", code)
 	}
-	if code, _ := doRequest(t, http.MethodDelete, ts.URL+"/api/api-keys/k1", ""); code != http.StatusNotImplemented {
+	if code, _ := doRequest(t, http.MethodDelete, ts.URL+"/api/api-keys/1", ""); code != http.StatusNotImplemented {
 		t.Errorf("delete status = %d, want 501", code)
 	}
-	if code, _ := postJSONBody(t, ts.URL+"/api/api-keys/lockout/reset", `{"user_id":"u1"}`); code != http.StatusNotImplemented {
+	if code, _ := postJSONBody(t, ts.URL+"/api/api-keys/lockout/reset", `{"user_id":1}`); code != http.StatusNotImplemented {
 		t.Errorf("reset status = %d, want 501", code)
 	}
 }
@@ -192,22 +192,22 @@ func TestAPIKeyDisabled(t *testing.T) {
 func TestAPIKeyCRUD(t *testing.T) {
 	fake := &fakeAPIKey{
 		keys: []APIKeyResult{
-			{ID: "k1", OwnerID: "u1", Description: "ci", KeyPrefix: "cdrom-ab"},
-			{ID: "k2", OwnerID: "u2", Description: "other", KeyPrefix: "cdrom-xy"},
+			{ID: 1, OwnerID: 1, Description: "ci", KeyPrefix: "cdrom-ab"},
+			{ID: 2, OwnerID: 2, Description: "other", KeyPrefix: "cdrom-xy"},
 		},
 	}
 	// Attach a userpass client so the owner's username can be filled in.
 	srv := New(Clients{}, nil)
 	srv.SetAPIKeyClient(fake)
 	srv.SetUserPassClient(&fakeUserPass{users: []UserResult{
-		{ID: "u1", Username: "ada", Email: "ada@example.com"},
-		{ID: "u2", Username: "bob", Email: "bob@example.com"},
+		{ID: "1", Username: "ada", Email: "ada@example.com"},
+		{ID: "2", Username: "bob", Email: "bob@example.com"},
 	}})
 	handler := srv.Handler()
 	// Serve every request as the user u1 (ada) so the own-keys list is
 	// filtered to the caller's own keys. Ownership scoping runs on the
 	// USER ID (the key's owner_id), hence UserID (F-28.4).
-	testUser := auth.User{Subject: "ada", Username: "ada", UserID: "u1", Email: "ada@example.com"}
+	testUser := auth.User{Subject: "ada", Username: "ada", UserID: "1", Email: "ada@example.com"}
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r = r.WithContext(auth.WithUser(r.Context(), testUser))
 		handler.ServeHTTP(w, r)
@@ -242,7 +242,7 @@ func TestAPIKeyCRUD(t *testing.T) {
 		t.Fatalf("decode list: %v", err)
 	}
 	// The own-keys list returns only the caller's (u1's) keys.
-	if len(listed) != 1 || listed[0].ID != "k1" {
+	if len(listed) != 1 || listed[0].ID != 1 {
 		t.Errorf("list = %+v, want only k1 (the caller's own key)", listed)
 	}
 	// The owner's username is filled in from the user directory.
@@ -251,7 +251,7 @@ func TestAPIKeyCRUD(t *testing.T) {
 	}
 
 	// Get a single key.
-	code, body = doRequest(t, http.MethodGet, ts.URL+"/api/api-keys/k1", "")
+	code, body = doRequest(t, http.MethodGet, ts.URL+"/api/api-keys/1", "")
 	if code != http.StatusOK {
 		t.Fatalf("get status = %d, want 200 (body %s)", code, body)
 	}
@@ -259,17 +259,17 @@ func TestAPIKeyCRUD(t *testing.T) {
 	if err := json.Unmarshal(body, &got); err != nil {
 		t.Fatalf("decode get: %v", err)
 	}
-	if got.ID != "k1" {
-		t.Errorf("get id = %q, want k1", got.ID)
+	if got.ID != 1 {
+		t.Errorf("get id = %d, want 1", got.ID)
 	}
 
 	// Update a key (renew): only the fields present are applied.
-	code, body = doRequest(t, http.MethodPut, ts.URL+"/api/api-keys/k1", `{"description":"new desc"}`)
+	code, body = doRequest(t, http.MethodPut, ts.URL+"/api/api-keys/1", `{"description":"new desc"}`)
 	if code != http.StatusOK {
 		t.Fatalf("update status = %d, want 200 (body %s)", code, body)
 	}
-	if fake.updatedID != "k1" {
-		t.Errorf("updated id = %q, want k1", fake.updatedID)
+	if fake.updatedID != 1 {
+		t.Errorf("updated id = %d, want 1", fake.updatedID)
 	}
 	if !fake.updated.HasDescription {
 		t.Errorf("update HasDescription = false, want true")
@@ -279,7 +279,7 @@ func TestAPIKeyCRUD(t *testing.T) {
 	}
 
 	// Rotate a key: the new plaintext is returned exactly once.
-	code, body = doRequest(t, http.MethodPost, ts.URL+"/api/api-keys/k1/rotate", "")
+	code, body = doRequest(t, http.MethodPost, ts.URL+"/api/api-keys/1/rotate", "")
 	if code != http.StatusOK {
 		t.Fatalf("rotate status = %d, want 200 (body %s)", code, body)
 	}
@@ -293,26 +293,26 @@ func TestAPIKeyCRUD(t *testing.T) {
 	if rotated.Plaintext == "" {
 		t.Errorf("rotate plaintext = empty, want a cdrom- key")
 	}
-	if fake.rotatedID != "k1" {
-		t.Errorf("rotated id = %q, want k1", fake.rotatedID)
+	if fake.rotatedID != 1 {
+		t.Errorf("rotated id = %d, want 1", fake.rotatedID)
 	}
 
 	// Delete a key.
-	code, _ = doRequest(t, http.MethodDelete, ts.URL+"/api/api-keys/k1", "")
+	code, _ = doRequest(t, http.MethodDelete, ts.URL+"/api/api-keys/1", "")
 	if code != http.StatusOK {
 		t.Fatalf("delete status = %d, want 200", code)
 	}
-	if fake.deletedID != "k1" {
-		t.Errorf("deleted id = %q, want k1", fake.deletedID)
+	if fake.deletedID != 1 {
+		t.Errorf("deleted id = %d, want 1", fake.deletedID)
 	}
 
 	// Reset a user's API-key lockout.
-	code, _ = postJSONBody(t, ts.URL+"/api/api-keys/lockout/reset", `{"user_id":"u1"}`)
+	code, _ = postJSONBody(t, ts.URL+"/api/api-keys/lockout/reset", `{"user_id":1}`)
 	if code != http.StatusOK {
 		t.Fatalf("reset status = %d, want 200", code)
 	}
-	if fake.resetUserID != "u1" {
-		t.Errorf("reset user = %q, want u1", fake.resetUserID)
+	if fake.resetUserID != 1 {
+		t.Errorf("reset user = %d, want 1", fake.resetUserID)
 	}
 }
 
@@ -341,8 +341,8 @@ func apiKeyRBACServer(t *testing.T, user auth.User, ak APIKeyClient) http.Handle
 func TestAPIKeyRBAC(t *testing.T) {
 	fake := &fakeAPIKey{
 		keys: []APIKeyResult{
-			{ID: "k1", OwnerID: "u1", Description: "mine", KeyPrefix: "cdrom-ab"},
-			{ID: "k2", OwnerID: "u2", Description: "theirs", KeyPrefix: "cdrom-xy"},
+			{ID: 1, OwnerID: 1, Description: "mine", KeyPrefix: "cdrom-ab"},
+			{ID: 2, OwnerID: 2, Description: "theirs", KeyPrefix: "cdrom-xy"},
 		},
 	}
 
@@ -354,7 +354,7 @@ func TestAPIKeyRBAC(t *testing.T) {
 
 	// A user (self-service) can list only their own keys. Ownership scoping
 	// runs on the USER ID (F-28.4), hence UserID.
-	user := auth.User{Subject: "u1", Username: "u1", UserID: "u1", Email: "u1@example.com", Roles: []string{authz.RoleUser}}
+	user := auth.User{Subject: "u1", Username: "u1", UserID: "1", Email: "u1@example.com", Roles: []string{authz.RoleUser}}
 	userHandler := apiKeyRBACServer(t, user, fake)
 	code, body := rbacDoRequestWithBody(t, userHandler, http.MethodGet, "/api/api-keys", "")
 	if code != http.StatusOK {
@@ -364,19 +364,19 @@ func TestAPIKeyRBAC(t *testing.T) {
 	if err := json.Unmarshal(body, &listed); err != nil {
 		t.Fatalf("decode list: %v", err)
 	}
-	if len(listed) != 1 || listed[0].ID != "k1" {
+	if len(listed) != 1 || listed[0].ID != 1 {
 		t.Errorf("user list = %+v, want only k1 (own key)", listed)
 	}
 
 	// A user can manage their own key (k1, which they own).
-	if code := rbacDoRequest(t, userHandler, http.MethodPut, "/api/api-keys/k1", `{"description":"mine"}`); code != http.StatusOK {
+	if code := rbacDoRequest(t, userHandler, http.MethodPut, "/api/api-keys/1", `{"description":"mine"}`); code != http.StatusOK {
 		t.Errorf("user update own key status = %d, want 200", code)
 	}
 
 	// A user cannot get another user's key (403): acting on a non-own key
 	// requires the api-keys.can-manage-all permission, which the user role
 	// does not grant.
-	if code := rbacDoRequest(t, userHandler, http.MethodGet, "/api/api-keys/k2", ""); code != http.StatusForbidden {
+	if code := rbacDoRequest(t, userHandler, http.MethodGet, "/api/api-keys/2", ""); code != http.StatusForbidden {
 		t.Errorf("user get other key status = %d, want 403", code)
 	}
 	// A user cannot create a key for another user (403).
@@ -384,13 +384,13 @@ func TestAPIKeyRBAC(t *testing.T) {
 		t.Errorf("user create-for-other status = %d, want 403", code)
 	}
 	// A user cannot update/rotate/delete another user's key (403).
-	if code := rbacDoRequest(t, userHandler, http.MethodPut, "/api/api-keys/k2", `{"description":"x"}`); code != http.StatusForbidden {
+	if code := rbacDoRequest(t, userHandler, http.MethodPut, "/api/api-keys/2", `{"description":"x"}`); code != http.StatusForbidden {
 		t.Errorf("user update other key status = %d, want 403", code)
 	}
-	if code := rbacDoRequest(t, userHandler, http.MethodPost, "/api/api-keys/k2/rotate", ""); code != http.StatusForbidden {
+	if code := rbacDoRequest(t, userHandler, http.MethodPost, "/api/api-keys/2/rotate", ""); code != http.StatusForbidden {
 		t.Errorf("user rotate other key status = %d, want 403", code)
 	}
-	if code := rbacDoRequest(t, userHandler, http.MethodDelete, "/api/api-keys/k2", ""); code != http.StatusForbidden {
+	if code := rbacDoRequest(t, userHandler, http.MethodDelete, "/api/api-keys/2", ""); code != http.StatusForbidden {
 		t.Errorf("user delete other key status = %d, want 403", code)
 	}
 
@@ -402,7 +402,7 @@ func TestAPIKeyRBAC(t *testing.T) {
 
 	// An admin's own-keys list shows only their own keys (admin-1 owns none).
 	// UserID plays the numeric-ID role in the ownership filter (F-28.4).
-	adminHandler := apiKeyRBACServer(t, auth.User{Subject: "admin-1", Username: "admin-1", UserID: "admin-1", Roles: []string{authz.RoleAdmin}}, fake)
+	adminHandler := apiKeyRBACServer(t, auth.User{Subject: "admin-1", Username: "admin-1", UserID: "99", Roles: []string{authz.RoleAdmin}}, fake)
 	code, body = rbacDoRequestWithBody(t, adminHandler, http.MethodGet, "/api/api-keys", "")
 	if code != http.StatusOK {
 		t.Fatalf("admin own-list status = %d, want 200 (body %s)", code, body)
@@ -429,7 +429,7 @@ func TestAPIKeyRBAC(t *testing.T) {
 	}
 
 	// An admin can get any key.
-	if code := rbacDoRequest(t, adminHandler, http.MethodGet, "/api/api-keys/k2", ""); code != http.StatusOK {
+	if code := rbacDoRequest(t, adminHandler, http.MethodGet, "/api/api-keys/2", ""); code != http.StatusOK {
 		t.Errorf("admin get other key status = %d, want 200", code)
 	}
 	// An admin can create a key for another user (api-keys.can-manage-all).
@@ -437,13 +437,13 @@ func TestAPIKeyRBAC(t *testing.T) {
 		t.Errorf("admin create-for-other status = %d, want 201", code)
 	}
 	// An admin can update/rotate/delete another user's key.
-	if code := rbacDoRequest(t, adminHandler, http.MethodPut, "/api/api-keys/k2", `{"description":"x"}`); code != http.StatusOK {
+	if code := rbacDoRequest(t, adminHandler, http.MethodPut, "/api/api-keys/2", `{"description":"x"}`); code != http.StatusOK {
 		t.Errorf("admin update other key status = %d, want 200", code)
 	}
-	if code := rbacDoRequest(t, adminHandler, http.MethodPost, "/api/api-keys/k2/rotate", ""); code != http.StatusOK {
+	if code := rbacDoRequest(t, adminHandler, http.MethodPost, "/api/api-keys/2/rotate", ""); code != http.StatusOK {
 		t.Errorf("admin rotate other key status = %d, want 200", code)
 	}
-	if code := rbacDoRequest(t, adminHandler, http.MethodDelete, "/api/api-keys/k2", ""); code != http.StatusOK {
+	if code := rbacDoRequest(t, adminHandler, http.MethodDelete, "/api/api-keys/2", ""); code != http.StatusOK {
 		t.Errorf("admin delete other key status = %d, want 200", code)
 	}
 }

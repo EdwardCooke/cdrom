@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"testing"
 	"time"
@@ -211,7 +212,7 @@ func TestIDPUserLifecycleGraph(t *testing.T) {
 		t.Fatalf("edge 3 (again): %v", err)
 	}
 	if delAgain.GetId() != id || delAgain.GetDeletedAt() == nil {
-		t.Errorf("edge 3 (again): unexpected row id=%q tombstone=nil?", delAgain.GetId())
+		t.Errorf("edge 3 (again): unexpected row id=%d tombstone=nil?", delAgain.GetId())
 	}
 
 	// Ordinary GET treats the tombstoned user as NotFound.
@@ -240,7 +241,7 @@ func TestIDPUserLifecycleGraph(t *testing.T) {
 		t.Fatalf("ReactivateIDPUser: %v", err)
 	}
 	if reac.GetId() != id {
-		t.Errorf("edge 4: id = %q, want %q (STABLE)", reac.GetId(), id)
+		t.Errorf("edge 4: id = %d, want %d (STABLE)", reac.GetId(), id)
 	}
 	if !reac.GetActive() {
 		t.Errorf("edge 4: wire active = false, want true")
@@ -304,7 +305,7 @@ func TestIDPUserFreshCreateAfterDelete(t *testing.T) {
 		t.Fatalf("CreateUser (upsert): %v", err)
 	}
 	if upserted.GetId() != orig.GetId() {
-		t.Errorf("upsert id = %s, want original %s", upserted.GetId(), orig.GetId())
+		t.Errorf("upsert id = %d, want original %d", upserted.GetId(), orig.GetId())
 	}
 
 	// Fresh: a brand-new row (new ID, active, no tombstone), and the old
@@ -317,7 +318,7 @@ func TestIDPUserFreshCreateAfterDelete(t *testing.T) {
 		t.Fatalf("CreateUser fresh: %v", err)
 	}
 	if fresh.GetId() == orig.GetId() {
-		t.Errorf("fresh id = %s, want a new id (not %s)", fresh.GetId(), orig.GetId())
+		t.Errorf("fresh id = %d, want a new id (not %d)", fresh.GetId(), orig.GetId())
 	}
 	if !fresh.GetActive() || fresh.GetDeletedAt() != nil {
 		t.Errorf("fresh user = active:%v deleted_at:%v, want active, no tombstone", fresh.GetActive(), fresh.GetDeletedAt())
@@ -348,7 +349,7 @@ func TestIDPUserRename(t *testing.T) {
 		}
 		return u
 	}
-	rename := func(id, username string) (*dbpb.IDPUser, error) {
+	rename := func(id int64, username string) (*dbpb.IDPUser, error) {
 		return client.UpdateIDPUser(ctx, &dbpb.UpdateIDPUserRequest{
 			User: &dbpb.IDPUser{Id: id, Username: username},
 		})
@@ -412,7 +413,7 @@ func TestIDPUserListingVisibility(t *testing.T) {
 		t.Fatalf("ListIDPUsers: %v", err)
 	}
 	if len(living.GetUsers()) != 1 || living.GetUsers()[0].GetId() != a.GetId() {
-		t.Errorf("living list = %v, want only [%s]", describeUsers(living.GetUsers()), a.GetId())
+		t.Errorf("living list = %v, want only [%d]", describeUsers(living.GetUsers()), a.GetId())
 	}
 
 	// Opt-in listing: both, ghost flagged with its tombstone.
@@ -511,29 +512,29 @@ func TestIDPUserLifecycleErrors(t *testing.T) {
 	client := startServer(t)
 	ctx := context.Background()
 
-	stateCalls := map[string]func(string) error{
-		"activate": func(id string) error {
+	stateCalls := map[string]func(int64) error{
+		"activate": func(id int64) error {
 			_, e := client.ActivateIDPUser(ctx, &dbpb.UserStateChangeRequest{Id: id})
 			return e
 		},
-		"deactivate": func(id string) error {
+		"deactivate": func(id int64) error {
 			_, e := client.DeactivateIDPUser(ctx, &dbpb.UserStateChangeRequest{Id: id})
 			return e
 		},
-		"reactivate": func(id string) error {
+		"reactivate": func(id int64) error {
 			_, e := client.ReactivateIDPUser(ctx, &dbpb.UserStateChangeRequest{Id: id})
 			return e
 		},
-		"delete": func(id string) error { _, e := client.DeleteIDPUser(ctx, &dbpb.DeleteIDPUserRequest{Id: id}); return e },
+		"delete": func(id int64) error { _, e := client.DeleteIDPUser(ctx, &dbpb.DeleteIDPUserRequest{Id: id}); return e },
 	}
 	for name, fn := range stateCalls {
-		if err := fn(""); status.Code(err) != codes.InvalidArgument {
-			t.Errorf("%s(empty id) = %v, want InvalidArgument", name, err)
+		if err := fn(0); status.Code(err) != codes.InvalidArgument {
+			t.Errorf("%s(zero id) = %v, want InvalidArgument", name, err)
 		}
-		if err := fn("bogus"); status.Code(err) != codes.InvalidArgument {
-			t.Errorf("%s(non-numeric id) = %v, want InvalidArgument", name, err)
+		if err := fn(-1); status.Code(err) != codes.InvalidArgument {
+			t.Errorf("%s(negative id) = %v, want InvalidArgument", name, err)
 		}
-		if err := fn("999999"); status.Code(err) != codes.NotFound {
+		if err := fn(999999); status.Code(err) != codes.NotFound {
 			t.Errorf("%s(missing id) = %v, want NotFound", name, err)
 		}
 	}
@@ -542,7 +543,7 @@ func TestIDPUserLifecycleErrors(t *testing.T) {
 func describeUsers(users []*dbpb.IDPUser) []string {
 	out := make([]string, 0, len(users))
 	for _, u := range users {
-		out = append(out, u.GetId()+"("+u.GetUsername()+")")
+		out = append(out, fmt.Sprintf("%d(%s)", u.GetId(), u.GetUsername()))
 	}
 	return out
 }
@@ -643,7 +644,7 @@ func TestIDPUserListPushdown(t *testing.T) {
 
 // userIdOf resolves a username to its stable id (through the PUBLIC getter —
 // the test exercises the wire, not the ORM).
-func userIdOf(t *testing.T, client dbpb.DatabaseClient, ctx context.Context, username string) string {
+func userIdOf(t *testing.T, client dbpb.DatabaseClient, ctx context.Context, username string) int64 {
 	t.Helper()
 	resp, err := client.GetIDPUser(ctx, &dbpb.GetIDPUserRequest{Username: username})
 	if err != nil {

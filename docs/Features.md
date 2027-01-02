@@ -313,8 +313,7 @@ Tick each feature off as it lands.
       `/Groups` resource (group `externalId` create-only/immutable/filterable),
       mapping applicator — `scim_group`-laned role bindings, `role_change`
       invalidation (no-restart enforcement), embedded-`groups` switchover,
-      deprovisioning neutrality, `ag:` approval-group mirror (stretch),
-      read-only `/api/groups` admin surface (pre-UI), e2e 23. Rulings:
+      deprovisioning neutrality, read-only `/api/groups` admin surface (pre-UI), e2e 23. Rulings:
       verbatim opaque member values (unknown users ignored + logged),
       `displayName` NOT unique, missing mapped roles warned not created,
       operators keep manual role grants on SCIM-managed users)_

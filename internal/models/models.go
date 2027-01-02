@@ -2178,6 +2178,47 @@ type ScimKey struct {
 	// 24 h of the stamp the key can be reinstated; after that a sweep
 	// physically deletes the row.
 	RevokedAt *time.Time `gorm:"column:revoked_at;index" json:"revoked_at,omitempty"`
+	// MappingGroupID is the OPTIONAL mapping set (ScimMappingGroup) this
+	// key's connector syncs under: incoming SCIM group displayNames are
+	// translated through that set's entries before becoming roles. Nil
+	// means UNATTACHED — group names are used as role names directly
+	// (the fallback). Automation sets it at spin-up; the UI edits it.
+	MappingGroupID *uint `gorm:"column:mapping_group_id;index" json:"mapping_group_id,omitempty"`
+}
+
+// ScimMappingGroup is a NAMED, data-driven translation table from incoming
+// SCIM group displayNames to Cdrom roles. It replaces the boot-loaded
+// idp.scim.group_role_mappings knob: sets are created/edited through the
+// API/UI and attached to individual SCIM keys, so several connectors can
+// speak different group vocabularies into the same role catalog. Entries
+// live in ScimMappingEntry rows; a set with no entries behaves like an
+// unattached key (group names used as role names).
+type ScimMappingGroup struct {
+	gorm.Model
+	// Name is the operator-facing label (unique, case-sensitive).
+	Name string `gorm:"column:name;size:200;uniqueIndex;not null" json:"name"`
+	// Description is the operator-supplied label (what this set is for).
+	Description string `gorm:"column:description;size:200" json:"description"`
+	// Entries are the group→target translations owned by this set.
+	Entries []*ScimMappingEntry `gorm:"foreignKey:MappingGroupID;constraint:OnDelete:CASCADE" json:"entries,omitempty"`
+}
+
+// ScimMappingEntry is ONE PAIR of a mapping set's translation graph: an
+// incoming SCIM group DISPLAY NAME maps to ONE role target. A set's entries
+// are the cartesian product of its group names and its targets — one row
+// per (group, target) pair — so a group can confer several roles, and
+// several group names can share the same targets. Matching is exact and
+// case-sensitive on the displayName, mirroring the retired config table's
+// semantics. The unique index on (mapping_group_id, group_name, target)
+// forbids duplicate pairs.
+type ScimMappingEntry struct {
+	gorm.Model
+	// MappingGroupID is the owning set.
+	MappingGroupID uint `gorm:"column:mapping_group_id;uniqueIndex:uk_scim_mapping_pair,priority:1;not null" json:"mapping_group_id"`
+	// GroupName is the incoming SCIM group displayName (exact match).
+	GroupName string `gorm:"column:group_name;size:200;uniqueIndex:uk_scim_mapping_pair,priority:2;not null" json:"group_name"`
+	// Target is the role name.
+	Target string `gorm:"column:target;size:200;uniqueIndex:uk_scim_mapping_pair,priority:3;not null" json:"target"`
 }
 
 // AgentCredential is a tracked agent-credential row (F-30.2). The IdP signs
@@ -2798,6 +2839,8 @@ func All() []any {
 		&PipelineSourceState{},
 		&StorageObject{},
 		&ScimKey{},
+		&ScimMappingGroup{},
+		&ScimMappingEntry{},
 		&AgentCredential{},
 	}
 }

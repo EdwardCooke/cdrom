@@ -30,7 +30,7 @@ import (
 // ExternalID is the corporate directory's stable identifier (the
 // re-provisioning match key).
 type User struct {
-	ID string
+	ID int64
 	// Username is the user's unique login identifier (F-28.4).
 	Username  string
 	FirstName string
@@ -80,7 +80,7 @@ type User struct {
 //   - ExternalID is IMMUTABLE: a non-empty value differing from the row's
 //     current external ID is InvalidArgument; empty or equal is a no-op.
 type ProfileReplacement struct {
-	ID             string
+	ID             int64
 	Username       string
 	FirstName      string
 	LastName       string
@@ -139,7 +139,7 @@ type UserStore interface {
 	// GetByID returns the user with the given ID. A missing user — or a
 	// tombstoned one when includeDeleted is false — returns an error with
 	// status.Code == codes.NotFound.
-	GetByID(ctx context.Context, id string, includeDeleted bool) (*User, error)
+	GetByID(ctx context.Context, id int64, includeDeleted bool) (*User, error)
 	// List returns registered users. When includeDeleted is false (the
 	// default) tombstoned users are excluded. Equalities, when non-nil, adds
 	// GENERIC EQUALITY CONSTRAINTS pushed down INTO THE STORE (evaluated
@@ -177,25 +177,25 @@ type UserStore interface {
 	// credential can revive the record. The row (identity, roles, history)
 	// is retained. A missing user returns an error with status.Code ==
 	// codes.NotFound; repeating the delete is idempotent.
-	SoftDelete(ctx context.Context, id string) error
+	SoftDelete(ctx context.Context, id int64) error
 	// Activate activates a deactivated user (active=true), restoring
 	// authentication eligibility; credentials are untouched. Idempotent.
-	Activate(ctx context.Context, id string) error
+	Activate(ctx context.Context, id int64) error
 	// Deactivate deactivates an active user ("on leave"): active=false, the
 	// row and its credentials are retained. Idempotent.
-	Deactivate(ctx context.Context, id string) error
+	Deactivate(ctx context.Context, id int64) error
 	// Reactivate clears a deprovisioned user's tombstone (rehire):
 	// active=true, the password hash is zeroed (fresh credentials must be
 	// reinstated by the rightful source), and the same stable ID and all
 	// history are preserved. Reactivating a non-tombstoned user is idempotent
 	// (it merely activates).
-	Reactivate(ctx context.Context, id string) error
+	Reactivate(ctx context.Context, id int64) error
 	// ExpireTemporaryPassword zeros a user's TEMPORAL (short-lived) credential
 	// (F-28.3 break-glass hygiene): the hash and its validity window are
 	// cleared without touching the user's active state or standing password.
 	// Called by the hygiene sweep and lazily at login once the window lapses.
 	// A no-op when the user has no temporal credential.
-	ExpireTemporaryPassword(ctx context.Context, id string) error
+	ExpireTemporaryPassword(ctx context.Context, id int64) error
 }
 
 // dbUserStore is a UserStore backed by the Database service.
@@ -243,7 +243,7 @@ func (s *dbUserStore) FindByExternalID(ctx context.Context, externalID string, i
 	return userFromProto(resp), nil
 }
 
-func (s *dbUserStore) GetByID(ctx context.Context, id string, includeDeleted bool) (*User, error) {
+func (s *dbUserStore) GetByID(ctx context.Context, id int64, includeDeleted bool) (*User, error) {
 	resp, err := s.db.GetIDPUser(ctx, &dbpb.GetIDPUserRequest{Id: id, IncludeDeleted: includeDeleted})
 	if err != nil {
 		return nil, err
@@ -327,7 +327,7 @@ func (s *dbUserStore) ReplaceProfile(ctx context.Context, p *ProfileReplacement)
 	return userFromProto(resp), nil
 }
 
-func (s *dbUserStore) SoftDelete(ctx context.Context, id string) error {
+func (s *dbUserStore) SoftDelete(ctx context.Context, id int64) error {
 	_, err := s.db.DeleteIDPUser(ctx, &dbpb.DeleteIDPUserRequest{Id: id})
 	if err != nil {
 		return err
@@ -335,7 +335,7 @@ func (s *dbUserStore) SoftDelete(ctx context.Context, id string) error {
 	return nil
 }
 
-func (s *dbUserStore) Activate(ctx context.Context, id string) error {
+func (s *dbUserStore) Activate(ctx context.Context, id int64) error {
 	_, err := s.db.ActivateIDPUser(ctx, &dbpb.UserStateChangeRequest{Id: id})
 	if err != nil {
 		return err
@@ -343,7 +343,7 @@ func (s *dbUserStore) Activate(ctx context.Context, id string) error {
 	return nil
 }
 
-func (s *dbUserStore) Deactivate(ctx context.Context, id string) error {
+func (s *dbUserStore) Deactivate(ctx context.Context, id int64) error {
 	_, err := s.db.DeactivateIDPUser(ctx, &dbpb.UserStateChangeRequest{Id: id})
 	if err != nil {
 		return err
@@ -351,7 +351,7 @@ func (s *dbUserStore) Deactivate(ctx context.Context, id string) error {
 	return nil
 }
 
-func (s *dbUserStore) Reactivate(ctx context.Context, id string) error {
+func (s *dbUserStore) Reactivate(ctx context.Context, id int64) error {
 	_, err := s.db.ReactivateIDPUser(ctx, &dbpb.UserStateChangeRequest{Id: id})
 	if err != nil {
 		return err
@@ -359,7 +359,7 @@ func (s *dbUserStore) Reactivate(ctx context.Context, id string) error {
 	return nil
 }
 
-func (s *dbUserStore) ExpireTemporaryPassword(ctx context.Context, id string) error {
+func (s *dbUserStore) ExpireTemporaryPassword(ctx context.Context, id int64) error {
 	_, err := s.db.ExpireTemporaryPassword(ctx, &dbpb.ExpireTemporaryPasswordRequest{Id: id})
 	if err != nil {
 		return err

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -30,33 +31,33 @@ type APIKeyClient interface {
 	CreateAPIKey(ctx context.Context, ownerUsername, description, expiresIn string, pipelineScope []uint) (*APIKeyResult, string, error)
 	// GetAPIKey returns a key's metadata and prefix (never the plaintext or
 	// hash) by key id.
-	GetAPIKey(ctx context.Context, id string) (*APIKeyResult, error)
+	GetAPIKey(ctx context.Context, id int64) (*APIKeyResult, error)
 	// ListAPIKeys returns API keys. When ownerID is set only that user's keys
 	// are returned; when empty, all keys in the system are returned (an admin
 	// listing every key).
-	ListAPIKeys(ctx context.Context, ownerID string) ([]APIKeyResult, error)
+	ListAPIKeys(ctx context.Context, ownerID int64) ([]APIKeyResult, error)
 	// UpdateAPIKey edits a key's description, expiration, and/or pipeline
 	// scope without changing its secret (a "renew").
-	UpdateAPIKey(ctx context.Context, id string, req UpdateAPIKeyRequest) (*APIKeyResult, error)
+	UpdateAPIKey(ctx context.Context, id int64, req UpdateAPIKeyRequest) (*APIKeyResult, error)
 	// RotateAPIKey generates a brand-new `cdrom-…` secret for a key, and
 	// returns the key's metadata plus the new plaintext key (shown to the
 	// caller exactly once); the previous key stops working.
-	RotateAPIKey(ctx context.Context, id string) (*APIKeyResult, string, error)
+	RotateAPIKey(ctx context.Context, id int64) (*APIKeyResult, string, error)
 	// DeleteAPIKey removes a key by id.
-	DeleteAPIKey(ctx context.Context, id string) error
+	DeleteAPIKey(ctx context.Context, id int64) error
 	// VerifyAPIKey checks a presented `username:apikey` credential against the
 	// key directory and, on success, returns the owner's authenticated user
 	// (with the owner's roles and the key's pipeline scope). A miss is an
 	// error with a gRPC code the API maps to a 401.
 	VerifyAPIKey(ctx context.Context, username, apiKey string) (auth.User, error)
 	// ResetAPIKeyLockout clears a user's API-key lockout state.
-	ResetAPIKeyLockout(ctx context.Context, userID string) error
+	ResetAPIKeyLockout(ctx context.Context, userID int64) error
 }
 
 // APIKeyResult is the metadata of an API key (never the plaintext or hash).
 type APIKeyResult struct {
-	ID            string  `json:"id"`
-	OwnerID       string  `json:"owner_id"`
+	ID int64 `json:"id"`
+	OwnerID int64 `json:"owner_id"`
 	OwnerUsername string  `json:"owner_username,omitempty"`
 	Description   string  `json:"description"`
 	KeyPrefix     string  `json:"key_prefix"`
@@ -112,7 +113,7 @@ func (c *grpcAPIKeyClient) CreateAPIKey(ctx context.Context, ownerUsername, desc
 	return apiKeyResult(resp.GetKey()), resp.GetPlaintext(), nil
 }
 
-func (c *grpcAPIKeyClient) GetAPIKey(ctx context.Context, id string) (*APIKeyResult, error) {
+func (c *grpcAPIKeyClient) GetAPIKey(ctx context.Context, id int64) (*APIKeyResult, error) {
 	resp, err := c.idp.GetAPIKey(ctx, &idppb.GetAPIKeyRequest{Id: id})
 	if err != nil {
 		return nil, &apiKeyError{code: status.Code(err), msg: status.Convert(err).Message()}
@@ -120,7 +121,7 @@ func (c *grpcAPIKeyClient) GetAPIKey(ctx context.Context, id string) (*APIKeyRes
 	return apiKeyResult(resp), nil
 }
 
-func (c *grpcAPIKeyClient) ListAPIKeys(ctx context.Context, ownerID string) ([]APIKeyResult, error) {
+func (c *grpcAPIKeyClient) ListAPIKeys(ctx context.Context, ownerID int64) ([]APIKeyResult, error) {
 	resp, err := c.idp.ListAPIKeys(ctx, &idppb.ListAPIKeysRequest{OwnerId: ownerID})
 	if err != nil {
 		return nil, &apiKeyError{code: status.Code(err), msg: status.Convert(err).Message()}
@@ -132,7 +133,7 @@ func (c *grpcAPIKeyClient) ListAPIKeys(ctx context.Context, ownerID string) ([]A
 	return out, nil
 }
 
-func (c *grpcAPIKeyClient) UpdateAPIKey(ctx context.Context, id string, req UpdateAPIKeyRequest) (*APIKeyResult, error) {
+func (c *grpcAPIKeyClient) UpdateAPIKey(ctx context.Context, id int64, req UpdateAPIKeyRequest) (*APIKeyResult, error) {
 	resp, err := c.idp.UpdateAPIKey(ctx, &idppb.UpdateAPIKeyRequest{
 		Id:               id,
 		Description:      req.Description,
@@ -148,7 +149,7 @@ func (c *grpcAPIKeyClient) UpdateAPIKey(ctx context.Context, id string, req Upda
 	return apiKeyResult(resp), nil
 }
 
-func (c *grpcAPIKeyClient) RotateAPIKey(ctx context.Context, id string) (*APIKeyResult, string, error) {
+func (c *grpcAPIKeyClient) RotateAPIKey(ctx context.Context, id int64) (*APIKeyResult, string, error) {
 	resp, err := c.idp.RotateAPIKey(ctx, &idppb.RotateAPIKeyRequest{Id: id, Pepper: c.pepper})
 	if err != nil {
 		return nil, "", &apiKeyError{code: status.Code(err), msg: status.Convert(err).Message()}
@@ -156,7 +157,7 @@ func (c *grpcAPIKeyClient) RotateAPIKey(ctx context.Context, id string) (*APIKey
 	return apiKeyResult(resp.GetKey()), resp.GetPlaintext(), nil
 }
 
-func (c *grpcAPIKeyClient) DeleteAPIKey(ctx context.Context, id string) error {
+func (c *grpcAPIKeyClient) DeleteAPIKey(ctx context.Context, id int64) error {
 	_, err := c.idp.DeleteAPIKey(ctx, &idppb.DeleteAPIKeyRequest{Id: id})
 	if err != nil {
 		return &apiKeyError{code: status.Code(err), msg: status.Convert(err).Message()}
@@ -188,7 +189,7 @@ func (c *grpcAPIKeyClient) VerifyAPIKey(ctx context.Context, username, apiKey st
 	user := auth.User{
 		Subject:  owner.GetUsername(),
 		Username: owner.GetUsername(),
-		UserID:   owner.GetId(),
+		UserID:   strconv.FormatInt(owner.GetId(), 10),
 		Name:     name,
 		Email:    owner.GetEmail(),
 		Roles:    nonNil(owner.GetRoles()),
@@ -199,7 +200,7 @@ func (c *grpcAPIKeyClient) VerifyAPIKey(ctx context.Context, username, apiKey st
 	return user, nil
 }
 
-func (c *grpcAPIKeyClient) ResetAPIKeyLockout(ctx context.Context, userID string) error {
+func (c *grpcAPIKeyClient) ResetAPIKeyLockout(ctx context.Context, userID int64) error {
 	_, err := c.idp.ResetAPIKeyLockout(ctx, &idppb.ResetAPIKeyLockoutRequest{UserId: userID})
 	if err != nil {
 		return &apiKeyError{code: status.Code(err), msg: status.Convert(err).Message()}

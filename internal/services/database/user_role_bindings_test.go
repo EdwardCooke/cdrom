@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"strconv"
 	"testing"
 
 	dbpb "cdrom/internal/gen/cdrom/db/v1"
@@ -27,7 +28,7 @@ func TestUserRolesProjectEveryBinding(t *testing.T) {
 	}
 	id := created.GetId()
 	if _, err := client.AddRoleBinding(ctx, &dbpb.AddRoleBindingRequest{
-		PrincipalKind: "user", PrincipalId: id, RoleName: "operator",
+		PrincipalKind: "user", PrincipalId: strconv.FormatInt(id, 10), RoleName: "operator",
 	}); err != nil {
 		t.Fatalf("AddRoleBinding: %v", err)
 	}
@@ -38,7 +39,7 @@ func TestUserRolesProjectEveryBinding(t *testing.T) {
 	if len(got.GetRoles()) != 2 {
 		t.Errorf("wire roles = %v, want [operator viewer]", got.GetRoles())
 	}
-	bound, err := client.ListRoleBindings(ctx, &dbpb.ListRoleBindingsRequest{PrincipalId: id})
+	bound, err := client.ListRoleBindings(ctx, &dbpb.ListRoleBindingsRequest{PrincipalId: strconv.FormatInt(id, 10)})
 	if err != nil {
 		t.Fatalf("ListRoleBindings: %v", err)
 	}
@@ -63,7 +64,7 @@ func TestUserRolesAreBindings(t *testing.T) {
 	}
 
 	// The bindings carry the fact, keyed by the NUMERIC id.
-	bound, err := client.ListRoleBindings(ctx, &dbpb.ListRoleBindingsRequest{PrincipalKind: "user", PrincipalId: id})
+	bound, err := client.ListRoleBindings(ctx, &dbpb.ListRoleBindingsRequest{PrincipalKind: "user", PrincipalId: strconv.FormatInt(id, 10)})
 	if err != nil {
 		t.Fatalf("ListRoleBindings: %v", err)
 	}
@@ -101,7 +102,7 @@ func TestUserRolesAreBindings(t *testing.T) {
 	if len(updated.GetRoles()) != 0 {
 		t.Errorf("roles after strip = %v, want empty", updated.GetRoles())
 	}
-	remaining, err := client.ListRoleBindings(ctx, &dbpb.ListRoleBindingsRequest{PrincipalKind: "user", PrincipalId: id})
+	remaining, err := client.ListRoleBindings(ctx, &dbpb.ListRoleBindingsRequest{PrincipalKind: "user", PrincipalId: strconv.FormatInt(id, 10)})
 	if err != nil {
 		t.Fatalf("ListRoleBindings after strip: %v", err)
 	}

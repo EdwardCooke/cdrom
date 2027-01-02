@@ -134,6 +134,11 @@ const (
 	Database_BundleScimKeys_FullMethodName                  = "/cdrom.db.v1.Database/BundleScimKeys"
 	Database_MarkScimKeyUsed_FullMethodName                 = "/cdrom.db.v1.Database/MarkScimKeyUsed"
 	Database_PruneScimKeys_FullMethodName                   = "/cdrom.db.v1.Database/PruneScimKeys"
+	Database_CreateScimMappingGroup_FullMethodName          = "/cdrom.db.v1.Database/CreateScimMappingGroup"
+	Database_GetScimMappingGroup_FullMethodName             = "/cdrom.db.v1.Database/GetScimMappingGroup"
+	Database_ListScimMappingGroups_FullMethodName           = "/cdrom.db.v1.Database/ListScimMappingGroups"
+	Database_UpdateScimMappingGroup_FullMethodName          = "/cdrom.db.v1.Database/UpdateScimMappingGroup"
+	Database_DeleteScimMappingGroup_FullMethodName          = "/cdrom.db.v1.Database/DeleteScimMappingGroup"
 	Database_NextSecretNonce_FullMethodName                 = "/cdrom.db.v1.Database/NextSecretNonce"
 	Database_ClaimStepOnce_FullMethodName                   = "/cdrom.db.v1.Database/ClaimStepOnce"
 	Database_CreateRole_FullMethodName                      = "/cdrom.db.v1.Database/CreateRole"
@@ -737,6 +742,16 @@ type DatabaseClient interface {
 	// NOW − cutoff (the 24 h reinstate window elapsed). Driven by the API's
 	// periodic sweep.
 	PruneScimKeys(ctx context.Context, in *PruneScimKeysRequest, opts ...grpc.CallOption) (*PruneScimKeysResponse, error)
+	// SCIM mapping groups (F-28.5): named, data-driven translation tables
+	// from incoming SCIM group displayNames to Cdrom roles. A SCIM key OPTIONALLY attaches to one set
+	// (ScimKey.mapping_group_id); an unattached key uses group names as role
+	// names directly. Sets are replaced wholesale on update (the entry list
+	// is the whole truth); deleting a set detaches its keys.
+	CreateScimMappingGroup(ctx context.Context, in *CreateScimMappingGroupRequest, opts ...grpc.CallOption) (*ScimMappingGroup, error)
+	GetScimMappingGroup(ctx context.Context, in *GetScimMappingGroupRequest, opts ...grpc.CallOption) (*ScimMappingGroup, error)
+	ListScimMappingGroups(ctx context.Context, in *ListScimMappingGroupsRequest, opts ...grpc.CallOption) (*ListScimMappingGroupsResponse, error)
+	UpdateScimMappingGroup(ctx context.Context, in *UpdateScimMappingGroupRequest, opts ...grpc.CallOption) (*ScimMappingGroup, error)
+	DeleteScimMappingGroup(ctx context.Context, in *DeleteScimMappingGroupRequest, opts ...grpc.CallOption) (*ScimMappingGroup, error)
 	// Secrets (F-12). NextSecretNonce returns the next value of the named
 	// secret-nonce counter and atomically increments it. The counter is what
 	// keeps the AES-GCM nonces unique across every API replica (they all share
@@ -2285,6 +2300,56 @@ func (c *databaseClient) PruneScimKeys(ctx context.Context, in *PruneScimKeysReq
 	return out, nil
 }
 
+func (c *databaseClient) CreateScimMappingGroup(ctx context.Context, in *CreateScimMappingGroupRequest, opts ...grpc.CallOption) (*ScimMappingGroup, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ScimMappingGroup)
+	err := c.cc.Invoke(ctx, Database_CreateScimMappingGroup_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *databaseClient) GetScimMappingGroup(ctx context.Context, in *GetScimMappingGroupRequest, opts ...grpc.CallOption) (*ScimMappingGroup, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ScimMappingGroup)
+	err := c.cc.Invoke(ctx, Database_GetScimMappingGroup_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *databaseClient) ListScimMappingGroups(ctx context.Context, in *ListScimMappingGroupsRequest, opts ...grpc.CallOption) (*ListScimMappingGroupsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListScimMappingGroupsResponse)
+	err := c.cc.Invoke(ctx, Database_ListScimMappingGroups_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *databaseClient) UpdateScimMappingGroup(ctx context.Context, in *UpdateScimMappingGroupRequest, opts ...grpc.CallOption) (*ScimMappingGroup, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ScimMappingGroup)
+	err := c.cc.Invoke(ctx, Database_UpdateScimMappingGroup_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *databaseClient) DeleteScimMappingGroup(ctx context.Context, in *DeleteScimMappingGroupRequest, opts ...grpc.CallOption) (*ScimMappingGroup, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ScimMappingGroup)
+	err := c.cc.Invoke(ctx, Database_DeleteScimMappingGroup_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *databaseClient) NextSecretNonce(ctx context.Context, in *NextSecretNonceRequest, opts ...grpc.CallOption) (*NextSecretNonceResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(NextSecretNonceResponse)
@@ -3561,6 +3626,16 @@ type DatabaseServer interface {
 	// NOW − cutoff (the 24 h reinstate window elapsed). Driven by the API's
 	// periodic sweep.
 	PruneScimKeys(context.Context, *PruneScimKeysRequest) (*PruneScimKeysResponse, error)
+	// SCIM mapping groups (F-28.5): named, data-driven translation tables
+	// from incoming SCIM group displayNames to Cdrom roles. A SCIM key OPTIONALLY attaches to one set
+	// (ScimKey.mapping_group_id); an unattached key uses group names as role
+	// names directly. Sets are replaced wholesale on update (the entry list
+	// is the whole truth); deleting a set detaches its keys.
+	CreateScimMappingGroup(context.Context, *CreateScimMappingGroupRequest) (*ScimMappingGroup, error)
+	GetScimMappingGroup(context.Context, *GetScimMappingGroupRequest) (*ScimMappingGroup, error)
+	ListScimMappingGroups(context.Context, *ListScimMappingGroupsRequest) (*ListScimMappingGroupsResponse, error)
+	UpdateScimMappingGroup(context.Context, *UpdateScimMappingGroupRequest) (*ScimMappingGroup, error)
+	DeleteScimMappingGroup(context.Context, *DeleteScimMappingGroupRequest) (*ScimMappingGroup, error)
 	// Secrets (F-12). NextSecretNonce returns the next value of the named
 	// secret-nonce counter and atomically increments it. The counter is what
 	// keeps the AES-GCM nonces unique across every API replica (they all share
@@ -4310,6 +4385,21 @@ func (UnimplementedDatabaseServer) MarkScimKeyUsed(context.Context, *MarkScimKey
 }
 func (UnimplementedDatabaseServer) PruneScimKeys(context.Context, *PruneScimKeysRequest) (*PruneScimKeysResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method PruneScimKeys not implemented")
+}
+func (UnimplementedDatabaseServer) CreateScimMappingGroup(context.Context, *CreateScimMappingGroupRequest) (*ScimMappingGroup, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateScimMappingGroup not implemented")
+}
+func (UnimplementedDatabaseServer) GetScimMappingGroup(context.Context, *GetScimMappingGroupRequest) (*ScimMappingGroup, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetScimMappingGroup not implemented")
+}
+func (UnimplementedDatabaseServer) ListScimMappingGroups(context.Context, *ListScimMappingGroupsRequest) (*ListScimMappingGroupsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListScimMappingGroups not implemented")
+}
+func (UnimplementedDatabaseServer) UpdateScimMappingGroup(context.Context, *UpdateScimMappingGroupRequest) (*ScimMappingGroup, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateScimMappingGroup not implemented")
+}
+func (UnimplementedDatabaseServer) DeleteScimMappingGroup(context.Context, *DeleteScimMappingGroupRequest) (*ScimMappingGroup, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteScimMappingGroup not implemented")
 }
 func (UnimplementedDatabaseServer) NextSecretNonce(context.Context, *NextSecretNonceRequest) (*NextSecretNonceResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method NextSecretNonce not implemented")
@@ -6609,6 +6699,96 @@ func _Database_PruneScimKeys_Handler(srv interface{}, ctx context.Context, dec f
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Database_CreateScimMappingGroup_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateScimMappingGroupRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DatabaseServer).CreateScimMappingGroup(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Database_CreateScimMappingGroup_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DatabaseServer).CreateScimMappingGroup(ctx, req.(*CreateScimMappingGroupRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Database_GetScimMappingGroup_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetScimMappingGroupRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DatabaseServer).GetScimMappingGroup(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Database_GetScimMappingGroup_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DatabaseServer).GetScimMappingGroup(ctx, req.(*GetScimMappingGroupRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Database_ListScimMappingGroups_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListScimMappingGroupsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DatabaseServer).ListScimMappingGroups(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Database_ListScimMappingGroups_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DatabaseServer).ListScimMappingGroups(ctx, req.(*ListScimMappingGroupsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Database_UpdateScimMappingGroup_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateScimMappingGroupRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DatabaseServer).UpdateScimMappingGroup(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Database_UpdateScimMappingGroup_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DatabaseServer).UpdateScimMappingGroup(ctx, req.(*UpdateScimMappingGroupRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Database_DeleteScimMappingGroup_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteScimMappingGroupRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DatabaseServer).DeleteScimMappingGroup(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Database_DeleteScimMappingGroup_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DatabaseServer).DeleteScimMappingGroup(ctx, req.(*DeleteScimMappingGroupRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Database_NextSecretNonce_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(NextSecretNonceRequest)
 	if err := dec(in); err != nil {
@@ -8421,6 +8601,26 @@ var Database_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "PruneScimKeys",
 			Handler:    _Database_PruneScimKeys_Handler,
+		},
+		{
+			MethodName: "CreateScimMappingGroup",
+			Handler:    _Database_CreateScimMappingGroup_Handler,
+		},
+		{
+			MethodName: "GetScimMappingGroup",
+			Handler:    _Database_GetScimMappingGroup_Handler,
+		},
+		{
+			MethodName: "ListScimMappingGroups",
+			Handler:    _Database_ListScimMappingGroups_Handler,
+		},
+		{
+			MethodName: "UpdateScimMappingGroup",
+			Handler:    _Database_UpdateScimMappingGroup_Handler,
+		},
+		{
+			MethodName: "DeleteScimMappingGroup",
+			Handler:    _Database_DeleteScimMappingGroup_Handler,
 		},
 		{
 			MethodName: "NextSecretNonce",

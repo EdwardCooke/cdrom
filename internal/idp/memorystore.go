@@ -2,9 +2,6 @@ package idp
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -96,7 +93,7 @@ func (s *MemoryAuthCodeStore) Prune(_ context.Context, before time.Time) error {
 // share state across processes, so it does not support multiple IdP replicas.
 type MemoryUserStore struct {
 	mu      sync.Mutex
-	byID    map[string]*User
+	byID    map[int64]*User
 	byUser  map[string]*User // keyed by lower-cased username
 	byExtID map[string]*User // keyed by external ID (exact)
 }
@@ -104,7 +101,7 @@ type MemoryUserStore struct {
 // NewMemoryUserStore returns an empty in-memory UserStore.
 func NewMemoryUserStore() *MemoryUserStore {
 	return &MemoryUserStore{
-		byID:    make(map[string]*User),
+		byID:    make(map[int64]*User),
 		byUser:  make(map[string]*User),
 		byExtID: make(map[string]*User),
 	}
@@ -140,12 +137,8 @@ func (s *MemoryUserStore) create(ctx context.Context, user *User, fresh bool) (*
 		}
 		return copyUser(existing), nil
 	}
-	if user.ID == "" {
-		id, err := newUserID()
-		if err != nil {
-			return nil, err
-		}
-		user.ID = id
+	if user.ID == 0 {
+		user.ID = s.nextUserID()
 	}
 	if user.CreatedAt.IsZero() {
 		user.CreatedAt = time.Now()
@@ -196,7 +189,7 @@ func (s *MemoryUserStore) FindByExternalID(_ context.Context, externalID string,
 
 // GetByID returns the user with the given ID. A missing user — or a
 // tombstoned one when includeDeleted is false — returns a NotFound error.
-func (s *MemoryUserStore) GetByID(_ context.Context, id string, includeDeleted bool) (*User, error) {
+func (s *MemoryUserStore) GetByID(_ context.Context, id int64, includeDeleted bool) (*User, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	u, ok := s.byID[id]
@@ -433,7 +426,7 @@ func (s *MemoryUserStore) ReplaceProfile(_ context.Context, p *ProfileReplacemen
 // credential can revive the record. The row (identity, roles, history) is
 // retained. A missing user returns a NotFound error; repeating the delete is
 // idempotent.
-func (s *MemoryUserStore) SoftDelete(_ context.Context, id string) error {
+func (s *MemoryUserStore) SoftDelete(_ context.Context, id int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	u, ok := s.byID[id]
@@ -451,7 +444,7 @@ func (s *MemoryUserStore) SoftDelete(_ context.Context, id string) error {
 
 // setState applies a lifecycle transition to a user by ID (missing user is
 // NotFound).
-func (s *MemoryUserStore) setState(id string, prepare func(*User)) error {
+func (s *MemoryUserStore) setState(id int64, prepare func(*User)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	u, ok := s.byID[id]
@@ -464,13 +457,13 @@ func (s *MemoryUserStore) setState(id string, prepare func(*User)) error {
 
 // Activate activates a deactivated user (active=true), restoring
 // authentication eligibility; credentials are untouched (F-28.3). Idempotent.
-func (s *MemoryUserStore) Activate(ctx context.Context, id string) error {
+func (s *MemoryUserStore) Activate(ctx context.Context, id int64) error {
 	return s.setState(id, func(u *User) { u.Active = true })
 }
 
 // Deactivate deactivates an active user ("on leave"): active=false, the row
 // and its credentials are retained (F-28.3). Idempotent.
-func (s *MemoryUserStore) Deactivate(ctx context.Context, id string) error {
+func (s *MemoryUserStore) Deactivate(ctx context.Context, id int64) error {
 	return s.setState(id, func(u *User) { u.Active = false })
 }
 
@@ -479,7 +472,7 @@ func (s *MemoryUserStore) Deactivate(ctx context.Context, id string) error {
 // rightful source), and the same stable ID and all history are preserved
 // (F-28.3). Reactivating a non-tombstoned user is idempotent (it merely
 // activates).
-func (s *MemoryUserStore) Reactivate(ctx context.Context, id string) error {
+func (s *MemoryUserStore) Reactivate(ctx context.Context, id int64) error {
 	return s.setState(id, func(u *User) {
 		u.DeletedAt = nil
 		u.Active = true
@@ -491,21 +484,24 @@ func (s *MemoryUserStore) Reactivate(ctx context.Context, id string) error {
 // (F-28.3 break-glass hygiene): the hash and its validity window are cleared
 // without touching the user's active state or standing password. A no-op when
 // the user has no temporal credential.
-func (s *MemoryUserStore) ExpireTemporaryPassword(ctx context.Context, id string) error {
+func (s *MemoryUserStore) ExpireTemporaryPassword(ctx context.Context, id int64) error {
 	return s.setState(id, func(u *User) {
 		u.TempPasswordHash = ""
 		u.TempPasswordValidUntil = nil
 	})
 }
 
-// newUserID returns a random 16-hex-character user identifier (the token's
-// subject).
-func newUserID() (string, error) {
-	b := make([]byte, 8)
-	if _, err := rand.Read(b); err != nil {
-		return "", fmt.Errorf("idp: generate user id: %w", err)
+// nextUserID allocates the next user id: a monotonically increasing
+// counter over the store's users (mirrors the Database service's
+// auto-increment primary key).
+func (s *MemoryUserStore) nextUserID() int64 {
+	max := int64(0)
+	for id := range s.byID {
+		if id > max {
+			max = id
+		}
 	}
-	return hex.EncodeToString(b), nil
+	return max + 1
 }
 
 // copyUser returns a copy of user (with a copied Roles slice and cloned
@@ -532,9 +528,9 @@ func copyUser(u *User) *User {
 // It holds a UserStore (users) so it can resolve a key's owner by username.
 type MemoryAPIKeyStore struct {
 	mu   sync.Mutex
-	keys map[string]*APIKey
+	keys map[int64]*APIKey
 	// lockout tracks a user's API-key lockout state, keyed by user ID.
-	lockout map[string]*apiKeyLockout
+	lockout map[int64]*apiKeyLockout
 	users   UserStore
 }
 
@@ -548,21 +544,21 @@ type apiKeyLockout struct {
 // key owners through users.
 func NewMemoryAPIKeyStore(users UserStore) *MemoryAPIKeyStore {
 	return &MemoryAPIKeyStore{
-		keys:    make(map[string]*APIKey),
-		lockout: make(map[string]*apiKeyLockout),
+		keys:    make(map[int64]*APIKey),
+		lockout: make(map[int64]*apiKeyLockout),
 		users:   users,
 	}
 }
 
 // nextKeyID returns the next key id (a 1-based counter over the store's keys).
-func (s *MemoryAPIKeyStore) nextKeyID() string {
-	max := 0
+func (s *MemoryAPIKeyStore) nextKeyID() int64 {
+	max := int64(0)
 	for id := range s.keys {
-		if n, err := strconv.Atoi(id); err == nil && n > max {
-			max = n
+		if id > max {
+			max = id
 		}
 	}
-	return strconv.Itoa(max + 1)
+	return max + 1
 }
 
 // storeKey indexes a key by its id. The caller must hold s.mu.
@@ -607,7 +603,7 @@ func (s *MemoryAPIKeyStore) Create(ctx context.Context, ownerUsername, descripti
 	return copyAPIKey(key), plaintext, nil
 }
 
-func (s *MemoryAPIKeyStore) Get(_ context.Context, id string) (*APIKey, error) {
+func (s *MemoryAPIKeyStore) Get(_ context.Context, id int64) (*APIKey, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	k, ok := s.keys[id]
@@ -617,12 +613,12 @@ func (s *MemoryAPIKeyStore) Get(_ context.Context, id string) (*APIKey, error) {
 	return copyAPIKey(k), nil
 }
 
-func (s *MemoryAPIKeyStore) List(_ context.Context, ownerID string) ([]*APIKey, error) {
+func (s *MemoryAPIKeyStore) List(_ context.Context, ownerID int64) ([]*APIKey, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make([]*APIKey, 0, len(s.keys))
 	for _, k := range s.keys {
-		if ownerID != "" && k.OwnerID != ownerID {
+		if ownerID != 0 && k.OwnerID != ownerID {
 			continue
 		}
 		out = append(out, copyAPIKey(k))
@@ -631,7 +627,7 @@ func (s *MemoryAPIKeyStore) List(_ context.Context, ownerID string) ([]*APIKey, 
 	return out, nil
 }
 
-func (s *MemoryAPIKeyStore) Update(_ context.Context, id, description string, hasDescription bool, expiresAt time.Time, hasExpiresAt bool, hasScope bool, pipelineScope []uint) (*APIKey, error) {
+func (s *MemoryAPIKeyStore) Update(_ context.Context, id int64, description string, hasDescription bool, expiresAt time.Time, hasExpiresAt bool, hasScope bool, pipelineScope []uint) (*APIKey, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	k, ok := s.keys[id]
@@ -650,7 +646,7 @@ func (s *MemoryAPIKeyStore) Update(_ context.Context, id, description string, ha
 	return copyAPIKey(k), nil
 }
 
-func (s *MemoryAPIKeyStore) Rotate(_ context.Context, id, pepper string) (*APIKey, string, error) {
+func (s *MemoryAPIKeyStore) Rotate(_ context.Context, id int64, pepper string) (*APIKey, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	k, ok := s.keys[id]
@@ -670,7 +666,7 @@ func (s *MemoryAPIKeyStore) Rotate(_ context.Context, id, pepper string) (*APIKe
 	return copyAPIKey(k), plaintext, nil
 }
 
-func (s *MemoryAPIKeyStore) Delete(_ context.Context, id string) error {
+func (s *MemoryAPIKeyStore) Delete(_ context.Context, id int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	k, ok := s.keys[id]
@@ -729,7 +725,7 @@ func (s *MemoryAPIKeyStore) Verify(ctx context.Context, username, apiKey, pepper
 	return nil, nil, status.Error(codes.Unauthenticated, "invalid credentials")
 }
 
-func (s *MemoryAPIKeyStore) ResetLockout(ctx context.Context, userID string) error {
+func (s *MemoryAPIKeyStore) ResetLockout(ctx context.Context, userID int64) error {
 	if _, err := s.users.GetByID(ctx, userID, true); err != nil {
 		return err
 	}
@@ -755,15 +751,15 @@ func copyAPIKey(k *APIKey) *APIKey {
 // IdP replicas.
 type MemoryServiceAccountStore struct {
 	mu       sync.Mutex
-	accounts map[string]*ServiceAccount // keyed by account id
+	accounts map[int64]*ServiceAccount // keyed by account id
 	byLogin  map[string]*ServiceAccount // keyed by login name
-	nextID   int
+	nextID   int64
 }
 
 // NewMemoryServiceAccountStore returns an empty in-memory ServiceAccountStore.
 func NewMemoryServiceAccountStore() *MemoryServiceAccountStore {
 	return &MemoryServiceAccountStore{
-		accounts: make(map[string]*ServiceAccount),
+		accounts: make(map[int64]*ServiceAccount),
 		byLogin:  make(map[string]*ServiceAccount),
 		nextID:   1,
 	}
@@ -788,7 +784,7 @@ func (s *MemoryServiceAccountStore) Create(_ context.Context, acc *ServiceAccoun
 	if _, ok := s.byLogin[acc.LoginName]; ok {
 		return nil, status.Error(codes.AlreadyExists, "a service account with that login name already exists")
 	}
-	id := strconv.Itoa(s.nextID)
+	id := s.nextID
 	s.nextID++
 	stored := copyServiceAccount(acc)
 	stored.ID = id
@@ -798,11 +794,11 @@ func (s *MemoryServiceAccountStore) Create(_ context.Context, acc *ServiceAccoun
 	return copyServiceAccount(stored), nil
 }
 
-func (s *MemoryServiceAccountStore) Get(_ context.Context, id, loginName string, includeDeleted bool) (*ServiceAccount, error) {
+func (s *MemoryServiceAccountStore) Get(_ context.Context, id int64, loginName string, includeDeleted bool) (*ServiceAccount, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var acc *ServiceAccount
-	if id != "" {
+	if id != 0 {
 		acc = s.accounts[id]
 	} else {
 		acc = s.byLogin[loginName]
@@ -827,7 +823,7 @@ func (s *MemoryServiceAccountStore) List(_ context.Context, includeDeleted bool)
 	return out, nil
 }
 
-func (s *MemoryServiceAccountStore) Update(_ context.Context, id, displayName, description string, hasDisplayName, hasDescription bool, revision int64, _ string) (*ServiceAccount, error) {
+func (s *MemoryServiceAccountStore) Update(_ context.Context, id int64, displayName, description string, hasDisplayName, hasDescription bool, revision int64, _ string) (*ServiceAccount, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	acc, ok := s.accounts[id]
@@ -847,7 +843,7 @@ func (s *MemoryServiceAccountStore) Update(_ context.Context, id, displayName, d
 	return copyServiceAccount(acc), nil
 }
 
-func (s *MemoryServiceAccountStore) RotateKey(_ context.Context, id string, slot int, keyHash, keyPrefix string, revision int64, _ string) (*ServiceAccount, error) {
+func (s *MemoryServiceAccountStore) RotateKey(_ context.Context, id int64, slot int, keyHash, keyPrefix string, revision int64, _ string) (*ServiceAccount, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	acc, ok := s.accounts[id]
@@ -868,7 +864,7 @@ func (s *MemoryServiceAccountStore) RotateKey(_ context.Context, id string, slot
 	return copyServiceAccount(acc), nil
 }
 
-func (s *MemoryServiceAccountStore) SetDisabled(_ context.Context, id string, disabled bool, revision int64, _ string) (*ServiceAccount, error) {
+func (s *MemoryServiceAccountStore) SetDisabled(_ context.Context, id int64, disabled bool, revision int64, _ string) (*ServiceAccount, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	acc, ok := s.accounts[id]
@@ -883,7 +879,7 @@ func (s *MemoryServiceAccountStore) SetDisabled(_ context.Context, id string, di
 	return copyServiceAccount(acc), nil
 }
 
-func (s *MemoryServiceAccountStore) Delete(_ context.Context, id, _ string) (*ServiceAccount, error) {
+func (s *MemoryServiceAccountStore) Delete(_ context.Context, id int64, _ string) (*ServiceAccount, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	acc, ok := s.accounts[id]
@@ -904,7 +900,7 @@ func (s *MemoryServiceAccountStore) Delete(_ context.Context, id, _ string) (*Se
 	return copyServiceAccount(acc), nil
 }
 
-func (s *MemoryServiceAccountStore) AssignRole(_ context.Context, id, role string) (*ServiceAccount, error) {
+func (s *MemoryServiceAccountStore) AssignRole(_ context.Context, id int64, role string) (*ServiceAccount, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	acc, ok := s.accounts[id]
@@ -920,7 +916,7 @@ func (s *MemoryServiceAccountStore) AssignRole(_ context.Context, id, role strin
 	return copyServiceAccount(acc), nil
 }
 
-func (s *MemoryServiceAccountStore) RemoveRole(_ context.Context, id, role string) (*ServiceAccount, error) {
+func (s *MemoryServiceAccountStore) RemoveRole(_ context.Context, id int64, role string) (*ServiceAccount, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	acc, ok := s.accounts[id]
@@ -937,7 +933,7 @@ func (s *MemoryServiceAccountStore) RemoveRole(_ context.Context, id, role strin
 	return copyServiceAccount(acc), nil
 }
 
-func (s *MemoryServiceAccountStore) RecordKeyAttempt(_ context.Context, id string, success bool, maxFailures int, lockoutDuration time.Duration) (*ServiceAccount, error) {
+func (s *MemoryServiceAccountStore) RecordKeyAttempt(_ context.Context, id int64, success bool, maxFailures int, lockoutDuration time.Duration) (*ServiceAccount, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	acc, ok := s.accounts[id]
@@ -962,7 +958,7 @@ func (s *MemoryServiceAccountStore) RecordKeyAttempt(_ context.Context, id strin
 	return copyServiceAccount(acc), nil
 }
 
-func (s *MemoryServiceAccountStore) ResetLockout(_ context.Context, id string) error {
+func (s *MemoryServiceAccountStore) ResetLockout(_ context.Context, id int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	acc, ok := s.accounts[id]

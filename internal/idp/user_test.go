@@ -2,6 +2,7 @@ package idp
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 
@@ -78,8 +79,8 @@ func TestUserRegisterAndLogin(t *testing.T) {
 	if err := idt.Claims(&claims); err != nil {
 		t.Fatalf("claims: %v", err)
 	}
-	if claims.UserID != reg.GetId() {
-		t.Errorf("token user_id = %q, want %q", claims.UserID, reg.GetId())
+	if claims.UserID != strconv.FormatInt(reg.GetId(), 10) {
+		t.Errorf("token user_id = %q, want %q", claims.UserID, strconv.FormatInt(reg.GetId(), 10))
 	}
 	if claims.Email != "ada@example.com" {
 		t.Errorf("token email = %q, want ada@example.com", claims.Email)

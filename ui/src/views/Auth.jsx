@@ -3,6 +3,7 @@ import {Banner, UnderlineNav} from '@primer/react';
 import {InfoIcon, KeyIcon, LockIcon} from '@primer/octicons-react';
 import ScimKeys from './ScimKeys';
 import ScimKeyDetail from './ScimKeyDetail';
+import ScimMappings from './ScimMappings';
 
 // The authentication view: the OIDC providers' sign-in-page presentation
 // metadata (display name, description, icon, visibility, auto-login) and the
@@ -23,6 +24,9 @@ function field(object, ...names) {
 
 function Auth({systemInfo, route}) {
   const [activeTab, setActiveTab] = useState('providers');
+  // Bump after a mapping save so the key list re-resolves attachment NAMES
+  // (the key stores the mapping id; a rename must show through immediately).
+  const [mappingRevision, setMappingRevision] = useState(0);
   const auth = systemInfo ? field(systemInfo, 'auth', 'Auth') : null;
   // auth.providers / auth.roles are one entry per configured OIDC provider
   // (deployment config), joined by provider name.
@@ -66,7 +70,10 @@ function Auth({systemInfo, route}) {
         </UnderlineNav.Item>
       </UnderlineNav>
       {tab === 'scim' ? (
-        <div className="auth-tab-content"><ScimKeys /></div>
+        <div className="auth-tab-content">
+          <ScimKeys mappingRevision={mappingRevision} />
+          <ScimMappings onChanged={() => setMappingRevision(value => value + 1)} />
+        </div>
       ) : (
       <div className="auth-tab-content">
       <Banner variant="info" title="Deployment configuration">

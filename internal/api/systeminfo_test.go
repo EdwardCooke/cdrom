@@ -98,7 +98,7 @@ func restrictedWriteServer(t *testing.T, up UserPassClient, db dbpb.DatabaseClie
 // JIT (provisioned, no externalId) and local users remain fully editable; and
 // the by-ID fetch's error semantics (NotFound proceeds, other errors abort).
 func TestUpdateUserRestrictedWrites(t *testing.T) {
-	const id = "42"
+	const id = int64(42)
 	admin := auth.User{Subject: "admin", Roles: []string{adminRole}}
 	persona := func(username string, provisioned bool, externalID string) *dbpb.IDPUser {
 		return &dbpb.IDPUser{Id: id, Username: username, Provisioned: provisioned, ExternalId: externalID, Roles: []string{"user"}}
@@ -115,10 +115,10 @@ func TestUpdateUserRestrictedWrites(t *testing.T) {
 		if idpUpdateErr != nil {
 			wrapped = &userPassError{code: status.Code(idpUpdateErr), msg: status.Convert(idpUpdateErr).Message()}
 		}
-		fake := &fakeUserPass{updateResult: &UserResult{ID: id, Username: "someone", Roles: []string{"user"}}, updateErr: wrapped}
+		fake := &fakeUserPass{updateResult: &UserResult{ID: "42", Username: "someone", Roles: []string{"user"}}, updateErr: wrapped}
 		ts := restrictedWriteServer(t, fake, db, admin)
 		body, _ := json.Marshal(payload)
-		return putJSONBody(t, ts.URL+"/api/users/"+id, body), fake
+		return putJSONBody(t, ts.URL+"/api/users/42", body), fake
 	}
 
 	// SCIM-managed: identity-field touch ⇒ 409 (even a no-op value), and the
@@ -137,15 +137,15 @@ func TestUpdateUserRestrictedWrites(t *testing.T) {
 		if code != http.StatusConflict {
 			t.Errorf("scim %s = %d, want 409", name, code)
 		}
-		if fake.updatedID != "" {
-			t.Errorf("scim %s: the IdP WAS contacted (updatedID=%q), want the lock to short-circuit", name, fake.updatedID)
+		if fake.updatedID != 0 {
+			t.Errorf("scim %s: the IdP WAS contacted (updatedID=%d), want the lock to short-circuit", name, fake.updatedID)
 		}
 	}
 	// SCIM-managed: ROLES-ONLY payload passes (200, forwarded).
 	if code, fake := put(&fakeGetIDPUserDB{user: scimManaged}, UpdateUserRequest{Roles: []string{"operator"}}, nil); code != http.StatusOK {
 		t.Errorf("scim roles-only = %d, want 200", code)
 	} else if fake.updatedID != id {
-		t.Errorf("scim roles-only: not forwarded to the IdP (updatedID=%q)", fake.updatedID)
+		t.Errorf("scim roles-only: not forwarded to the IdP (updatedID=%d)", fake.updatedID)
 	}
 	// JIT (provisioned, no externalId): identity fields EDITABLE (200).
 	if code, _ := put(&fakeGetIDPUserDB{user: jit}, UpdateUserRequest{Email: "jit@x"}, nil); code != http.StatusOK {
@@ -164,7 +164,7 @@ func TestUpdateUserRestrictedWrites(t *testing.T) {
 	boomDB := &fakeGetIDPUserDB{err: status.Error(codes.Internal, "db exploded")}
 	if code, fake := put(boomDB, UpdateUserRequest{Email: "x@y"}, nil); code < 500 {
 		t.Errorf("fetch-error = %d, want ≥500 (aborted)", code)
-	} else if fake.updatedID != "" {
+	} else if fake.updatedID != 0 {
 		t.Errorf("fetch-error: the IdP was contacted anyway, want aborted before the forward")
 	}
 
@@ -172,7 +172,7 @@ func TestUpdateUserRestrictedWrites(t *testing.T) {
 	// identity-field EDITS, not removal) and fetches by ID too.
 	delFake := &fakeUserPass{}
 	delTs := restrictedWriteServer(t, delFake, &fakeGetIDPUserDB{user: scimManaged}, admin)
-	req, _ := http.NewRequest(http.MethodDelete, delTs.URL+"/api/users/"+id, nil)
+	req, _ := http.NewRequest(http.MethodDelete, delTs.URL+"/api/users/42", nil)
 	dresp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("DELETE: %v", err)
@@ -182,7 +182,7 @@ func TestUpdateUserRestrictedWrites(t *testing.T) {
 		t.Errorf("DELETE scim-managed = %d, want 200 (unaffected)", dresp.StatusCode)
 	}
 	if delFake.deletedID != id {
-		t.Errorf("DELETE not forwarded to the IdP (deletedID=%q)", delFake.deletedID)
+		t.Errorf("DELETE not forwarded to the IdP (deletedID=%d)", delFake.deletedID)
 	}
 }
 

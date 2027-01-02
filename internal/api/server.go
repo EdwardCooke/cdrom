@@ -108,6 +108,10 @@ type Server struct {
 	// pool is not wired, in which case the /api/scim/keys endpoints respond
 	// 501.
 	scimKeys ScimKeyClient
+	// scimMappingGroups manages the named SCIM group→role mapping sets
+	// (F-28.5): data plane over the Database service. Nil when not wired,
+	// in which case the /api/scim/mappings endpoints respond 501.
+	scimMappingGroups ScimMappingGroupClient
 	// groupSvc bridges the read-only /api/groups admin surface (F-28.5
 	// Slice 4) to the IdP's enriched group-detail RPCs. It is nil when the
 	// IdP is not wired, in which case the endpoints respond 503 (component
@@ -238,6 +242,13 @@ func (s *Server) SetServiceAccountClient(c ServiceAccountClient) {
 // are disabled (they respond 501).
 func (s *Server) SetScimKeyClient(c ScimKeyClient) {
 	s.scimKeys = c
+}
+
+// SetScimMappingGroupClient attaches the SCIM mapping-group client (F-28.5),
+// enabling the /api/scim/mappings endpoints. When left nil the endpoints are
+// disabled (they respond 501).
+func (s *Server) SetScimMappingGroupClient(c ScimMappingGroupClient) {
+	s.scimMappingGroups = c
 }
 
 // SetAuthz attaches the authorization engine (F-14, RBAC) and enables
@@ -564,6 +575,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/scim/keys/{id}/revoke", s.revokeScimKey)
 	mux.HandleFunc("POST /api/scim/keys/{id}/reinstate", s.reinstateScimKey)
 	mux.HandleFunc("DELETE /api/scim/keys/{id}", s.deleteScimKey)
+
+	// SCIM mapping groups (F-28.5): named group→role translation sets
+	// attached to SCIM keys. Whole-set replace on update; deleting a set
+	// detaches its keys.
+	mux.HandleFunc("GET /api/scim/mappings", s.listScimMappingGroups)
+	mux.HandleFunc("POST /api/scim/mappings", s.createScimMappingGroup)
+	mux.HandleFunc("GET /api/scim/mappings/{id}", s.getScimMappingGroup)
+	mux.HandleFunc("PATCH /api/scim/mappings/{id}", s.updateScimMappingGroup)
+	mux.HandleFunc("DELETE /api/scim/mappings/{id}", s.deleteScimMappingGroup)
 
 	// Live event stream (WebSocket).
 	if s.hub != nil {
@@ -3298,8 +3318,8 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 	if !s.requireAdmin(w, r) {
 		return
 	}
-	id := r.PathValue("id")
-	if id == "" {
+	id, perr := parsePathID(r.PathValue("id"))
+	if perr != nil {
 		httpError(w, http.StatusBadRequest, "user id is required")
 		return
 	}
@@ -3386,8 +3406,8 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	if !s.requireAdmin(w, r) {
 		return
 	}
-	id := r.PathValue("id")
-	if id == "" {
+	id, perr := parsePathID(r.PathValue("id"))
+	if perr != nil {
 		httpError(w, http.StatusBadRequest, "user id is required")
 		return
 	}
@@ -3419,7 +3439,7 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	s.recordAudit(r, audit.Event{
 		Action:     audit.ActionUserDelete,
 		TargetKind: audit.TargetUser,
-		TargetID:   id,
+		TargetID:   strconv.FormatInt(id, 10),
 		Outcome:    audit.OutcomeSuccess,
 		OldValue:   oldValue,
 		Details:    auditJSON(map[string]any{"kind": "deprovisioned"}),
@@ -3491,9 +3511,11 @@ func (s *Server) fillAPIKeyOwnerUsernames(ctx context.Context, keys []APIKeyResu
 	if err != nil {
 		return
 	}
-	byID := make(map[string]string, len(users))
+	byID := make(map[int64]string, len(users))
 	for i := range users {
-		byID[users[i].ID] = users[i].Username
+		if uid, perr := parsePathID(users[i].ID); perr == nil {
+			byID[uid] = users[i].Username
+		}
 	}
 	for i := range keys {
 		keys[i].OwnerUsername = byID[keys[i].OwnerID]
@@ -3553,7 +3575,7 @@ func (s *Server) createAPIKey(w http.ResponseWriter, r *http.Request) {
 	s.recordAudit(r, audit.Event{
 		Action:     audit.ActionAPIKeyCreate,
 		TargetKind: audit.TargetAPIKey,
-		TargetID:   result.ID,
+		TargetID:   strconv.FormatInt(result.ID, 10),
 		TargetName: result.KeyPrefix,
 		Outcome:    audit.OutcomeSuccess,
 		Actor:      user.Subject,
@@ -3563,6 +3585,26 @@ func (s *Server) createAPIKey(w http.ResponseWriter, r *http.Request) {
 	// The plaintext key is returned exactly once (at creation and at each
 	// rotation); it is never returned by list/get.
 	writeJSON(w, http.StatusCreated, map[string]any{"key": result, "plaintext": plaintext})
+}
+
+// parsePathID parses a positive numeric id from a path segment (the
+// proto3-int64 wire ids). Malformed or non-positive ids are InvalidArgument.
+func parsePathID(raw string) (int64, error) {
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, fmt.Errorf("invalid id %q", raw)
+	}
+	return id, nil
+}
+
+// parseUserIDClaim parses the numeric user id carried by a token's user_id
+// claim (still a JSON string). Unparsable claims yield 0 (no owner match).
+func parseUserIDClaim(raw string) int64 {
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		return 0
+	}
+	return id
 }
 
 // listAPIKeys returns the caller's own API keys. It requires the
@@ -3579,7 +3621,12 @@ func (s *Server) listAPIKeys(w http.ResponseWriter, r *http.Request) {
 	user := auth.UserFromContext(r.Context())
 	// Keys are OWNERSHIP-scoped by the user's NUMERIC ID (the key's
 	// owner_id), hence UserID — not the username Subject (F-28.4).
-	keys, err := s.apikey.ListAPIKeys(r.Context(), user.UserID)
+	ownerID, perr := parsePathID(user.UserID)
+	if perr != nil {
+		httpError(w, http.StatusBadRequest, "caller has no numeric user id")
+		return
+	}
+	keys, err := s.apikey.ListAPIKeys(r.Context(), ownerID)
 	if err != nil {
 		httpError(w, apiKeyStatus(err), "list api keys: %v", err)
 		return
@@ -3599,7 +3646,7 @@ func (s *Server) listAllAPIKeys(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePermission(w, r, authz.PermAPIKeysListAll, authz.Resource{}) {
 		return
 	}
-	keys, err := s.apikey.ListAPIKeys(r.Context(), "")
+	keys, err := s.apikey.ListAPIKeys(r.Context(), 0)
 	if err != nil {
 		httpError(w, apiKeyStatus(err), "list all api keys: %v", err)
 		return
@@ -3638,8 +3685,8 @@ func (s *Server) getAPIKey(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePermission(w, r, authz.PermAPIKeysManage, authz.Resource{}) {
 		return
 	}
-	id := r.PathValue("id")
-	if id == "" {
+	id, perr := parsePathID(r.PathValue("id"))
+	if perr != nil {
 		httpError(w, http.StatusBadRequest, "api key id is required")
 		return
 	}
@@ -3648,7 +3695,7 @@ func (s *Server) getAPIKey(w http.ResponseWriter, r *http.Request) {
 		httpError(w, apiKeyStatus(err), "get api key: %v", err)
 		return
 	}
-	if !s.callerCanManageAllAPIKeys(r) && result.OwnerID != auth.UserFromContext(r.Context()).UserID {
+	if !s.callerCanManageAllAPIKeys(r) && result.OwnerID != parseUserIDClaim(auth.UserFromContext(r.Context()).UserID) {
 		httpError(w, http.StatusForbidden, "permission denied: not your api key")
 		return
 	}
@@ -3679,8 +3726,8 @@ func (s *Server) updateAPIKey(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePermission(w, r, authz.PermAPIKeysManage, authz.Resource{}) {
 		return
 	}
-	id := r.PathValue("id")
-	if id == "" {
+	id, perr := parsePathID(r.PathValue("id"))
+	if perr != nil {
 		httpError(w, http.StatusBadRequest, "api key id is required")
 		return
 	}
@@ -3692,7 +3739,7 @@ func (s *Server) updateAPIKey(w http.ResponseWriter, r *http.Request) {
 			httpError(w, apiKeyStatus(err), "get api key: %v", err)
 			return
 		}
-		if current.OwnerID != auth.UserFromContext(r.Context()).Subject {
+		if current.OwnerID != parseUserIDClaim(auth.UserFromContext(r.Context()).Subject) {
 			httpError(w, http.StatusForbidden, "permission denied: not your api key")
 			return
 		}
@@ -3720,7 +3767,7 @@ func (s *Server) updateAPIKey(w http.ResponseWriter, r *http.Request) {
 	s.recordAudit(r, audit.Event{
 		Action:     audit.ActionAPIKeyUpdate,
 		TargetKind: audit.TargetAPIKey,
-		TargetID:   id,
+		TargetID:   strconv.FormatInt(id, 10),
 		Outcome:    audit.OutcomeSuccess,
 		Actor:      user.Subject,
 		ActorKind:  audit.ActorKindUser,
@@ -3756,8 +3803,8 @@ func (s *Server) rotateAPIKey(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePermission(w, r, authz.PermAPIKeysManage, authz.Resource{}) {
 		return
 	}
-	id := r.PathValue("id")
-	if id == "" {
+	id, perr := parsePathID(r.PathValue("id"))
+	if perr != nil {
 		httpError(w, http.StatusBadRequest, "api key id is required")
 		return
 	}
@@ -3767,7 +3814,7 @@ func (s *Server) rotateAPIKey(w http.ResponseWriter, r *http.Request) {
 			httpError(w, apiKeyStatus(err), "get api key: %v", err)
 			return
 		}
-		if current.OwnerID != auth.UserFromContext(r.Context()).Subject {
+		if current.OwnerID != parseUserIDClaim(auth.UserFromContext(r.Context()).Subject) {
 			httpError(w, http.StatusForbidden, "permission denied: not your api key")
 			return
 		}
@@ -3781,7 +3828,7 @@ func (s *Server) rotateAPIKey(w http.ResponseWriter, r *http.Request) {
 	s.recordAudit(r, audit.Event{
 		Action:     audit.ActionAPIKeyRotate,
 		TargetKind: audit.TargetAPIKey,
-		TargetID:   id,
+		TargetID:   strconv.FormatInt(id, 10),
 		Outcome:    audit.OutcomeSuccess,
 		Actor:      user.Subject,
 		ActorKind:  audit.ActorKindUser,
@@ -3802,8 +3849,8 @@ func (s *Server) deleteAPIKey(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePermission(w, r, authz.PermAPIKeysManage, authz.Resource{}) {
 		return
 	}
-	id := r.PathValue("id")
-	if id == "" {
+	id, perr := parsePathID(r.PathValue("id"))
+	if perr != nil {
 		httpError(w, http.StatusBadRequest, "api key id is required")
 		return
 	}
@@ -3813,7 +3860,7 @@ func (s *Server) deleteAPIKey(w http.ResponseWriter, r *http.Request) {
 			httpError(w, apiKeyStatus(err), "get api key: %v", err)
 			return
 		}
-		if current.OwnerID != auth.UserFromContext(r.Context()).Subject {
+		if current.OwnerID != parseUserIDClaim(auth.UserFromContext(r.Context()).Subject) {
 			httpError(w, http.StatusForbidden, "permission denied: not your api key")
 			return
 		}
@@ -3826,7 +3873,7 @@ func (s *Server) deleteAPIKey(w http.ResponseWriter, r *http.Request) {
 	s.recordAudit(r, audit.Event{
 		Action:     audit.ActionAPIKeyDelete,
 		TargetKind: audit.TargetAPIKey,
-		TargetID:   id,
+		TargetID:   strconv.FormatInt(id, 10),
 		Outcome:    audit.OutcomeSuccess,
 		Actor:      user.Subject,
 		ActorKind:  audit.ActorKindUser,
@@ -3844,13 +3891,13 @@ func (s *Server) resetAPIKeyLockout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		UserID string `json:"user_id"`
+		UserID int64 `json:"user_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		httpError(w, http.StatusBadRequest, "invalid body: %v", err)
 		return
 	}
-	if req.UserID == "" {
+	if req.UserID <= 0 {
 		httpError(w, http.StatusBadRequest, "user_id is required")
 		return
 	}
@@ -3862,7 +3909,7 @@ func (s *Server) resetAPIKeyLockout(w http.ResponseWriter, r *http.Request) {
 	s.recordAudit(r, audit.Event{
 		Action:     audit.ActionAPIKeyResetLockout,
 		TargetKind: audit.TargetAPIKey,
-		TargetID:   req.UserID,
+		TargetID:   strconv.FormatInt(req.UserID, 10),
 		Outcome:    audit.OutcomeSuccess,
 		Actor:      user.Subject,
 		ActorKind:  audit.ActorKindUser,
@@ -3910,7 +3957,7 @@ func serviceAccountStatus(err error) int {
 // serviceAccountRevision fetches an account's current revision (for the
 // optimistic-concurrency guard on a mutation). It returns 0 when the account
 // cannot be fetched (the mutation will then fail with a clear error).
-func (s *Server) serviceAccountRevision(ctx context.Context, id string) int64 {
+func (s *Server) serviceAccountRevision(ctx context.Context, id int64) int64 {
 	acc, err := s.serviceAccounts.GetServiceAccount(ctx, id)
 	if err != nil {
 		return 0
@@ -3990,7 +4037,7 @@ func (s *Server) createServiceAccount(w http.ResponseWriter, r *http.Request) {
 	s.recordAudit(r, audit.Event{
 		Action:     audit.ActionServiceAccountCreate,
 		TargetKind: audit.TargetServiceAccount,
-		TargetID:   result.ID,
+		TargetID:   strconv.FormatInt(result.ID, 10),
 		TargetName: result.LoginName,
 		Outcome:    audit.OutcomeSuccess,
 		Actor:      user.Subject,
@@ -4033,8 +4080,8 @@ func (s *Server) getServiceAccount(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePermission(w, r, authz.PermServiceAccountsView, authz.Resource{}) {
 		return
 	}
-	id := r.PathValue("id")
-	if id == "" {
+	id, perr := parsePathID(r.PathValue("id"))
+	if perr != nil {
 		httpError(w, http.StatusBadRequest, "service account id is required")
 		return
 	}
@@ -4064,8 +4111,8 @@ func (s *Server) updateServiceAccount(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePermission(w, r, authz.PermServiceAccountsEdit, authz.Resource{}) {
 		return
 	}
-	id := r.PathValue("id")
-	if id == "" {
+	id, perr := parsePathID(r.PathValue("id"))
+	if perr != nil {
 		httpError(w, http.StatusBadRequest, "service account id is required")
 		return
 	}
@@ -4089,7 +4136,7 @@ func (s *Server) updateServiceAccount(w http.ResponseWriter, r *http.Request) {
 	s.recordAudit(r, audit.Event{
 		Action:     audit.ActionServiceAccountUpdate,
 		TargetKind: audit.TargetServiceAccount,
-		TargetID:   result.ID,
+		TargetID:   strconv.FormatInt(result.ID, 10),
 		TargetName: result.LoginName,
 		Outcome:    audit.OutcomeSuccess,
 		Actor:      user.Subject,
@@ -4110,8 +4157,8 @@ func (s *Server) rotateServiceAccountKey(w http.ResponseWriter, r *http.Request)
 	if !s.requirePermission(w, r, authz.PermServiceAccountsRotate, authz.Resource{}) {
 		return
 	}
-	id := r.PathValue("id")
-	if id == "" {
+	id, perr := parsePathID(r.PathValue("id"))
+	if perr != nil {
 		httpError(w, http.StatusBadRequest, "service account id is required")
 		return
 	}
@@ -4129,7 +4176,7 @@ func (s *Server) rotateServiceAccountKey(w http.ResponseWriter, r *http.Request)
 	s.recordAudit(r, audit.Event{
 		Action:     audit.ActionServiceAccountRotate,
 		TargetKind: audit.TargetServiceAccount,
-		TargetID:   result.ID,
+		TargetID:   strconv.FormatInt(result.ID, 10),
 		TargetName: result.LoginName,
 		Outcome:    audit.OutcomeSuccess,
 		Actor:      user.Subject,
@@ -4152,8 +4199,8 @@ func (s *Server) disableServiceAccount(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePermission(w, r, authz.PermServiceAccountsDisable, authz.Resource{}) {
 		return
 	}
-	id := r.PathValue("id")
-	if id == "" {
+	id, perr := parsePathID(r.PathValue("id"))
+	if perr != nil {
 		httpError(w, http.StatusBadRequest, "service account id is required")
 		return
 	}
@@ -4166,7 +4213,7 @@ func (s *Server) disableServiceAccount(w http.ResponseWriter, r *http.Request) {
 	s.recordAudit(r, audit.Event{
 		Action:     audit.ActionServiceAccountDisable,
 		TargetKind: audit.TargetServiceAccount,
-		TargetID:   result.ID,
+		TargetID:   strconv.FormatInt(result.ID, 10),
 		TargetName: result.LoginName,
 		Outcome:    audit.OutcomeSuccess,
 		Actor:      user.Subject,
@@ -4185,8 +4232,8 @@ func (s *Server) enableServiceAccount(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePermission(w, r, authz.PermServiceAccountsEnable, authz.Resource{}) {
 		return
 	}
-	id := r.PathValue("id")
-	if id == "" {
+	id, perr := parsePathID(r.PathValue("id"))
+	if perr != nil {
 		httpError(w, http.StatusBadRequest, "service account id is required")
 		return
 	}
@@ -4199,7 +4246,7 @@ func (s *Server) enableServiceAccount(w http.ResponseWriter, r *http.Request) {
 	s.recordAudit(r, audit.Event{
 		Action:     audit.ActionServiceAccountEnable,
 		TargetKind: audit.TargetServiceAccount,
-		TargetID:   result.ID,
+		TargetID:   strconv.FormatInt(result.ID, 10),
 		TargetName: result.LoginName,
 		Outcome:    audit.OutcomeSuccess,
 		Actor:      user.Subject,
@@ -4224,8 +4271,8 @@ func (s *Server) assignServiceAccountRoles(w http.ResponseWriter, r *http.Reques
 	if !s.requirePermission(w, r, authz.PermServiceAccountsAssign, authz.Resource{}) {
 		return
 	}
-	id := r.PathValue("id")
-	if id == "" {
+	id, perr := parsePathID(r.PathValue("id"))
+	if perr != nil {
 		httpError(w, http.StatusBadRequest, "service account id is required")
 		return
 	}
@@ -4263,7 +4310,7 @@ func (s *Server) assignServiceAccountRoles(w http.ResponseWriter, r *http.Reques
 	s.recordAudit(r, audit.Event{
 		Action:     audit.ActionServiceAccountAssignRole,
 		TargetKind: audit.TargetServiceAccount,
-		TargetID:   result.ID,
+		TargetID:   strconv.FormatInt(result.ID, 10),
 		TargetName: result.LoginName,
 		Outcome:    audit.OutcomeSuccess,
 		Actor:      user.Subject,
@@ -4283,8 +4330,8 @@ func (s *Server) removeServiceAccountRole(w http.ResponseWriter, r *http.Request
 	if !s.requirePermission(w, r, authz.PermServiceAccountsRemove, authz.Resource{}) {
 		return
 	}
-	id := r.PathValue("id")
-	if id == "" {
+	id, perr := parsePathID(r.PathValue("id"))
+	if perr != nil {
 		httpError(w, http.StatusBadRequest, "service account id is required")
 		return
 	}
@@ -4302,7 +4349,7 @@ func (s *Server) removeServiceAccountRole(w http.ResponseWriter, r *http.Request
 	s.recordAudit(r, audit.Event{
 		Action:     audit.ActionServiceAccountRemoveRole,
 		TargetKind: audit.TargetServiceAccount,
-		TargetID:   result.ID,
+		TargetID:   strconv.FormatInt(result.ID, 10),
 		TargetName: result.LoginName,
 		Outcome:    audit.OutcomeSuccess,
 		Actor:      user.Subject,
@@ -4323,8 +4370,8 @@ func (s *Server) deleteServiceAccount(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePermission(w, r, authz.PermServiceAccountsDelete, authz.Resource{}) {
 		return
 	}
-	id := r.PathValue("id")
-	if id == "" {
+	id, perr := parsePathID(r.PathValue("id"))
+	if perr != nil {
 		httpError(w, http.StatusBadRequest, "service account id is required")
 		return
 	}
@@ -4337,7 +4384,7 @@ func (s *Server) deleteServiceAccount(w http.ResponseWriter, r *http.Request) {
 	s.recordAudit(r, audit.Event{
 		Action:     audit.ActionServiceAccountDelete,
 		TargetKind: audit.TargetServiceAccount,
-		TargetID:   result.ID,
+		TargetID:   strconv.FormatInt(result.ID, 10),
 		TargetName: result.LoginName,
 		Outcome:    audit.OutcomeSuccess,
 		Actor:      user.Subject,
@@ -4357,8 +4404,8 @@ func (s *Server) resetServiceAccountLockout(w http.ResponseWriter, r *http.Reque
 	if !s.requirePermission(w, r, authz.PermServiceAccountsDisable, authz.Resource{}) {
 		return
 	}
-	id := r.PathValue("id")
-	if id == "" {
+	id, perr := parsePathID(r.PathValue("id"))
+	if perr != nil {
 		httpError(w, http.StatusBadRequest, "service account id is required")
 		return
 	}
@@ -4370,7 +4417,7 @@ func (s *Server) resetServiceAccountLockout(w http.ResponseWriter, r *http.Reque
 	s.recordAudit(r, audit.Event{
 		Action:     audit.ActionServiceAccountResetLockout,
 		TargetKind: audit.TargetServiceAccount,
-		TargetID:   id,
+		TargetID:   strconv.FormatInt(id, 10),
 		Outcome:    audit.OutcomeSuccess,
 		Actor:      user.Subject,
 		ActorKind:  serviceAccountActorKind(user),

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"strconv"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -30,7 +31,7 @@ func (s *GRPCServer) mintRefreshToken(user *User, audience, issuer string) (stri
 	claims := map[string]any{
 		"iss":     issuer,
 		"sub":     user.Username,
-		"user_id": user.ID,
+		"user_id": strconv.FormatInt(user.ID, 10),
 		"aud":     audience,
 		"typ":     "refresh",
 		"jti":     jti,
@@ -50,7 +51,7 @@ func (s *GRPCServer) mintUserToken(user *User, audience, issuer string) (string,
 		// gate and the approver-set matching correlate on it. The numeric ID
 		// travels as a convenience claim.
 		"sub":     user.Username,
-		"user_id": user.ID,
+		"user_id": strconv.FormatInt(user.ID, 10),
 		"aud":     audience,
 		"exp":     now.Add(s.cfg.TokenLifetime).Unix(),
 		"iat":     now.Unix(),

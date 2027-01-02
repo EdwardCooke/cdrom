@@ -900,7 +900,7 @@ func (x *CreateUserRequest) GetEmail() string {
 // password untouched.
 type UpdateUserRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
-	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id        int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	FirstName string                 `protobuf:"bytes,2,opt,name=first_name,json=firstName,proto3" json:"first_name,omitempty"`
 	LastName  string                 `protobuf:"bytes,3,opt,name=last_name,json=lastName,proto3" json:"last_name,omitempty"`
 	Email     string                 `protobuf:"bytes,4,opt,name=email,proto3" json:"email,omitempty"`
@@ -942,11 +942,11 @@ func (*UpdateUserRequest) Descriptor() ([]byte, []int) {
 	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{10}
 }
 
-func (x *UpdateUserRequest) GetId() string {
+func (x *UpdateUserRequest) GetId() int64 {
 	if x != nil {
 		return x.Id
 	}
-	return ""
+	return 0
 }
 
 func (x *UpdateUserRequest) GetFirstName() string {
@@ -994,7 +994,7 @@ func (x *UpdateUserRequest) GetUsername() string {
 // DeleteUserRequest is the request to remove a user by ID.
 type DeleteUserRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id            int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1029,11 +1029,11 @@ func (*DeleteUserRequest) Descriptor() ([]byte, []int) {
 	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{11}
 }
 
-func (x *DeleteUserRequest) GetId() string {
+func (x *DeleteUserRequest) GetId() int64 {
 	if x != nil {
 		return x.Id
 	}
-	return ""
+	return 0
 }
 
 // DeleteUserResponse is the result of removing a user.
@@ -1233,7 +1233,7 @@ func (x *CreateAPIKeyResponse) GetPlaintext() string {
 type GetAPIKeyRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id is the key's identifier.
-	Id            string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id            int64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1268,11 +1268,11 @@ func (*GetAPIKeyRequest) Descriptor() ([]byte, []int) {
 	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{15}
 }
 
-func (x *GetAPIKeyRequest) GetId() string {
+func (x *GetAPIKeyRequest) GetId() int64 {
 	if x != nil {
 		return x.Id
 	}
-	return ""
+	return 0
 }
 
 // ListAPIKeysRequest lists API keys. When owner_id is set only that user's
@@ -1280,7 +1280,7 @@ func (x *GetAPIKeyRequest) GetId() string {
 // admin listing every key).
 type ListAPIKeysRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	OwnerId       string                 `protobuf:"bytes,1,opt,name=owner_id,json=ownerId,proto3" json:"owner_id,omitempty"`
+	OwnerId       int64                  `protobuf:"varint,1,opt,name=owner_id,json=ownerId,proto3" json:"owner_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1315,11 +1315,11 @@ func (*ListAPIKeysRequest) Descriptor() ([]byte, []int) {
 	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{16}
 }
 
-func (x *ListAPIKeysRequest) GetOwnerId() string {
+func (x *ListAPIKeysRequest) GetOwnerId() int64 {
 	if x != nil {
 		return x.OwnerId
 	}
-	return ""
+	return 0
 }
 
 type ListAPIKeysResponse struct {
@@ -1373,7 +1373,7 @@ func (x *ListAPIKeysResponse) GetKeys() []*v1.IDPAPIKey {
 type UpdateAPIKeyRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id is the key's identifier.
-	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id int64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	// description is the new description.
 	Description string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
 	// expires_in is the new lifetime (a duration string); empty means the key
@@ -1425,11 +1425,11 @@ func (*UpdateAPIKeyRequest) Descriptor() ([]byte, []int) {
 	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{18}
 }
 
-func (x *UpdateAPIKeyRequest) GetId() string {
+func (x *UpdateAPIKeyRequest) GetId() int64 {
 	if x != nil {
 		return x.Id
 	}
-	return ""
+	return 0
 }
 
 func (x *UpdateAPIKeyRequest) GetDescription() string {
@@ -1477,7 +1477,7 @@ func (x *UpdateAPIKeyRequest) GetHasPipelineScope() bool {
 type RotateAPIKeyRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id is the key's identifier.
-	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id int64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	// pepper is the secret the caller PREPENDS to the KDF input of the new
 	// key's Argon2ID encoding; empty encodes the key on its own.
 	Pepper        string `protobuf:"bytes,2,opt,name=pepper,proto3" json:"pepper,omitempty"`
@@ -1515,11 +1515,11 @@ func (*RotateAPIKeyRequest) Descriptor() ([]byte, []int) {
 	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{19}
 }
 
-func (x *RotateAPIKeyRequest) GetId() string {
+func (x *RotateAPIKeyRequest) GetId() int64 {
 	if x != nil {
 		return x.Id
 	}
-	return ""
+	return 0
 }
 
 func (x *RotateAPIKeyRequest) GetPepper() string {
@@ -1589,7 +1589,7 @@ func (x *RotateAPIKeyResponse) GetPlaintext() string {
 type DeleteAPIKeyRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id is the key's identifier.
-	Id            string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id            int64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1624,11 +1624,11 @@ func (*DeleteAPIKeyRequest) Descriptor() ([]byte, []int) {
 	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{21}
 }
 
-func (x *DeleteAPIKeyRequest) GetId() string {
+func (x *DeleteAPIKeyRequest) GetId() int64 {
 	if x != nil {
 		return x.Id
 	}
-	return ""
+	return 0
 }
 
 type DeleteAPIKeyResponse struct {
@@ -1822,7 +1822,7 @@ func (x *VerifyAPIKeyResponse) GetOwner() *v1.IDPUser {
 type ResetAPIKeyLockoutRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// user_id is the user's identifier.
-	UserId        string `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	UserId        int64 `protobuf:"varint,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1857,11 +1857,11 @@ func (*ResetAPIKeyLockoutRequest) Descriptor() ([]byte, []int) {
 	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{25}
 }
 
-func (x *ResetAPIKeyLockoutRequest) GetUserId() string {
+func (x *ResetAPIKeyLockoutRequest) GetUserId() int64 {
 	if x != nil {
 		return x.UserId
 	}
-	return ""
+	return 0
 }
 
 type ResetAPIKeyLockoutResponse struct {
@@ -2124,7 +2124,7 @@ func (x *ServiceAccountPlaintextKey) GetKey() string {
 type GetServiceAccountRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id is the account's identifier; when empty, login_name is used.
-	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id int64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	// login_name is the account's login identifier (used when id is empty).
 	LoginName string `protobuf:"bytes,2,opt,name=login_name,json=loginName,proto3" json:"login_name,omitempty"`
 	// include_deleted, when true, returns a deleted (tombstoned) account.
@@ -2163,11 +2163,11 @@ func (*GetServiceAccountRequest) Descriptor() ([]byte, []int) {
 	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{30}
 }
 
-func (x *GetServiceAccountRequest) GetId() string {
+func (x *GetServiceAccountRequest) GetId() int64 {
 	if x != nil {
 		return x.Id
 	}
-	return ""
+	return 0
 }
 
 func (x *GetServiceAccountRequest) GetLoginName() string {
@@ -2280,7 +2280,7 @@ func (x *ListServiceAccountsResponse) GetAccounts() []*v1.ServiceAccount {
 type UpdateServiceAccountRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id is the account's identifier.
-	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id int64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	// display_name is the new display name.
 	DisplayName string `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	// description is the new description.
@@ -2330,11 +2330,11 @@ func (*UpdateServiceAccountRequest) Descriptor() ([]byte, []int) {
 	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{33}
 }
 
-func (x *UpdateServiceAccountRequest) GetId() string {
+func (x *UpdateServiceAccountRequest) GetId() int64 {
 	if x != nil {
 		return x.Id
 	}
-	return ""
+	return 0
 }
 
 func (x *UpdateServiceAccountRequest) GetDisplayName() string {
@@ -2386,7 +2386,7 @@ func (x *UpdateServiceAccountRequest) GetUpdatedBy() string {
 type RotateServiceAccountKeyRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id is the account's identifier.
-	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id int64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	// slot is the slot to rotate (1 or 2).
 	Slot int32 `protobuf:"varint,2,opt,name=slot,proto3" json:"slot,omitempty"`
 	// pepper is the secret mixed into the new key's hash (alongside the per-key
@@ -2431,11 +2431,11 @@ func (*RotateServiceAccountKeyRequest) Descriptor() ([]byte, []int) {
 	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{34}
 }
 
-func (x *RotateServiceAccountKeyRequest) GetId() string {
+func (x *RotateServiceAccountKeyRequest) GetId() int64 {
 	if x != nil {
 		return x.Id
 	}
-	return ""
+	return 0
 }
 
 func (x *RotateServiceAccountKeyRequest) GetSlot() int32 {
@@ -2529,7 +2529,7 @@ func (x *RotateServiceAccountKeyResponse) GetKey() *ServiceAccountPlaintextKey {
 type ServiceAccountStateRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id is the account's identifier.
-	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id int64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	// revision is the account's revision the caller last saw; a mismatch is
 	// Aborted (a concurrent mutation).
 	Revision int64 `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
@@ -2569,11 +2569,11 @@ func (*ServiceAccountStateRequest) Descriptor() ([]byte, []int) {
 	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{36}
 }
 
-func (x *ServiceAccountStateRequest) GetId() string {
+func (x *ServiceAccountStateRequest) GetId() int64 {
 	if x != nil {
 		return x.Id
 	}
-	return ""
+	return 0
 }
 
 func (x *ServiceAccountStateRequest) GetRevision() int64 {
@@ -2594,7 +2594,7 @@ func (x *ServiceAccountStateRequest) GetUpdatedBy() string {
 type DeleteServiceAccountRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id is the account's identifier.
-	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id int64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	// updated_by is the identity of the principal making the change.
 	UpdatedBy     string `protobuf:"bytes,2,opt,name=updated_by,json=updatedBy,proto3" json:"updated_by,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -2631,11 +2631,11 @@ func (*DeleteServiceAccountRequest) Descriptor() ([]byte, []int) {
 	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{37}
 }
 
-func (x *DeleteServiceAccountRequest) GetId() string {
+func (x *DeleteServiceAccountRequest) GetId() int64 {
 	if x != nil {
 		return x.Id
 	}
-	return ""
+	return 0
 }
 
 func (x *DeleteServiceAccountRequest) GetUpdatedBy() string {
@@ -2649,7 +2649,7 @@ func (x *DeleteServiceAccountRequest) GetUpdatedBy() string {
 type AssignServiceAccountRolesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id is the account's identifier.
-	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id int64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	// roles are the role names to bind to the account.
 	Roles []string `protobuf:"bytes,2,rep,name=roles,proto3" json:"roles,omitempty"`
 	// updated_by is the identity of the principal making the change.
@@ -2688,11 +2688,11 @@ func (*AssignServiceAccountRolesRequest) Descriptor() ([]byte, []int) {
 	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{38}
 }
 
-func (x *AssignServiceAccountRolesRequest) GetId() string {
+func (x *AssignServiceAccountRolesRequest) GetId() int64 {
 	if x != nil {
 		return x.Id
 	}
-	return ""
+	return 0
 }
 
 func (x *AssignServiceAccountRolesRequest) GetRoles() []string {
@@ -2713,7 +2713,7 @@ func (x *AssignServiceAccountRolesRequest) GetUpdatedBy() string {
 type RemoveServiceAccountRoleRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id is the account's identifier.
-	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id int64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	// role is the name of the role to remove.
 	Role string `protobuf:"bytes,2,opt,name=role,proto3" json:"role,omitempty"`
 	// updated_by is the identity of the principal making the change.
@@ -2752,11 +2752,11 @@ func (*RemoveServiceAccountRoleRequest) Descriptor() ([]byte, []int) {
 	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{39}
 }
 
-func (x *RemoveServiceAccountRoleRequest) GetId() string {
+func (x *RemoveServiceAccountRoleRequest) GetId() int64 {
 	if x != nil {
 		return x.Id
 	}
-	return ""
+	return 0
 }
 
 func (x *RemoveServiceAccountRoleRequest) GetRole() string {
@@ -2921,7 +2921,7 @@ func (x *VerifyServiceAccountKeyResponse) GetSlot() int32 {
 type ResetServiceAccountLockoutRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id is the account's identifier.
-	Id            string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id            int64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2956,11 +2956,11 @@ func (*ResetServiceAccountLockoutRequest) Descriptor() ([]byte, []int) {
 	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{42}
 }
 
-func (x *ResetServiceAccountLockoutRequest) GetId() string {
+func (x *ResetServiceAccountLockoutRequest) GetId() int64 {
 	if x != nil {
 		return x.Id
 	}
-	return ""
+	return 0
 }
 
 type ResetServiceAccountLockoutResponse struct {
@@ -3370,7 +3370,7 @@ func (x *DescribeSystemResponse) GetBreakGlassEnabled() bool {
 type GroupDetail struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// id is the group's stable identifier (decimal string — the SCIM id).
-	Id          string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id          int64  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	DisplayName string `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	Description string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
 	// external_id is the corporate directory's group identifier (empty when
@@ -3424,11 +3424,11 @@ func (*GroupDetail) Descriptor() ([]byte, []int) {
 	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{50}
 }
 
-func (x *GroupDetail) GetId() string {
+func (x *GroupDetail) GetId() int64 {
 	if x != nil {
 		return x.Id
 	}
-	return ""
+	return 0
 }
 
 func (x *GroupDetail) GetDisplayName() string {
@@ -3629,7 +3629,7 @@ func (x *ListGroupDetailsResponse) GetGroups() []*GroupDetail {
 // GetGroupDetailsRequest fetches one enriched group by id.
 type GetGroupDetailsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id            int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3664,11 +3664,11 @@ func (*GetGroupDetailsRequest) Descriptor() ([]byte, []int) {
 	return file_cdrom_idp_v1_idp_proto_rawDescGZIP(), []int{54}
 }
 
-func (x *GetGroupDetailsRequest) GetId() string {
+func (x *GetGroupDetailsRequest) GetId() int64 {
 	if x != nil {
 		return x.Id
 	}
-	return ""
+	return 0
 }
 
 // IssueAgentCredentialRequest asks the IdP to sign a new credential for the
@@ -4235,7 +4235,7 @@ const file_cdrom_idp_v1_idp_proto_rawDesc = "" +
 	"\busername\x18\x06 \x01(\tR\busername\x12\x14\n" +
 	"\x05email\x18\a \x01(\tR\x05email\"\xc3\x01\n" +
 	"\x11UpdateUserRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1d\n" +
 	"\n" +
 	"first_name\x18\x02 \x01(\tR\tfirstName\x12\x1b\n" +
 	"\tlast_name\x18\x03 \x01(\tR\blastName\x12\x14\n" +
@@ -4244,7 +4244,7 @@ const file_cdrom_idp_v1_idp_proto_rawDesc = "" +
 	"\x05roles\x18\x06 \x03(\tR\x05roles\x12\x1a\n" +
 	"\busername\x18\a \x01(\tR\busername\"#\n" +
 	"\x11DeleteUserRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\",\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\",\n" +
 	"\x12DeleteUserResponse\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\"\xbc\x01\n" +
 	"\x13CreateAPIKeyRequest\x12%\n" +
@@ -4258,13 +4258,13 @@ const file_cdrom_idp_v1_idp_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\v2\x16.cdrom.db.v1.IDPAPIKeyR\x03key\x12\x1c\n" +
 	"\tplaintext\x18\x02 \x01(\tR\tplaintext\"\"\n" +
 	"\x10GetAPIKeyRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"/\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\"/\n" +
 	"\x12ListAPIKeysRequest\x12\x19\n" +
-	"\bowner_id\x18\x01 \x01(\tR\aownerId\"A\n" +
+	"\bowner_id\x18\x01 \x01(\x03R\aownerId\"A\n" +
 	"\x13ListAPIKeysResponse\x12*\n" +
 	"\x04keys\x18\x01 \x03(\v2\x16.cdrom.db.v1.IDPAPIKeyR\x04keys\"\x8a\x02\n" +
 	"\x13UpdateAPIKeyRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12 \n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x1d\n" +
 	"\n" +
 	"expires_in\x18\x03 \x01(\tR\texpiresIn\x12%\n" +
@@ -4273,13 +4273,13 @@ const file_cdrom_idp_v1_idp_proto_rawDesc = "" +
 	"\x0ehas_expires_at\x18\x06 \x01(\bR\fhasExpiresAt\x12,\n" +
 	"\x12has_pipeline_scope\x18\a \x01(\bR\x10hasPipelineScope\"=\n" +
 	"\x13RotateAPIKeyRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x16\n" +
 	"\x06pepper\x18\x02 \x01(\tR\x06pepper\"^\n" +
 	"\x14RotateAPIKeyResponse\x12(\n" +
 	"\x03key\x18\x01 \x01(\v2\x16.cdrom.db.v1.IDPAPIKeyR\x03key\x12\x1c\n" +
 	"\tplaintext\x18\x02 \x01(\tR\tplaintext\"%\n" +
 	"\x13DeleteAPIKeyRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\".\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\".\n" +
 	"\x14DeleteAPIKeyResponse\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\"\xcb\x01\n" +
 	"\x13VerifyAPIKeyRequest\x12\x1a\n" +
@@ -4292,7 +4292,7 @@ const file_cdrom_idp_v1_idp_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\v2\x16.cdrom.db.v1.IDPAPIKeyR\x03key\x12*\n" +
 	"\x05owner\x18\x02 \x01(\v2\x14.cdrom.db.v1.IDPUserR\x05owner\"4\n" +
 	"\x19ResetAPIKeyLockoutRequest\x12\x17\n" +
-	"\auser_id\x18\x01 \x01(\tR\x06userId\"4\n" +
+	"\auser_id\x18\x01 \x01(\x03R\x06userId\"4\n" +
 	"\x1aResetAPIKeyLockoutResponse\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\"\xce\x01\n" +
 	"\x1bCreateServiceAccountRequest\x12\x1d\n" +
@@ -4311,7 +4311,7 @@ const file_cdrom_idp_v1_idp_proto_rawDesc = "" +
 	"\x04slot\x18\x01 \x01(\x05R\x04slot\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\"r\n" +
 	"\x18GetServiceAccountRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1d\n" +
 	"\n" +
 	"login_name\x18\x02 \x01(\tR\tloginName\x12'\n" +
 	"\x0finclude_deleted\x18\x03 \x01(\bR\x0eincludeDeleted\"E\n" +
@@ -4320,7 +4320,7 @@ const file_cdrom_idp_v1_idp_proto_rawDesc = "" +
 	"\x1bListServiceAccountsResponse\x127\n" +
 	"\baccounts\x18\x01 \x03(\v2\x1b.cdrom.db.v1.ServiceAccountR\baccounts\"\x80\x02\n" +
 	"\x1bUpdateServiceAccountRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x12(\n" +
 	"\x10has_display_name\x18\x04 \x01(\bR\x0ehasDisplayName\x12'\n" +
@@ -4329,7 +4329,7 @@ const file_cdrom_idp_v1_idp_proto_rawDesc = "" +
 	"\n" +
 	"updated_by\x18\a \x01(\tR\tupdatedBy\"\x97\x01\n" +
 	"\x1eRotateServiceAccountKeyRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x12\n" +
 	"\x04slot\x18\x02 \x01(\x05R\x04slot\x12\x16\n" +
 	"\x06pepper\x18\x03 \x01(\tR\x06pepper\x12\x1a\n" +
 	"\brevision\x18\x04 \x01(\x03R\brevision\x12\x1d\n" +
@@ -4339,21 +4339,21 @@ const file_cdrom_idp_v1_idp_proto_rawDesc = "" +
 	"\aaccount\x18\x01 \x01(\v2\x1b.cdrom.db.v1.ServiceAccountR\aaccount\x12:\n" +
 	"\x03key\x18\x02 \x01(\v2(.cdrom.idp.v1.ServiceAccountPlaintextKeyR\x03key\"g\n" +
 	"\x1aServiceAccountStateRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x03R\brevision\x12\x1d\n" +
 	"\n" +
 	"updated_by\x18\x03 \x01(\tR\tupdatedBy\"L\n" +
 	"\x1bDeleteServiceAccountRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1d\n" +
 	"\n" +
 	"updated_by\x18\x02 \x01(\tR\tupdatedBy\"g\n" +
 	" AssignServiceAccountRolesRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x14\n" +
 	"\x05roles\x18\x02 \x03(\tR\x05roles\x12\x1d\n" +
 	"\n" +
 	"updated_by\x18\x03 \x01(\tR\tupdatedBy\"d\n" +
 	"\x1fRemoveServiceAccountRoleRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x12\n" +
 	"\x04role\x18\x02 \x01(\tR\x04role\x12\x1d\n" +
 	"\n" +
 	"updated_by\x18\x03 \x01(\tR\tupdatedBy\"\xd9\x01\n" +
@@ -4368,7 +4368,7 @@ const file_cdrom_idp_v1_idp_proto_rawDesc = "" +
 	"\aaccount\x18\x01 \x01(\v2\x1b.cdrom.db.v1.ServiceAccountR\aaccount\x12\x12\n" +
 	"\x04slot\x18\x02 \x01(\x05R\x04slot\"3\n" +
 	"!ResetServiceAccountLockoutRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"<\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\"<\n" +
 	"\"ResetServiceAccountLockoutResponse\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\"\x16\n" +
 	"\x14DeriveScimKeyRequest\"]\n" +
@@ -4390,7 +4390,7 @@ const file_cdrom_idp_v1_idp_proto_rawDesc = "" +
 	"\x13local_login_enabled\x18\x02 \x01(\bR\x11localLoginEnabled\x12.\n" +
 	"\x13break_glass_enabled\x18\x03 \x01(\bR\x11breakGlassEnabled\"\xc8\x02\n" +
 	"\vGroupDetail\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x1f\n" +
 	"\vexternal_id\x18\x04 \x01(\tR\n" +
@@ -4410,7 +4410,7 @@ const file_cdrom_idp_v1_idp_proto_rawDesc = "" +
 	"\x18ListGroupDetailsResponse\x121\n" +
 	"\x06groups\x18\x01 \x03(\v2\x19.cdrom.idp.v1.GroupDetailR\x06groups\"(\n" +
 	"\x16GetGroupDetailsRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"{\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\"{\n" +
 	"\x1bIssueAgentCredentialRequest\x12\x1d\n" +
 	"\n" +
 	"agent_name\x18\x01 \x01(\tR\tagentName\x12\x1b\n" +

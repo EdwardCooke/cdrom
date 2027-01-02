@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"math/big"
+	"strconv"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -46,7 +47,7 @@ type ServiceAccountKey struct {
 // name, an editable display name/description, role memberships, a disabled
 // flag, a soft-delete tombstone, a key lockout state, and its two key slots.
 type ServiceAccount struct {
-	ID             string
+	ID             int64
 	LoginName      string
 	DisplayName    string
 	Description    string
@@ -77,44 +78,44 @@ type ServiceAccountStore interface {
 	// Get returns an account by id or login name. When includeDeleted is false
 	// a deleted account is treated as missing. A missing account returns an
 	// error with status.Code == codes.NotFound.
-	Get(ctx context.Context, id, loginName string, includeDeleted bool) (*ServiceAccount, error)
+	Get(ctx context.Context, id int64, loginName string, includeDeleted bool) (*ServiceAccount, error)
 	// List returns service accounts. When includeDeleted is false deleted
 	// accounts are excluded.
 	List(ctx context.Context, includeDeleted bool) ([]*ServiceAccount, error)
 	// Update edits an account's display name/description (never its roles,
 	// status, or keys). A stale revision is Aborted. A missing account returns
 	// an error with status.Code == codes.NotFound.
-	Update(ctx context.Context, id, displayName, description string, hasDisplayName, hasDescription bool, revision int64, updatedBy string) (*ServiceAccount, error)
+	Update(ctx context.Context, id int64, displayName, description string, hasDisplayName, hasDescription bool, revision int64, updatedBy string) (*ServiceAccount, error)
 	// RotateKey replaces one slot's salted hash, salt, and prefix (the caller
 	// generated and hashed the new plaintext), bumping the slot's generation.
 	// A stale revision is Aborted. A missing account returns an error with
 	// status.Code == codes.NotFound.
-	RotateKey(ctx context.Context, id string, slot int, keyHash, keyPrefix string, revision int64, updatedBy string) (*ServiceAccount, error)
+	RotateKey(ctx context.Context, id int64, slot int, keyHash, keyPrefix string, revision int64, updatedBy string) (*ServiceAccount, error)
 	// SetDisabled sets (or clears) the account's disabled flag. A stale
 	// revision is Aborted. A missing account returns an error with
 	// status.Code == codes.NotFound.
-	SetDisabled(ctx context.Context, id string, disabled bool, revision int64, updatedBy string) (*ServiceAccount, error)
+	SetDisabled(ctx context.Context, id int64, disabled bool, revision int64, updatedBy string) (*ServiceAccount, error)
 	// Delete permanently soft-deletes the account (tombstone + zeroed key
 	// slots). Repeated delete is idempotent. A missing account returns an
 	// error with status.Code == codes.NotFound.
-	Delete(ctx context.Context, id, updatedBy string) (*ServiceAccount, error)
+	Delete(ctx context.Context, id int64, updatedBy string) (*ServiceAccount, error)
 	// AssignRole attaches a role to the account (a RoleBinding row). It is
 	// idempotent on (account, role). A missing account returns an error with
 	// status.Code == codes.NotFound.
-	AssignRole(ctx context.Context, id, role string) (*ServiceAccount, error)
+	AssignRole(ctx context.Context, id int64, role string) (*ServiceAccount, error)
 	// RemoveRole removes a role binding from the account (by role name). A
 	// missing binding is a no-op. A missing account returns an error with
 	// status.Code == codes.NotFound.
-	RemoveRole(ctx context.Context, id, role string) (*ServiceAccount, error)
+	RemoveRole(ctx context.Context, id int64, role string) (*ServiceAccount, error)
 	// RecordKeyAttempt atomically updates the account's key lockout state
 	// after a key verification: on a success it resets the failure counter; on
 	// a miss it increments the counter and locks the account out at
 	// maxFailures (for lockoutDuration, or permanently when it is zero). A
 	// missing account returns an error with status.Code == codes.NotFound.
-	RecordKeyAttempt(ctx context.Context, id string, success bool, maxFailures int, lockoutDuration time.Duration) (*ServiceAccount, error)
+	RecordKeyAttempt(ctx context.Context, id int64, success bool, maxFailures int, lockoutDuration time.Duration) (*ServiceAccount, error)
 	// ResetLockout clears the account's key lockout state. A missing account
 	// returns an error with status.Code == codes.NotFound.
-	ResetLockout(ctx context.Context, id string) error
+	ResetLockout(ctx context.Context, id int64) error
 }
 
 // NewServiceAccountKey generates a new service-account key's plaintext:
@@ -252,7 +253,7 @@ func (s *dbServiceAccountStore) Create(ctx context.Context, acc *ServiceAccount,
 	return serviceAccountFromProto(resp), nil
 }
 
-func (s *dbServiceAccountStore) Get(ctx context.Context, id, loginName string, includeDeleted bool) (*ServiceAccount, error) {
+func (s *dbServiceAccountStore) Get(ctx context.Context, id int64, loginName string, includeDeleted bool) (*ServiceAccount, error) {
 	resp, err := s.db.GetServiceAccount(ctx, &dbpb.GetServiceAccountRequest{
 		Id:             id,
 		LoginName:      loginName,
@@ -276,7 +277,7 @@ func (s *dbServiceAccountStore) List(ctx context.Context, includeDeleted bool) (
 	return out, nil
 }
 
-func (s *dbServiceAccountStore) Update(ctx context.Context, id, displayName, description string, hasDisplayName, hasDescription bool, revision int64, updatedBy string) (*ServiceAccount, error) {
+func (s *dbServiceAccountStore) Update(ctx context.Context, id int64, displayName, description string, hasDisplayName, hasDescription bool, revision int64, updatedBy string) (*ServiceAccount, error) {
 	resp, err := s.db.UpdateServiceAccount(ctx, &dbpb.UpdateServiceAccountRequest{
 		Account:        &dbpb.ServiceAccount{Id: id, DisplayName: displayName, Description: description},
 		HasDisplayName: hasDisplayName,
@@ -290,7 +291,7 @@ func (s *dbServiceAccountStore) Update(ctx context.Context, id, displayName, des
 	return serviceAccountFromProto(resp), nil
 }
 
-func (s *dbServiceAccountStore) RotateKey(ctx context.Context, id string, slot int, keyHash, keyPrefix string, revision int64, updatedBy string) (*ServiceAccount, error) {
+func (s *dbServiceAccountStore) RotateKey(ctx context.Context, id int64, slot int, keyHash, keyPrefix string, revision int64, updatedBy string) (*ServiceAccount, error) {
 	resp, err := s.db.RotateServiceAccountKey(ctx, &dbpb.RotateServiceAccountKeyRequest{
 		ServiceAccountId: id,
 		Slot:             int32(slot),
@@ -305,7 +306,7 @@ func (s *dbServiceAccountStore) RotateKey(ctx context.Context, id string, slot i
 	return serviceAccountFromProto(resp), nil
 }
 
-func (s *dbServiceAccountStore) SetDisabled(ctx context.Context, id string, disabled bool, revision int64, updatedBy string) (*ServiceAccount, error) {
+func (s *dbServiceAccountStore) SetDisabled(ctx context.Context, id int64, disabled bool, revision int64, updatedBy string) (*ServiceAccount, error) {
 	req := &dbpb.ServiceAccountStateRequest{Id: id, Revision: revision, UpdatedBy: updatedBy}
 	var resp *dbpb.ServiceAccount
 	var err error
@@ -320,7 +321,7 @@ func (s *dbServiceAccountStore) SetDisabled(ctx context.Context, id string, disa
 	return serviceAccountFromProto(resp), nil
 }
 
-func (s *dbServiceAccountStore) Delete(ctx context.Context, id, updatedBy string) (*ServiceAccount, error) {
+func (s *dbServiceAccountStore) Delete(ctx context.Context, id int64, updatedBy string) (*ServiceAccount, error) {
 	resp, err := s.db.DeleteServiceAccount(ctx, &dbpb.DeleteServiceAccountRequest{Id: id, UpdatedBy: updatedBy})
 	if err != nil {
 		return nil, err
@@ -328,10 +329,10 @@ func (s *dbServiceAccountStore) Delete(ctx context.Context, id, updatedBy string
 	return serviceAccountFromProto(resp), nil
 }
 
-func (s *dbServiceAccountStore) AssignRole(ctx context.Context, id, role string) (*ServiceAccount, error) {
+func (s *dbServiceAccountStore) AssignRole(ctx context.Context, id int64, role string) (*ServiceAccount, error) {
 	if _, err := s.db.AddRoleBinding(ctx, &dbpb.AddRoleBindingRequest{
 		PrincipalKind: "service-account",
-		PrincipalId:   id,
+		PrincipalId:   strconv.FormatInt(id, 10),
 		RoleName:      role,
 	}); err != nil {
 		return nil, err
@@ -339,10 +340,10 @@ func (s *dbServiceAccountStore) AssignRole(ctx context.Context, id, role string)
 	return s.Get(ctx, id, "", false)
 }
 
-func (s *dbServiceAccountStore) RemoveRole(ctx context.Context, id, role string) (*ServiceAccount, error) {
+func (s *dbServiceAccountStore) RemoveRole(ctx context.Context, id int64, role string) (*ServiceAccount, error) {
 	resp, err := s.db.ListRoleBindings(ctx, &dbpb.ListRoleBindingsRequest{
 		PrincipalKind: "service-account",
-		PrincipalId:   id,
+		PrincipalId:   strconv.FormatInt(id, 10),
 		RoleName:      role,
 	})
 	if err != nil {
@@ -356,7 +357,7 @@ func (s *dbServiceAccountStore) RemoveRole(ctx context.Context, id, role string)
 	return s.Get(ctx, id, "", false)
 }
 
-func (s *dbServiceAccountStore) RecordKeyAttempt(ctx context.Context, id string, success bool, maxFailures int, lockoutDuration time.Duration) (*ServiceAccount, error) {
+func (s *dbServiceAccountStore) RecordKeyAttempt(ctx context.Context, id int64, success bool, maxFailures int, lockoutDuration time.Duration) (*ServiceAccount, error) {
 	resp, err := s.db.RecordServiceAccountKeyAttempt(ctx, &dbpb.RecordServiceAccountKeyAttemptRequest{
 		Id:              id,
 		Success:         success,
@@ -369,7 +370,7 @@ func (s *dbServiceAccountStore) RecordKeyAttempt(ctx context.Context, id string,
 	return serviceAccountFromProto(resp), nil
 }
 
-func (s *dbServiceAccountStore) ResetLockout(ctx context.Context, id string) error {
+func (s *dbServiceAccountStore) ResetLockout(ctx context.Context, id int64) error {
 	_, err := s.db.ResetServiceAccountLockout(ctx, &dbpb.ResetServiceAccountLockoutRequest{Id: id})
 	return err
 }
@@ -383,7 +384,7 @@ func (s *dbServiceAccountStore) ResetLockout(ctx context.Context, id string) err
 // counter and returns the matched slot; on a miss it records the failed
 // attempt (which may lock the account out) and returns Unauthenticated.
 func verifyServiceAccountKey(ctx context.Context, store ServiceAccountStore, loginName, apiKey, pepper string, maxFailures int, lockoutDuration time.Duration) (*ServiceAccount, int, error) {
-	acc, err := store.Get(ctx, "", loginName, false)
+	acc, err := store.Get(ctx, 0, loginName, false)
 	if err != nil {
 		// Unknown account: fail with the same response as a bad key so the
 		// endpoint does not reveal which login names exist.

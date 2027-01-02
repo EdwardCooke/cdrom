@@ -39,9 +39,8 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
-	"sync"
-	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -63,13 +62,6 @@ const scimGroupBindingOrigin = "scim_group"
 // MOVE (there is no no-move variant of a non-empty diff).
 const scimGroupDerivedAction = "scim.group.derived"
 
-// scimAgTargetPrefix marks a mapping TARGET as an F-27 APPROVAL GROUP
-// instead of an F-14 role (F-28.5 stretch): a group_role_mappings value of
-// "ag:<name>" mirrors the group's membership INTO the approval group named
-// <name>; a bare value is a role name. The single-knob discrimination keeps
-// the F-28.1 config surface unchanged.
-const scimAgTargetPrefix = "ag:"
-
 // derivationDiff is the outcome of one user's recomputation: the roles
 // gained and lost THIS PASS (empty when converged — the caller publishes
 // and audits NOTHING for a zero diff).
@@ -81,11 +73,62 @@ type derivationDiff struct {
 func (d derivationDiff) isEmpty() bool { return len(d.Added) == 0 && len(d.Removed) == 0 }
 
 // scimApplicable reports whether the applicator can do anything: the
-// Database client is wired AND the boot-loaded mapping table is non-empty
-// (an empty table legitimately derives nothing — the group resource still
-// functions, its groups merely stay inert).
+// Database client is wired. Translation is always possible — an attached
+// mapping set translates, an unattached key uses group names as role
+// names, and the legacy boot-loaded table remains a fallback when no set
+// is attached. (Previously gated on the config table being non-empty.)
 func (s *Server) scimApplicable() bool {
-	return s.db != nil && len(s.cfg.Scim.GroupRoleMappings) > 0
+	return s.db != nil
+}
+
+// scimTranslate resolves ONE incoming group displayName to its targets
+// (role names) under the presenting
+// key's mapping set. Resolution order:
+//
+//  1. Attached mapping set (ctx): an ENTRY hit wins; a MISS falls back to
+//     the group name itself (the set is a translation overlay, not a
+//     whitelist — unlisted groups still confer their own name as a role).
+//  2. Legacy boot-loaded config table (idp.scim.group_role_mappings):
+//     kept for installations that still configure it statically.
+//  3. Otherwise the group name itself (the documented fallback).
+//
+// A deleted/empty set degrades to the name fallback (best-effort posture).
+func (s *Server) scimTranslate(ctx context.Context, displayName string) []string {
+	if mgID := SCIMMappingGroupFromContext(ctx); mgID != 0 {
+		if entries, err := s.scimMappingEntries(ctx, mgID); err == nil {
+			if targets, ok := entries[displayName]; ok {
+				return targets
+			}
+		}
+		// Miss (or set vanished): fall through to the name fallback below —
+		// deliberately NOT the legacy table: an attached set owns this key.
+		return []string{displayName}
+	}
+	if target, ok := s.cfg.Scim.GroupRoleMappings[displayName]; ok {
+		return []string{target}
+	}
+	return []string{displayName}
+}
+
+// scimMappingEntries loads one mapping set's entries as a displayName→
+// targets map (memo-free: sets are small and derivation is write-triggered;
+// a fetch failure is logged and reported as an error so the caller can
+// degrade gracefully). Rules expand to their cartesian product, so a group
+// name may appear under several rules and collect several targets.
+func (s *Server) scimMappingEntries(ctx context.Context, mappingGroupID uint64) (map[string][]string, error) {
+	resp, err := s.db.GetScimMappingGroup(ctx, &dbpb.GetScimMappingGroupRequest{Id: int64(mappingGroupID)})
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]string{}
+	for _, e := range resp.GetEntries() {
+		for _, gn := range e.GetGroupNames() {
+			for _, t := range e.GetTargets() {
+				out[gn] = append(out[gn], t)
+			}
+		}
+	}
+	return out, nil
 }
 
 // scimRoleCatalog snapshots the role catalog as a NAME SET (the existence
@@ -107,10 +150,10 @@ func (s *Server) scimRoleCatalog(ctx context.Context) (map[string]bool, error) {
 // the names). Bindings of ANY other origin are invisible here — the
 // operator-grant protection (ruling 2) distilled to one filter. Keyed by
 // the user's NUMERIC id (the binding principal id).
-func (s *Server) scimCurrentGroupBindings(ctx context.Context, userID string) (map[string]int64, error) {
+func (s *Server) scimCurrentGroupBindings(ctx context.Context, userID int64) (map[string]int64, error) {
 	resp, err := s.db.ListRoleBindings(ctx, &dbpb.ListRoleBindingsRequest{
 		PrincipalKind: "user",
-		PrincipalId:   userID,
+		PrincipalId:   strconv.FormatInt(userID, 10),
 	})
 	if err != nil {
 		return nil, err
@@ -155,7 +198,7 @@ func (s *Server) scimGroupsContaining(ctx context.Context, username string) ([]*
 	if u.ExternalID != "" {
 		candidates[u.ExternalID] = true
 	}
-	byID := map[string]*SCIMGroup{}
+	byID := map[int64]*SCIMGroup{}
 	out := make([]*SCIMGroup, 0, len(byID))
 	for v := range candidates {
 		cs := &EqualityConstraints{{Attribute: "members_value", Value: v, CaseSensitive: true}}
@@ -187,27 +230,22 @@ func (s *Server) scimDeriveUser(ctx context.Context, username string, catalog ma
 		return diff, gerr // refuse to conclude on partial blindness (wipe risk)
 	}
 	for _, g := range groups {
-		target, ok := s.cfg.Scim.GroupRoleMappings[g.DisplayName]
-		if !ok {
-			continue // unmapped group: stored inertly, no authorisation effect
+		// Translate under the PRESENTING KEY's mapping set (attached set
+		// entry, else the legacy config table, else the group name itself
+		// as the role name — the unattached fallback). A group may confer
+		// SEVERAL targets: every target is a role name that binds.
+		for _, target := range s.scimTranslate(ctx, g.DisplayName) {
+			role := target
+			if !catalog[role] {
+				// Missing mapped role (ruling 4): SKIP + WARN (role name +
+				// contributing group); never created, never fatal — inert by
+				// construction (uncatalogued roles confer no permissions).
+				s.logger.Warn("scim: mapped role missing from the role catalog; derivation skipped",
+					"role", role, "group", g.DisplayName, "user", username)
+				continue
+			}
+			want[role] = true
 		}
-		// STRETCH (F-27): an "ag:"-prefixed target mirrors the user's
-		// membership into the named APPROVAL GROUP instead of binding a
-		// role (orthogonal channels — no diff, no publish involved).
-		if strings.HasPrefix(target, scimAgTargetPrefix) {
-			s.scimMirrorApprovalGroup(ctx, username, strings.TrimPrefix(target, scimAgTargetPrefix), g.DisplayName)
-			continue
-		}
-		role := target
-		if !catalog[role] {
-			// Missing mapped role (ruling 4): SKIP + WARN (role name +
-			// contributing group); never created, never fatal — inert by
-			// construction (uncatalogued roles confer no permissions).
-			s.logger.Warn("scim: mapped role missing from the role catalog; derivation skipped",
-				"role", role, "group", g.DisplayName, "user", username)
-			continue
-		}
-		want[role] = true
 	}
 	// Resolve the numeric id: bindings key on it (renames must not orphan
 	// the lane).
@@ -236,7 +274,7 @@ func (s *Server) scimDeriveUser(ctx context.Context, username string, catalog ma
 	for _, role := range diff.Added {
 		if _, err := s.db.AddRoleBinding(ctx, &dbpb.AddRoleBindingRequest{
 			PrincipalKind: "user",
-			PrincipalId:   resolved.ID,
+			PrincipalId:   strconv.FormatInt(resolved.ID, 10),
 			RoleName:      role,
 			Origin:        scimGroupBindingOrigin,
 		}); err != nil {
@@ -355,7 +393,7 @@ func (s *Server) scimEnsureEmbeddedGroups(r *http.Request, username string, refs
 		return
 	}
 	ctx := r.Context()
-	seen := map[string]bool{} // group ids already considered this pass
+	seen := map[int64]bool{} // group ids already considered this pass
 	for _, ref := range refs {
 		name, loc := scimGroupReferenceParts(ref)
 		g, ok := s.scimFindExistingGroup(ctx, name, loc)
@@ -424,8 +462,10 @@ func (s *Server) scimFindExistingGroup(ctx context.Context, displayName, locatio
 		}
 	}
 	if location != "" {
-		if g, err := s.scimGroups.Get(ctx, location); err == nil {
-			return g, true
+		if gid, perr := strconv.ParseInt(location, 10, 64); perr == nil {
+			if g, err := s.scimGroups.Get(ctx, gid); err == nil {
+				return g, true
+			}
 		}
 	}
 	return nil, false
@@ -471,71 +511,4 @@ func groupHasValue(memberValues []string, value string) bool {
 		}
 	}
 	return false
-}
-
-// scimAGCache is the per-INSTANCE cache of the approval-group NAME SET (the
-// existence lens for missing-target skips, ruling 4's twin). Instance-scoped
-// (not package-global) so isolated test worlds — each with its own database
-// — never bleed a stale set across one another. Approval groups are rarely
-// created, so a short TTL keeps the mirror cheap without staleness biting.
-type scimAGCache struct {
-	mu    sync.Mutex
-	names map[string]bool
-	at    time.Time
-}
-
-const scimAGCacheTTL = 30 * time.Second
-
-// scimApprovalGroupNameSet returns the current approval-group names,
-// refreshing the cache past its TTL. A listing failure yields the STALE set
-// (or empty on cold failure) — the mirror degrades to a skip, never a fault.
-func (s *Server) scimApprovalGroupNameSet(ctx context.Context) map[string]bool {
-	cache := s.agCache
-	if cache == nil {
-		return nil
-	}
-	cache.mu.Lock()
-	defer cache.mu.Unlock()
-	if cache.names != nil && time.Since(cache.at) < scimAGCacheTTL {
-		return cache.names
-	}
-	if s.db == nil {
-		return cache.names
-	}
-	resp, err := s.db.ListApprovalGroups(ctx, &dbpb.ListApprovalGroupsRequest{})
-	if err != nil {
-		s.logger.Warn("scim: approval-group listing failed; mirror degrades to skip", "err", err)
-		return cache.names
-	}
-	names := make(map[string]bool, len(resp.GetGroups()))
-	for _, g := range resp.GetGroups() {
-		names[g.GetName()] = true
-	}
-	cache.names = names
-	cache.at = time.Now()
-	return names
-}
-
-// scimMirrorApprovalGroup mirrors ONE user's membership into the named
-// APPROVAL GROUP (F-28.5 stretch): the user's USERNAME (the subject the
-// gate matches) is added via the idempotent AddApprovalGroupMember RPC.
-// A missing approval group is SKIPPED with a warning (ruling 4's twin);
-// membership removal is NOT mirrored (departure is governed by the group
-// resource's own membership; the mirror is purely additive — replay-safe).
-func (s *Server) scimMirrorApprovalGroup(ctx context.Context, username, groupName, scimGroup string) {
-	if s.db == nil {
-		return
-	}
-	if !s.scimApprovalGroupNameSet(ctx)[groupName] {
-		s.logger.Warn("scim: approval-group mapping target missing; mirror skipped",
-			"approval_group", groupName, "scim_group", scimGroup, "user", username)
-		return
-	}
-	if _, err := s.db.AddApprovalGroupMember(ctx, &dbpb.AddApprovalGroupMemberRequest{
-		Name:   groupName,
-		Member: username,
-	}); err != nil {
-		s.logger.Warn("scim: approval-group mirror add failed (replay-safe; next sync retries)",
-			"approval_group", groupName, "user", username, "err", err)
-	}
 }

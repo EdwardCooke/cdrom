@@ -36,7 +36,7 @@ type scimPoolFake struct {
 	rows        []*dbpb.ScimKey
 	fail        bool
 	bundleCalls int
-	marks       []string
+	marks       []int64
 }
 
 func (f *scimPoolFake) setRows(rows []*dbpb.ScimKey) {
@@ -63,10 +63,10 @@ func (f *scimPoolFake) bundleCallCount() int {
 	return f.bundleCalls
 }
 
-func (f *scimPoolFake) markIds() []string {
+func (f *scimPoolFake) markIds() []int64 {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]string(nil), f.marks...)
+	return append([]int64(nil), f.marks...)
 }
 
 func (f *scimPoolFake) BundleScimKeys(_ context.Context, _ *dbpb.BundleScimKeysRequest) (*dbpb.BundleScimKeysResponse, error) {
@@ -130,7 +130,7 @@ func (c *capturingAuditor) byAction(action string) []audit.Event {
 
 // scimKeyRow builds a pool ROW for a chosen plaintext: the encoding is
 // computed with the given pepper (mirrors what the S2 create path stores).
-func scimKeyRow(t *testing.T, id, pepper, key string, expires *time.Time) *dbpb.ScimKey {
+func scimKeyRow(t *testing.T, id int64, pepper, key string, expires *time.Time) *dbpb.ScimKey {
 	t.Helper()
 	enc, err := EncodeScimKey(pepper, key)
 	if err != nil {
@@ -191,7 +191,7 @@ func TestWalkBundle_EvaluatesEveryRowRegardlessOfOutcome(t *testing.T) {
 	keys := []string{"alpha-one", "bravo-two", "charlie-three", "delta-four", "echo-five"}
 	var bundle []*scimCandidate
 	for i, k := range keys {
-		row := scimKeyRow(t, strconv.Itoa(i+1), pepper, k, nil)
+		row := scimKeyRow(t, int64(i+1), pepper, k, nil)
 		bundle = append(bundle, &scimCandidate{id: row.GetId(), encoding: row.GetHash()})
 	}
 
@@ -225,9 +225,9 @@ func TestWalkBundle_ExpiryCheckedOnlyOnMatch(t *testing.T) {
 	future := time.Now().Add(time.Hour)
 	mustEnc := func(key string) string { e, _ := EncodeScimKey(pepper, key); return e }
 	bundle := []*scimCandidate{
-		{id: "past", encoding: mustEnc("k-past"), expiresAt: &past},
-		{id: "future", encoding: mustEnc("k-future"), expiresAt: &future},
-		{id: "none", encoding: mustEnc("k-none")},
+		{id: 1, encoding: mustEnc("k-past"), expiresAt: &past},
+		{id: 2, encoding: mustEnc("k-future"), expiresAt: &future},
+		{id: 3, encoding: mustEnc("k-none")},
 	}
 	if idx, expired := walkBundle(bundle, func(enc string) bool { return VerifySecret(enc, pepper, "k-past") }, time.Now()); idx != 0 || !expired {
 		t.Errorf("expired match: idx=%d expired=%v, want 0/true", idx, expired)
@@ -244,9 +244,9 @@ func TestWalkBundle_ExpiryCheckedOnlyOnMatch(t *testing.T) {
 
 func TestScimGuard_CategoryOutcomes(t *testing.T) {
 	const pepper = "pepper"
-	valid := scimKeyRow(t, "1", pepper, "valid-live-key", nil)
-	expiringSoon := scimKeyRow(t, "2", pepper, "soon-expiring-key", ptrTime(time.Now().Add(time.Hour)))
-	expired := scimKeyRow(t, "3", pepper, "already-expired-key", ptrTime(time.Now().Add(-time.Minute)))
+	valid := scimKeyRow(t, 1, pepper, "valid-live-key", nil)
+	expiringSoon := scimKeyRow(t, 2, pepper, "soon-expiring-key", ptrTime(time.Now().Add(time.Hour)))
+	expired := scimKeyRow(t, 3, pepper, "already-expired-key", ptrTime(time.Now().Add(-time.Minute)))
 	pool := &scimPoolFake{}
 	pool.setRows([]*dbpb.ScimKey{valid, expiringSoon, expired})
 	ts, fv := scimPoolServer(t, pool, pepper, nil)
@@ -281,8 +281,8 @@ func TestScimGuard_CategoryOutcomes(t *testing.T) {
 func TestScimGuard_Identical401AcrossCategoriesAndRoutes(t *testing.T) {
 	const pepper = "pepper"
 	past := time.Now().Add(-time.Minute)
-	good := scimKeyRow(t, "1", pepper, "good-key-for-tests", nil)
-	expired := scimKeyRow(t, "2", pepper, "expired-key-for-tests", &past)
+	good := scimKeyRow(t, 1, pepper, "good-key-for-tests", nil)
+	expired := scimKeyRow(t, 2, pepper, "expired-key-for-tests", &past)
 	pool := &scimPoolFake{}
 	pool.setRows([]*dbpb.ScimKey{good, expired})
 	ts, fv := scimPoolServer(t, pool, pepper, nil)
@@ -351,7 +351,7 @@ func TestScimGuard_Identical401AcrossCategoriesAndRoutes(t *testing.T) {
 
 func TestScimGuard_RejectsForeignSchemes(t *testing.T) {
 	pool := &scimPoolFake{}
-	pool.setRows([]*dbpb.ScimKey{scimKeyRow(t, "1", "p", "scheme-test-key", nil)})
+	pool.setRows([]*dbpb.ScimKey{scimKeyRow(t, 1, "p", "scheme-test-key", nil)})
 	ts, _ := scimPoolServer(t, pool, "p", nil)
 	defer ts.Close()
 
@@ -388,8 +388,8 @@ func TestScimGuard_RejectsForeignSchemes(t *testing.T) {
 
 func TestScimValidator_MemoDecidesWhileFresh(t *testing.T) {
 	const pepper = "pepper"
-	original := scimKeyRow(t, "1", pepper, "memo-original-key", nil)
-	successor := scimKeyRow(t, "2", pepper, "memo-successor-key", nil)
+	original := scimKeyRow(t, 1, pepper, "memo-original-key", nil)
+	successor := scimKeyRow(t, 2, pepper, "memo-successor-key", nil)
 	pool := &scimPoolFake{}
 	pool.setRows([]*dbpb.ScimKey{original})
 	v := NewScimValidator(pool, pepper, nil, testLogger(), time.Second)
@@ -439,8 +439,8 @@ func TestScimValidator_MemoDecidesWhileFresh(t *testing.T) {
 func TestScimValidator_CustomMemoTTL(t *testing.T) {
 	ctx := context.Background()
 	const pepper = "pepper"
-	key := scimKeyRow(t, "1", pepper, "custom-ttl-key", nil)
-	stranger := scimKeyRow(t, "2", pepper, "custom-ttl-stranger", nil)
+	key := scimKeyRow(t, 1, pepper, "custom-ttl-key", nil)
+	stranger := scimKeyRow(t, 2, pepper, "custom-ttl-stranger", nil)
 
 	// Minute TTL: the memo cools faster than the wall-clock delta between
 	// two presentations, so a pool swap UNDERNEATH drops the warm key.
@@ -494,8 +494,8 @@ func TestScimValidator_CustomMemoTTL(t *testing.T) {
 
 func TestScimValidator_StaleBundleFallback(t *testing.T) {
 	const pepper = "pepper"
-	living := scimKeyRow(t, "1", pepper, "fallback-key", nil)
-	arrival := scimKeyRow(t, "2", pepper, "arrival-key", nil)
+	living := scimKeyRow(t, 1, pepper, "fallback-key", nil)
+	arrival := scimKeyRow(t, 2, pepper, "arrival-key", nil)
 	pool := &scimPoolFake{}
 	pool.setRows([]*dbpb.ScimKey{living})
 	v := NewScimValidator(pool, pepper, nil, testLogger(), time.Second)
@@ -535,7 +535,7 @@ func TestScimValidator_NoEverObtainedBundleDenies(t *testing.T) {
 func TestScimValidator_FailuresRecordedWithoutEchoingTheKey(t *testing.T) {
 	const pepper = "pepper"
 	pool := &scimPoolFake{}
-	pool.setRows([]*dbpb.ScimKey{scimKeyRow(t, "1", pepper, "present-good-key", nil)})
+	pool.setRows([]*dbpb.ScimKey{scimKeyRow(t, 1, pepper, "present-good-key", nil)})
 	aud := &capturingAuditor{}
 	logBuf := &bytes.Buffer{}
 	cfg := testConfig(time.Hour, 30*time.Minute)

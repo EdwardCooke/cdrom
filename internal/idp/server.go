@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -171,9 +172,6 @@ type Server struct {
 	// publication. When nil the applicator declines (logged) — the group
 	// RESOURCE still functions, its groups simply derive no roles.
 	db dbpb.DatabaseClient
-	// agCache is the applicator's approval-group name-set cache (F-28.5
-	// stretch — instance-scoped so isolated test worlds never share state).
-	agCache *scimAGCache
 	// oidcUsers resolves a shim subject to its numeric user id at grant
 	// time (the user_id claim the API keys bindings on). Nil in tests that
 	// don't wire a directory — the claim is then simply omitted.
@@ -200,12 +198,11 @@ func NewServer(cfg config.IdPConfig, km *KeyManager, codes AuthCodeStore, logger
 		logger = slog.Default()
 	}
 	return &Server{
-		cfg:     cfg,
-		issuer:  cfg.EffectiveIssuer(),
-		km:      km,
-		codes:   codes,
-		logger:  logger,
-		agCache: &scimAGCache{},
+		cfg:    cfg,
+		issuer: cfg.EffectiveIssuer(),
+		km:     km,
+		codes:  codes,
+		logger: logger,
 	}
 }
 
@@ -462,8 +459,8 @@ func (s *Server) handleAuthCodeGrant(w http.ResponseWriter, r *http.Request) err
 	// unknown shim subjects (JIT births) omit it — the admission gate
 	// provisions them and later tokens resolve.
 	if s.oidcUsers != nil {
-		if u, err := s.oidcUsers.GetByUsername(r.Context(), ac.subject, false); err == nil && u.ID != "" {
-			claims["user_id"] = u.ID
+		if u, err := s.oidcUsers.GetByUsername(r.Context(), ac.subject, false); err == nil && u.ID != 0 {
+			claims["user_id"] = strconv.FormatInt(u.ID, 10)
 		}
 	}
 	if len(ac.roles) > 0 {

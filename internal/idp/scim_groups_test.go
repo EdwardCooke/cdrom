@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -141,7 +142,7 @@ func TestSCIMGroups_Create(t *testing.T) {
 	if err != nil {
 		t.Fatalf("store list: %v", err)
 	}
-	if len(stored) != 1 || stored[0].ID == "" {
+	if len(stored) != 1 || stored[0].ID <= 0 {
 		t.Fatalf("store = %+v, want one group with an id", stored)
 	}
 
@@ -419,7 +420,7 @@ func TestSCIMGroups_GetExpansion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seed user: %v", err)
 	}
-	userLoc := "/Users/" + seeded.ID
+	userLoc := "/Users/" + strconv.FormatInt(seeded.ID, 10)
 	code, doc := scimCall(t, http.MethodPost, base, map[string]any{
 		"displayName": "Mixed Crew",
 		"members":     memberObjs("ext-exterior", "carol.doe", "mystery-person"),

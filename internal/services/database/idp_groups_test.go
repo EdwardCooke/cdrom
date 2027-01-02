@@ -65,8 +65,8 @@ func TestIDPGroupCRUD(t *testing.T) {
 		t.Errorf("members = %v, want [ext-alice ext-bob]", got)
 	}
 	id := g.GetId()
-	if id == "" || id == "0" {
-		t.Fatalf("unexpected group id %q", id)
+	if id <= 0 {
+		t.Fatalf("unexpected group id %d", id)
 	}
 
 	// Duplicate display name is LEGAL (ruling 4) — distinct id, both listed.
@@ -75,7 +75,7 @@ func TestIDPGroupCRUD(t *testing.T) {
 		t.Fatalf("CreateGroup(dup display name): %v", err)
 	}
 	if g2.GetId() == id {
-		t.Errorf("dup display name got the SAME id %q, want distinct", g2.GetId())
+		t.Errorf("dup display name got the SAME id %d, want distinct", g2.GetId())
 	}
 	all, err := client.ListGroups(ctx, &dbpb.ListGroupsRequest{})
 	if err != nil {
@@ -94,11 +94,11 @@ func TestIDPGroupCRUD(t *testing.T) {
 		t.Errorf("get members = %v, want [ext-alice ext-bob]", got.GetMemberValues())
 	}
 
-	// Bad ids: non-numeric ⇒ InvalidArgument; unknown ⇒ NotFound.
-	if _, err := client.GetGroup(ctx, &dbpb.GetGroupRequest{Id: "abc"}); status.Code(err) != codes.InvalidArgument {
-		t.Errorf("GetGroup(non-numeric) code = %v, want InvalidArgument", status.Code(err))
+	// Bad ids: zero ⇒ InvalidArgument; unknown ⇒ NotFound.
+	if _, err := client.GetGroup(ctx, &dbpb.GetGroupRequest{Id: 0}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("GetGroup(zero) code = %v, want InvalidArgument", status.Code(err))
 	}
-	if _, err := client.GetGroup(ctx, &dbpb.GetGroupRequest{Id: "999999"}); status.Code(err) != codes.NotFound {
+	if _, err := client.GetGroup(ctx, &dbpb.GetGroupRequest{Id: 999999}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetGroup(unknown) code = %v, want NotFound", status.Code(err))
 	}
 
@@ -142,7 +142,7 @@ func TestIDPGroupCRUD(t *testing.T) {
 	}); err != nil {
 		t.Errorf("ReplaceGroup(same external_id) = %v, want a no-op", err)
 	}
-	if _, err := client.ReplaceGroup(ctx, &dbpb.ReplaceGroupRequest{Id: "999999"}); status.Code(err) != codes.NotFound {
+	if _, err := client.ReplaceGroup(ctx, &dbpb.ReplaceGroupRequest{Id: 999999}); status.Code(err) != codes.NotFound {
 		t.Errorf("ReplaceGroup(unknown) code = %v, want NotFound", status.Code(err))
 	}
 
@@ -170,7 +170,7 @@ func TestIDPGroupCRUD(t *testing.T) {
 	if _, err := client.PatchGroupMembers(ctx, &dbpb.PatchGroupMembersRequest{Id: id}); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("PatchGroupMembers(empty) code = %v, want InvalidArgument", status.Code(err))
 	}
-	if _, err := client.PatchGroupMembers(ctx, &dbpb.PatchGroupMembersRequest{Id: "999999", Add: []string{"x"}}); status.Code(err) != codes.NotFound {
+	if _, err := client.PatchGroupMembers(ctx, &dbpb.PatchGroupMembersRequest{Id: 999999, Add: []string{"x"}}); status.Code(err) != codes.NotFound {
 		t.Errorf("PatchGroupMembers(unknown) code = %v, want NotFound", status.Code(err))
 	}
 
@@ -186,9 +186,9 @@ func TestIDPGroupCRUD(t *testing.T) {
 		t.Fatalf("CreateGroup(recycle): %v", err)
 	}
 	if rec.GetId() == id {
-		t.Logf("(info) recycled group happened to reuse id %q — acceptable (PK reuse)", rec.GetId())
+		t.Logf("(info) recycled group happened to reuse id %d — acceptable (PK reuse)", rec.GetId())
 	}
-	if _, err := client.DeleteGroup(ctx, &dbpb.DeleteGroupRequest{Id: "999999"}); status.Code(err) != codes.NotFound {
+	if _, err := client.DeleteGroup(ctx, &dbpb.DeleteGroupRequest{Id: 999999}); status.Code(err) != codes.NotFound {
 		t.Errorf("DeleteGroup(unknown) code = %v, want NotFound", status.Code(err))
 	}
 }
@@ -245,7 +245,7 @@ func TestIDPGroupListPredicates(t *testing.T) {
 		"Alpha Squad": "EXT-alpha",
 		"Beta Squad":  "EXT-beta",
 	}
-	ids := map[string]string{}
+	ids := map[string]int64{}
 	for name, members := range names {
 		g, err := client.CreateGroup(ctx, &dbpb.CreateGroupRequest{
 			DisplayName: name, MemberValues: members, ExternalId: externals[name],
@@ -256,19 +256,19 @@ func TestIDPGroupListPredicates(t *testing.T) {
 		ids[name] = g.GetId()
 	}
 
-	assertIDs := func(label string, preds []*dbpb.ListGroupsRequest_Predicate, want ...string) {
+	assertIDs := func(label string, preds []*dbpb.ListGroupsRequest_Predicate, want ...int64) {
 		t.Helper()
 		resp, err := client.ListGroups(ctx, &dbpb.ListGroupsRequest{GenericPredicate: preds})
 		if err != nil {
 			t.Fatalf("%s: %v", label, err)
 		}
-		var got []string
+		var got []int64
 		for _, grp := range resp.GetGroups() {
 			got = append(got, grp.GetId())
 		}
-		sort.Strings(got)
-		wants := append([]string(nil), want...)
-		sort.Strings(wants)
+		sort.Slice(got, func(i, j int) bool { return got[i] < got[j] })
+		wants := append([]int64(nil), want...)
+		sort.Slice(wants, func(i, j int) bool { return wants[i] < wants[j] })
 		if !reflect.DeepEqual(got, wants) {
 			t.Errorf("%s: ids = %v, want %v", label, got, wants)
 		}
@@ -338,26 +338,27 @@ func TestIDPGroupListPredicates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("members_value exact: %v", err)
 	}
-	var mvIds []string
+	var mvIds []int64
 	for _, grp := range mvResp.GetGroups() {
 		mvIds = append(mvIds, grp.GetId())
 	}
-	sort.Strings(mvIds)
+	sort.Slice(mvIds, func(i, j int) bool { return mvIds[i] < mvIds[j] })
 	// Compare as SETS, not sequences: the seeding iterates a MAP (random
 	// order per run), so WHICH of the two squads drew the lower id varies —
 	// sorting both sides makes the assertion order-independent (the
 	// 2026-12-18 "flake" was this assumption, not a delivery pathology).
-	wantMV := strSet([]string{ids["Alpha Squad"], ids["GAMMA squad"]})
+	wantMV := []int64{ids["Alpha Squad"], ids["GAMMA squad"]}
+		sort.Slice(wantMV, func(i, j int) bool { return wantMV[i] < wantMV[j] })
 	if !reflect.DeepEqual(mvIds, wantMV) {
 		// DIAGNOSTIC DUMP (the members_value arm failed unexpectedly — the
 		// 2026-12-18 builder flake): show the SEEDED ids, the full group
 		// roster, and the junction rows so a mismatch is readable without
 		// re-archaeology.
-		t.Logf("seeded ids: alpha=%q gamma=%q beta=%q nomembers=%q",
+		t.Logf("seeded ids: alpha=%d gamma=%d beta=%d nomembers=%d",
 			ids["Alpha Squad"], ids["GAMMA squad"], ids["Beta Squad"], ids["No Members"])
 		all, _ := client.ListGroups(ctx, &dbpb.ListGroupsRequest{})
 		for _, g := range all.GetGroups() {
-			t.Logf("roster: id=%q display=%q ext=%q members=%v",
+			t.Logf("roster: id=%d display=%q ext=%q members=%v",
 				g.GetId(), g.GetDisplayName(), g.GetExternalId(), g.GetMemberValues())
 		}
 		t.Errorf("members_value exact = %v, want alpha + gamma squads", mvIds)

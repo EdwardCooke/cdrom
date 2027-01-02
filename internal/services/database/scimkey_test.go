@@ -38,7 +38,7 @@ func TestScimKeyPoolCRUD(t *testing.T) {
 	ctx := context.Background()
 
 	// Create three keys.
-	var ids []string
+	var ids []int64
 	for _, desc := range []string{"alpha", "beta", "gamma"} {
 		created, err := client.CreateScimKey(ctx, mkScimKeyReq(desc))
 		if err != nil {
@@ -93,10 +93,10 @@ func TestScimKeyPoolCRUD(t *testing.T) {
 	}
 
 	// Unknown id is NotFound.
-	if _, err := client.GetScimKey(ctx, &dbpb.GetScimKeyRequest{Id: "999999"}); status.Code(err) != codes.NotFound {
+	if _, err := client.GetScimKey(ctx, &dbpb.GetScimKeyRequest{Id: 999999}); status.Code(err) != codes.NotFound {
 		t.Fatalf("missing get: code = %v, want NotFound", status.Code(err))
 	}
-	if _, err := client.GetScimKey(ctx, &dbpb.GetScimKeyRequest{Id: "abc"}); status.Code(err) != codes.InvalidArgument {
+	if _, err := client.GetScimKey(ctx, &dbpb.GetScimKeyRequest{Id: 0}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("malformed get: code = %v, want InvalidArgument", status.Code(err))
 	}
 }
@@ -310,10 +310,10 @@ func TestScimKeyBundleMaterial(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BundleScimKeys: %v", err)
 	}
-	seen := map[string]bool{}
+	seen := map[int64]bool{}
 	for _, k := range bundle.GetKeys() {
 		if k.GetHash() == "" {
-			t.Fatalf("bundle entry %s lacks its encoding (validation material)", k.GetId())
+			t.Fatalf("bundle entry %d lacks its encoding (validation material)", k.GetId())
 		}
 		seen[k.GetId()] = true
 	}

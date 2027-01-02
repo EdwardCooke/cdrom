@@ -30,6 +30,7 @@ import (
 	"log/slog"
 	"net"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -95,9 +96,12 @@ type scimAuthorizer interface {
 // for a single non-revoked key. ExpiresAt is nil when the key has no
 // expiration (NULL column — remember: nil means "none", never year-1).
 type scimCandidate struct {
-	id        string
+	id        int64
 	encoding  string
 	expiresAt *time.Time
+	// mappingGroupID is the key's attached mapping set (zero = unattached:
+	// incoming group names become role names directly).
+	mappingGroupID uint64
 }
 
 // scimMatch describes an accepted presentation: the matched candidate plus
@@ -301,7 +305,7 @@ func (v *scimValidator) pullBundle(ctx context.Context) ([]*scimCandidate, error
 			t := ts.AsTime()
 			exp = &t
 		}
-		out = append(out, &scimCandidate{id: k.GetId(), encoding: k.GetHash(), expiresAt: exp})
+		out = append(out, &scimCandidate{id: k.GetId(), encoding: k.GetHash(), expiresAt: exp, mappingGroupID: k.GetMappingGroupId()})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].id < out[j].id })
 	return out, nil
@@ -351,7 +355,7 @@ func (v *scimValidator) RecordFailure(reason, remoteAddr, path string) {
 // scimAttribution renders the downstream identity for activity authorized by
 // the matched key: "SCIM connector (#<id>)".
 func scimAttribution(cand *scimCandidate) string {
-	return "SCIM connector (#" + cand.id + ")"
+	return "SCIM connector (#" + strconv.FormatInt(cand.id, 10) + ")"
 }
 
 // detachedContext severs the lifetime of background work (bundle pulls,
@@ -381,5 +385,25 @@ func SCIMCallerFromContext(ctx context.Context) string {
 		return ""
 	}
 	v, _ := ctx.Value(scimCallerContextKey{}).(string)
+	return v
+}
+
+// scimMappingGroupContextKey carries the presenting key's ATTACHED mapping
+// set id (zero = unattached) into the derivation trigger points.
+type scimMappingGroupContextKey struct{}
+
+// withSCIMMappingGroup extends parent with the presenting key's mapping
+// set id (zero when unattached).
+func withSCIMMappingGroup(parent context.Context, mappingGroupID uint64) context.Context {
+	return context.WithValue(parent, scimMappingGroupContextKey{}, mappingGroupID)
+}
+
+// SCIMMappingGroupFromContext returns the presenting key's attached mapping
+// set id, or zero when unattached or the request did not pass the SCIM guard.
+func SCIMMappingGroupFromContext(ctx context.Context) uint64 {
+	if ctx == nil {
+		return 0
+	}
+	v, _ := ctx.Value(scimMappingGroupContextKey{}).(uint64)
 	return v
 }

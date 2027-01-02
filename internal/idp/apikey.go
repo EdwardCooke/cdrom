@@ -42,8 +42,8 @@ var apiKeyLockoutForever = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
 // non-secret prefix. The plaintext is returned to the caller exactly once and
 // is never persisted.
 type APIKey struct {
-	ID            string
-	OwnerID       string
+	ID int64
+	OwnerID int64
 	Description   string
 	KeyHash       string
 	KeyPrefix     string
@@ -65,10 +65,10 @@ type APIKeyStore interface {
 	Create(ctx context.Context, ownerUsername, description string, expiresAt time.Time, pipelineScope []uint, pepper string) (*APIKey, string, error)
 	// Get returns a key by id. A missing key returns an error with
 	// status.Code == codes.NotFound.
-	Get(ctx context.Context, id string) (*APIKey, error)
+	Get(ctx context.Context, id int64) (*APIKey, error)
 	// List returns API keys. When ownerID is set only that user's keys are
 	// returned; when empty, all keys in the system are returned.
-	List(ctx context.Context, ownerID string) ([]*APIKey, error)
+	List(ctx context.Context, ownerID int64) ([]*APIKey, error)
 	// Update edits a key's description, expiration, and/or pipeline scope
 	// without changing its secret (a "renew"). The has* flags indicate which
 	// fields are applied (a field whose flag is false is left unchanged):
@@ -76,15 +76,15 @@ type APIKeyStore interface {
 	// zero time means the key never expires), and hasScope applies
 	// pipelineScope (an empty value means the key is not limited). A missing
 	// key returns an error with status.Code == codes.NotFound.
-	Update(ctx context.Context, id, description string, hasDescription bool, expiresAt time.Time, hasExpiresAt bool, hasScope bool, pipelineScope []uint) (*APIKey, error)
+	Update(ctx context.Context, id int64, description string, hasDescription bool, expiresAt time.Time, hasExpiresAt bool, hasScope bool, pipelineScope []uint) (*APIKey, error)
 	// Rotate generates a new `cdrom-…` secret for the key (hashing it, mixing
 	// in pepper), stores it, and returns the stored key plus the new
 	// plaintext (shown to the caller exactly once); the previous secret stops
 	// working. A missing key returns an error with status.Code == codes.NotFound.
-	Rotate(ctx context.Context, id, pepper string) (*APIKey, string, error)
+	Rotate(ctx context.Context, id int64, pepper string) (*APIKey, string, error)
 	// Delete removes a key by id. A missing key returns an error with
 	// status.Code == codes.NotFound.
-	Delete(ctx context.Context, id string) error
+	Delete(ctx context.Context, id int64) error
 	// Verify checks a presented `username:apikey` credential against the
 	// stored key directory (hash, expiration, and the owner's lockout). On a
 	// miss it increments the owner's failure counter and locks the owner out
@@ -93,7 +93,7 @@ type APIKeyStore interface {
 	Verify(ctx context.Context, username, apiKey, pepper string, maxFailures int, lockoutDuration time.Duration) (*APIKey, *User, error)
 	// ResetLockout clears a user's API-key lockout state. A missing user
 	// returns an error with status.Code == codes.NotFound.
-	ResetLockout(ctx context.Context, userID string) error
+	ResetLockout(ctx context.Context, userID int64) error
 }
 
 // NewAPIKey generates a new API key's plaintext: `cdrom-` followed by 64
@@ -234,7 +234,7 @@ func (s *dbAPIKeyStore) Create(ctx context.Context, ownerUsername, description s
 	return apiKeyFromProto(resp), plaintext, nil
 }
 
-func (s *dbAPIKeyStore) Get(ctx context.Context, id string) (*APIKey, error) {
+func (s *dbAPIKeyStore) Get(ctx context.Context, id int64) (*APIKey, error) {
 	resp, err := s.db.GetAPIKey(ctx, &dbpb.GetIDPAPIKeyRequest{Id: id})
 	if err != nil {
 		return nil, err
@@ -242,7 +242,7 @@ func (s *dbAPIKeyStore) Get(ctx context.Context, id string) (*APIKey, error) {
 	return apiKeyFromProto(resp), nil
 }
 
-func (s *dbAPIKeyStore) List(ctx context.Context, ownerID string) ([]*APIKey, error) {
+func (s *dbAPIKeyStore) List(ctx context.Context, ownerID int64) ([]*APIKey, error) {
 	resp, err := s.db.ListAPIKeys(ctx, &dbpb.ListIDPAPIKeysRequest{OwnerId: ownerID})
 	if err != nil {
 		return nil, err
@@ -254,7 +254,7 @@ func (s *dbAPIKeyStore) List(ctx context.Context, ownerID string) ([]*APIKey, er
 	return out, nil
 }
 
-func (s *dbAPIKeyStore) Update(ctx context.Context, id, description string, hasDescription bool, expiresAt time.Time, hasExpiresAt bool, hasScope bool, pipelineScope []uint) (*APIKey, error) {
+func (s *dbAPIKeyStore) Update(ctx context.Context, id int64, description string, hasDescription bool, expiresAt time.Time, hasExpiresAt bool, hasScope bool, pipelineScope []uint) (*APIKey, error) {
 	key := &dbpb.IDPAPIKey{
 		Id:            id,
 		Description:   description,
@@ -277,7 +277,7 @@ func (s *dbAPIKeyStore) Update(ctx context.Context, id, description string, hasD
 	return apiKeyFromProto(resp), nil
 }
 
-func (s *dbAPIKeyStore) Rotate(ctx context.Context, id, pepper string) (*APIKey, string, error) {
+func (s *dbAPIKeyStore) Rotate(ctx context.Context, id int64, pepper string) (*APIKey, string, error) {
 	plaintext, err := NewAPIKey()
 	if err != nil {
 		return nil, "", err
@@ -297,7 +297,7 @@ func (s *dbAPIKeyStore) Rotate(ctx context.Context, id, pepper string) (*APIKey,
 	return apiKeyFromProto(resp), plaintext, nil
 }
 
-func (s *dbAPIKeyStore) Delete(ctx context.Context, id string) error {
+func (s *dbAPIKeyStore) Delete(ctx context.Context, id int64) error {
 	_, err := s.db.DeleteAPIKey(ctx, &dbpb.DeleteIDPAPIKeyRequest{Id: id})
 	return err
 }
@@ -387,7 +387,7 @@ func (s *dbAPIKeyStore) Verify(ctx context.Context, username, apiKey, pepper str
 // clear it) — the lockout accounting the Database service used to perform
 // inside VerifyAPIKey, now relocated because salted KDFs prevent pre-hashing
 // the presented key.
-func (s *dbAPIKeyStore) adjustAPIKeyLockout(ctx context.Context, userID string, failedDelta int32, lockoutUntil *time.Time) error {
+func (s *dbAPIKeyStore) adjustAPIKeyLockout(ctx context.Context, userID int64, failedDelta int32, lockoutUntil *time.Time) error {
 	req := &dbpb.AdjustAPIKeyLockoutRequest{
 		UserId:      userID,
 		FailedDelta: failedDelta,
@@ -399,7 +399,7 @@ func (s *dbAPIKeyStore) adjustAPIKeyLockout(ctx context.Context, userID string, 
 	return err
 }
 
-func (s *dbAPIKeyStore) ResetLockout(ctx context.Context, userID string) error {
+func (s *dbAPIKeyStore) ResetLockout(ctx context.Context, userID int64) error {
 	_, err := s.db.ResetAPIKeyLockout(ctx, &dbpb.ResetIDPAPIKeyLockoutRequest{UserId: userID})
 	return err
 }

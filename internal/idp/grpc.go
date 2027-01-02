@@ -531,7 +531,7 @@ func (s *GRPCServer) UpdateUser(ctx context.Context, req *idppb.UpdateUserReques
 		return nil, status.Error(codes.Unimplemented, "user store is not configured")
 	}
 	id := req.GetId()
-	if id == "" {
+	if id <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "user id is required")
 	}
 	// Resolve the target FIRST (F-28.3): the write-side channel lockdown
@@ -587,7 +587,7 @@ func (s *GRPCServer) DeleteUser(ctx context.Context, req *idppb.DeleteUserReques
 		return nil, status.Error(codes.Unimplemented, "user store is not configured")
 	}
 	id := req.GetId()
-	if id == "" {
+	if id <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "user id is required")
 	}
 	if err := s.users.SoftDelete(ctx, id); err != nil {
@@ -624,7 +624,7 @@ func (s *GRPCServer) ListGroupDetails(ctx context.Context, _ *idppb.ListGroupDet
 	users, catalog := s.enrichmentIndexes(ctx)
 	out := &idppb.ListGroupDetailsResponse{Groups: make([]*idppb.GroupDetail, 0, len(groups))}
 	for _, g := range groups {
-		out.Groups = append(out.Groups, s.buildGroupDetail(users, catalog, g))
+		out.Groups = append(out.Groups, s.buildGroupDetail(ctx, users, catalog, g))
 	}
 	return out, nil
 }
@@ -640,7 +640,7 @@ func (s *GRPCServer) GetGroupDetails(ctx context.Context, req *idppb.GetGroupDet
 		return nil, err // the store's statuses (NotFound / InvalidArgument) propagate
 	}
 	users, catalog := s.enrichmentIndexes(ctx)
-	return s.buildGroupDetail(users, catalog, g), nil
+	return s.buildGroupDetail(ctx, users, catalog, g), nil
 }
 
 // groupDetailIndexes preloads the two LOOKUPS the enrichment needs: the
@@ -676,7 +676,7 @@ func (s *GRPCServer) enrichmentIndexes(ctx context.Context) (map[string]*User, m
 
 // buildGroupDetail renders one enriched document from a stored group plus
 // the preloaded indexes.
-func (s *GRPCServer) buildGroupDetail(users map[string]*User, catalog map[string]bool, g *SCIMGroup) *idppb.GroupDetail {
+func (s *GRPCServer) buildGroupDetail(ctx context.Context, users map[string]*User, catalog map[string]bool, g *SCIMGroup) *idppb.GroupDetail {
 	detail := &idppb.GroupDetail{
 		Id:           g.ID,
 		DisplayName:  g.DisplayName,
@@ -694,11 +694,35 @@ func (s *GRPCServer) buildGroupDetail(users map[string]*User, catalog map[string
 		}
 		detail.Members = append(detail.Members, rm)
 	}
-	// Derived roles: the group's mapped role, present ONLY when it exists in
-	// the catalog (projection — the applicator skips missing roles at
-	// application time, ruling 4).
-	if role, ok := s.cfg.Scim.GroupRoleMappings[g.DisplayName]; ok && catalog[role] {
-		detail.DerivedRoles = append(detail.DerivedRoles, role)
+	// Derived roles: the UNION of every mapping set's target for this
+	// displayName (plus the legacy config table's), present ONLY when the
+	// target is a catalogued role (projection — the applicator skips
+	// missing roles at application time, ruling 4).
+	seen := map[string]bool{}
+	project := func(target string) {
+		if !catalog[target] || seen[target] {
+			return
+		}
+		seen[target] = true
+		detail.DerivedRoles = append(detail.DerivedRoles, target)
+	}
+	if s.db != nil {
+		if resp, err := s.db.ListScimMappingGroups(ctx, &dbpb.ListScimMappingGroupsRequest{}); err == nil {
+			for _, set := range resp.GetGroups() {
+				for _, e := range set.GetEntries() {
+					for _, gn := range e.GetGroupNames() {
+						if gn == g.DisplayName {
+							for _, t := range e.GetTargets() {
+								project(t)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	if target, ok := s.cfg.Scim.GroupRoleMappings[g.DisplayName]; ok {
+		project(target)
 	}
 	return detail
 }
@@ -938,7 +962,7 @@ func (s *GRPCServer) GetAPIKey(ctx context.Context, req *idppb.GetAPIKeyRequest)
 	if s.keys == nil {
 		return nil, status.Error(codes.Unimplemented, "api key store is not configured")
 	}
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	key, err := s.keys.Get(ctx, req.GetId())
@@ -976,7 +1000,7 @@ func (s *GRPCServer) UpdateAPIKey(ctx context.Context, req *idppb.UpdateAPIKeyRe
 	if s.keys == nil {
 		return nil, status.Error(codes.Unimplemented, "api key store is not configured")
 	}
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	var expiresAt time.Time
@@ -1010,7 +1034,7 @@ func (s *GRPCServer) RotateAPIKey(ctx context.Context, req *idppb.RotateAPIKeyRe
 	if s.keys == nil {
 		return nil, status.Error(codes.Unimplemented, "api key store is not configured")
 	}
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	key, plaintext, err := s.keys.Rotate(ctx, req.GetId(), req.GetPepper())
@@ -1029,7 +1053,7 @@ func (s *GRPCServer) DeleteAPIKey(ctx context.Context, req *idppb.DeleteAPIKeyRe
 	if s.keys == nil {
 		return nil, status.Error(codes.Unimplemented, "api key store is not configured")
 	}
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	if err := s.keys.Delete(ctx, req.GetId()); err != nil {
@@ -1068,7 +1092,7 @@ func (s *GRPCServer) ResetAPIKeyLockout(ctx context.Context, req *idppb.ResetAPI
 	if s.keys == nil {
 		return nil, status.Error(codes.Unimplemented, "api key store is not configured")
 	}
-	if req.GetUserId() == "" {
+	if req.GetUserId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "user_id is required")
 	}
 	if err := s.keys.ResetLockout(ctx, req.GetUserId()); err != nil {
@@ -1298,7 +1322,7 @@ func (s *GRPCServer) GetServiceAccount(ctx context.Context, req *idppb.GetServic
 	if s.serviceAccounts == nil {
 		return nil, status.Error(codes.Unimplemented, "service account store is not configured")
 	}
-	if req.GetId() == "" && req.GetLoginName() == "" {
+	if req.GetId() <= 0 && req.GetLoginName() == "" {
 		return nil, status.Error(codes.InvalidArgument, "id or login_name is required")
 	}
 	acc, err := s.serviceAccounts.Get(ctx, req.GetId(), req.GetLoginName(), req.GetIncludeDeleted())
@@ -1334,7 +1358,7 @@ func (s *GRPCServer) UpdateServiceAccount(ctx context.Context, req *idppb.Update
 	if s.serviceAccounts == nil {
 		return nil, status.Error(codes.Unimplemented, "service account store is not configured")
 	}
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	acc, err := s.serviceAccounts.Update(ctx, req.GetId(), req.GetDisplayName(), req.GetDescription(), req.GetHasDisplayName(), req.GetHasDescription(), req.GetRevision(), req.GetUpdatedBy())
@@ -1358,7 +1382,7 @@ func (s *GRPCServer) RotateServiceAccountKey(ctx context.Context, req *idppb.Rot
 	if s.serviceAccounts == nil {
 		return nil, status.Error(codes.Unimplemented, "service account store is not configured")
 	}
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	if req.GetSlot() != 1 && req.GetSlot() != 2 {
@@ -1406,7 +1430,7 @@ func (s *GRPCServer) setServiceAccountState(ctx context.Context, req *idppb.Serv
 	if s.serviceAccounts == nil {
 		return nil, status.Error(codes.Unimplemented, "service account store is not configured")
 	}
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	acc, err := s.serviceAccounts.SetDisabled(ctx, req.GetId(), disabled, req.GetRevision(), req.GetUpdatedBy())
@@ -1428,7 +1452,7 @@ func (s *GRPCServer) DeleteServiceAccount(ctx context.Context, req *idppb.Delete
 	if s.serviceAccounts == nil {
 		return nil, status.Error(codes.Unimplemented, "service account store is not configured")
 	}
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	acc, err := s.serviceAccounts.Delete(ctx, req.GetId(), req.GetUpdatedBy())
@@ -1447,7 +1471,7 @@ func (s *GRPCServer) AssignServiceAccountRoles(ctx context.Context, req *idppb.A
 	if s.serviceAccounts == nil {
 		return nil, status.Error(codes.Unimplemented, "service account store is not configured")
 	}
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	var acc *ServiceAccount
@@ -1478,7 +1502,7 @@ func (s *GRPCServer) RemoveServiceAccountRole(ctx context.Context, req *idppb.Re
 	if s.serviceAccounts == nil {
 		return nil, status.Error(codes.Unimplemented, "service account store is not configured")
 	}
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	if req.GetRole() == "" {
@@ -1524,7 +1548,7 @@ func (s *GRPCServer) ResetServiceAccountLockout(ctx context.Context, req *idppb.
 	if s.serviceAccounts == nil {
 		return nil, status.Error(codes.Unimplemented, "service account store is not configured")
 	}
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	if err := s.serviceAccounts.ResetLockout(ctx, req.GetId()); err != nil {

@@ -4763,23 +4763,23 @@ func (s *Server) CreateUser(ctx context.Context, req *dbpb.CreateIDPUserRequest)
 // username, or externalID (more than one set is InvalidArgument; none is
 // InvalidArgument). When includeDeleted is false a tombstoned (deprovisioned)
 // user is treated as NotFound (F-28.3). A missing user returns NotFound.
-func (s *Server) getUser(ctx context.Context, idStr, username, externalID string, includeDeleted bool) (*models.IDPUser, error) {
+func (s *Server) getUser(ctx context.Context, id int64, username, externalID string, includeDeleted bool) (*models.IDPUser, error) {
 	set := 0
-	for _, v := range []string{idStr, username, externalID} {
-		if v != "" {
-			set++
-		}
+	if id > 0 {
+		set++
+	}
+	if username != "" {
+		set++
+	}
+	if externalID != "" {
+		set++
 	}
 	if set > 1 {
 		return nil, status.Error(codes.InvalidArgument, "provide at most one of id, username, or external_id")
 	}
 	query := s.db.WithContext(ctx).Model(&models.IDPUser{})
 	switch {
-	case idStr != "":
-		id, err := parseUserID(idStr)
-		if err != nil {
-			return nil, err
-		}
+	case id > 0:
 		query = query.Where("id = ?", id)
 	case username != "":
 		query = query.Where("lower(username) = ?", strings.ToLower(username))
@@ -4925,7 +4925,7 @@ func (s *Server) CountIDPUsers(ctx context.Context, req *dbpb.ListIDPUsersReques
 // would otherwise let a routine profile update silently flip them.
 func (s *Server) UpdateIDPUser(ctx context.Context, req *dbpb.UpdateIDPUserRequest) (*dbpb.IDPUser, error) {
 	u := req.GetUser()
-	if u == nil || u.GetId() == "" {
+	if u == nil || u.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	id, err := parseUserID(u.GetId())
@@ -5012,7 +5012,7 @@ func (s *Server) UpdateIDPUser(ctx context.Context, req *dbpb.UpdateIDPUserReque
 // Never touched here (owned elsewhere, F-28.3): the tombstone, `provisioned`,
 // the password/temporal credentials, and the lockout state.
 func (s *Server) ReplaceIDPUserProfile(ctx context.Context, req *dbpb.ReplaceIDPUserProfileRequest) (*dbpb.IDPUser, error) {
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	id, err := parseUserID(req.GetId())
@@ -5085,7 +5085,7 @@ func (s *Server) ReplaceIDPUserProfile(ctx context.Context, req *dbpb.ReplaceIDP
 // and re-provisioning reactivates the same stable-id row. A missing user
 // returns NotFound; repeating the delete is idempotent.
 func (s *Server) DeleteIDPUser(ctx context.Context, req *dbpb.DeleteIDPUserRequest) (*dbpb.IDPUser, error) {
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	id, err := parseUserID(req.GetId())
@@ -5137,7 +5137,7 @@ func (s *Server) setUserState(ctx context.Context, id uint, prepare func(*models
 // authentication eligibility; credentials are untouched (F-28.3). Activating
 // an already-active user is idempotent.
 func (s *Server) ActivateIDPUser(ctx context.Context, req *dbpb.UserStateChangeRequest) (*dbpb.IDPUser, error) {
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	id, err := parseUserID(req.GetId())
@@ -5151,7 +5151,7 @@ func (s *Server) ActivateIDPUser(ctx context.Context, req *dbpb.UserStateChangeR
 // the row and its credentials are retained (F-28.3). Deactivating an
 // already-deactivated user is idempotent.
 func (s *Server) DeactivateIDPUser(ctx context.Context, req *dbpb.UserStateChangeRequest) (*dbpb.IDPUser, error) {
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	id, err := parseUserID(req.GetId())
@@ -5167,7 +5167,7 @@ func (s *Server) DeactivateIDPUser(ctx context.Context, req *dbpb.UserStateChang
 // are preserved (F-28.3). Reactivating a non-tombstoned user is idempotent
 // (it merely activates).
 func (s *Server) ReactivateIDPUser(ctx context.Context, req *dbpb.UserStateChangeRequest) (*dbpb.IDPUser, error) {
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	id, err := parseUserID(req.GetId())
@@ -5188,7 +5188,7 @@ func (s *Server) ReactivateIDPUser(ctx context.Context, req *dbpb.UserStateChang
 // no-op. Map-based update so the empties actually persist (a struct Save
 // skips zero values, including the nil window pointer).
 func (s *Server) ExpireTemporaryPassword(ctx context.Context, req *dbpb.ExpireTemporaryPasswordRequest) (*dbpb.IDPUser, error) {
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	id, err := parseUserID(req.GetId())
@@ -5233,7 +5233,7 @@ var apiKeyLockoutForever = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
 // assigns the key's id. A key whose owner does not exist is InvalidArgument.
 func (s *Server) CreateAPIKey(ctx context.Context, req *dbpb.CreateIDPAPIKeyRequest) (*dbpb.IDPAPIKey, error) {
 	k := req.GetKey()
-	if k == nil || k.GetOwnerId() == "" {
+	if k == nil || k.GetOwnerId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "owner_id is required")
 	}
 	if k.GetKeyHash() == "" {
@@ -5268,7 +5268,7 @@ func (s *Server) CreateAPIKey(ctx context.Context, req *dbpb.CreateIDPAPIKeyRequ
 
 // GetAPIKey returns a key by id. A missing key returns NotFound.
 func (s *Server) GetAPIKey(ctx context.Context, req *dbpb.GetIDPAPIKeyRequest) (*dbpb.IDPAPIKey, error) {
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	id, err := parseAPIKeyID(req.GetId())
@@ -5289,7 +5289,7 @@ func (s *Server) GetAPIKey(ctx context.Context, req *dbpb.GetIDPAPIKeyRequest) (
 // user's keys are returned; when empty, all keys in the system are returned.
 func (s *Server) ListAPIKeys(ctx context.Context, req *dbpb.ListIDPAPIKeysRequest) (*dbpb.ListIDPAPIKeysResponse, error) {
 	query := s.db.WithContext(ctx).Model(&models.IDPAPIKey{})
-	if req.GetOwnerId() != "" {
+	if req.GetOwnerId() > 0 {
 		ownerID, err := parseUserID(req.GetOwnerId())
 		if err != nil {
 			return nil, err
@@ -5315,7 +5315,7 @@ func (s *Server) ListAPIKeys(ctx context.Context, req *dbpb.ListIDPAPIKeysReques
 // is not limited). A missing key returns NotFound.
 func (s *Server) UpdateAPIKey(ctx context.Context, req *dbpb.UpdateIDPAPIKeyRequest) (*dbpb.IDPAPIKey, error) {
 	k := req.GetKey()
-	if k == nil || k.GetId() == "" {
+	if k == nil || k.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	id, err := parseAPIKeyID(k.GetId())
@@ -5354,7 +5354,7 @@ func (s *Server) UpdateAPIKey(ctx context.Context, req *dbpb.UpdateIDPAPIKeyRequ
 // the previous one. The key's id, description, expiration, and pipeline scope
 // are unchanged. A missing key returns NotFound.
 func (s *Server) RotateAPIKey(ctx context.Context, req *dbpb.RotateIDPAPIKeyRequest) (*dbpb.IDPAPIKey, error) {
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	if req.GetKeyHash() == "" {
@@ -5382,7 +5382,7 @@ func (s *Server) RotateAPIKey(ctx context.Context, req *dbpb.RotateIDPAPIKeyRequ
 
 // DeleteAPIKey removes a key by id. A missing key returns NotFound.
 func (s *Server) DeleteAPIKey(ctx context.Context, req *dbpb.DeleteIDPAPIKeyRequest) (*emptypb.Empty, error) {
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	id, err := parseAPIKeyID(req.GetId())
@@ -5452,7 +5452,7 @@ func (s *Server) AdjustAPIKeyLockout(ctx context.Context, req *dbpb.AdjustAPIKey
 // ResetAPIKeyLockout clears a user's API-key lockout state (the failed
 // counter and the lockout instant). A missing user returns NotFound.
 func (s *Server) ResetAPIKeyLockout(ctx context.Context, req *dbpb.ResetIDPAPIKeyLockoutRequest) (*emptypb.Empty, error) {
-	if req.GetUserId() == "" {
+	if req.GetUserId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "user_id is required")
 	}
 	id, err := parseUserID(req.GetUserId())
@@ -5488,14 +5488,13 @@ func (s *Server) listAPIKeysByOwner(ctx context.Context, ownerID uint) ([]models
 	return keys, nil
 }
 
-// parseAPIKeyID parses a key ID (the string form used on the wire) into the
-// database's numeric primary key. A malformed ID is an InvalidArgument error.
-func parseAPIKeyID(id string) (uint, error) {
-	n, err := strconv.ParseUint(id, 10, 64)
-	if err != nil {
-		return 0, status.Error(codes.InvalidArgument, "invalid api key id: "+id)
+// parseAPIKeyID narrows a key ID to the database's numeric primary key.
+// Zero is the proto3 "unset" sentinel and is rejected.
+func parseAPIKeyID(id int64) (uint, error) {
+	if id <= 0 {
+		return 0, status.Error(codes.InvalidArgument, "invalid api key id")
 	}
-	return uint(n), nil
+	return uint(id), nil
 }
 
 // uintsFromInt64 converts a proto int64 list to a uint list (the model's
@@ -5508,14 +5507,13 @@ func uintsFromInt64(in []int64) []uint {
 	return out
 }
 
-// parseUserID parses a user ID (the string form used on the wire) into the
-// database's numeric primary key. A malformed ID is an InvalidArgument error.
-func parseUserID(id string) (uint, error) {
-	n, err := strconv.ParseUint(id, 10, 64)
-	if err != nil {
-		return 0, status.Error(codes.InvalidArgument, "invalid user id: "+id)
+// parseUserID narrows a user ID to the database's numeric primary key.
+// Zero is the proto3 "unset" sentinel and is rejected.
+func parseUserID(id int64) (uint, error) {
+	if id <= 0 {
+		return 0, status.Error(codes.InvalidArgument, "invalid user id")
 	}
-	return uint(n), nil
+	return uint(id), nil
 }
 
 // nonNilRoles returns a non-nil slice so that an empty role set is stored as
@@ -5547,15 +5545,13 @@ const saPrincipalKind = "service-account"
 // keeps the account locked out until an admin resets the lockout.
 var saLockoutForever = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
 
-// parseServiceAccountID parses an account ID (the string form used on the
-// wire) into the database's numeric primary key. A malformed ID is an
-// InvalidArgument error.
-func parseServiceAccountID(id string) (uint, error) {
-	n, err := strconv.ParseUint(id, 10, 64)
-	if err != nil {
-		return 0, status.Error(codes.InvalidArgument, "invalid service account id: "+id)
+// parseServiceAccountID narrows an account ID to the database's numeric
+// primary key. Zero is the proto3 "unset" sentinel and is rejected.
+func parseServiceAccountID(id int64) (uint, error) {
+	if id <= 0 {
+		return 0, status.Error(codes.InvalidArgument, "invalid service account id")
 	}
-	return uint(n), nil
+	return uint(id), nil
 }
 
 // serviceAccountPrincipalID renders an account's numeric primary key as the
@@ -5567,8 +5563,8 @@ func serviceAccountPrincipalID(id uint) string {
 // serviceAccountKeyToProto renders a key slot as its Database-service form.
 func serviceAccountKeyToProto(k *models.ServiceAccountKey) *dbpb.ServiceAccountKey {
 	out := &dbpb.ServiceAccountKey{
-		Id:               strconv.FormatUint(uint64(k.ID), 10),
-		ServiceAccountId: strconv.FormatUint(uint64(k.ServiceAccountID), 10),
+		Id:               int64(k.ID),
+		ServiceAccountId: int64(k.ServiceAccountID),
 		Slot:             int32(k.Slot),
 		KeyHash:          k.KeyHash,
 		KeyPrefix:        k.KeyPrefix,
@@ -5598,7 +5594,7 @@ func (s *Server) serviceAccountToProto(ctx context.Context, acc *models.ServiceA
 		roles = append(roles, bindings[i].RoleName)
 	}
 	out := &dbpb.ServiceAccount{
-		Id:          serviceAccountPrincipalID(acc.ID),
+		Id:          int64(acc.ID),
 		LoginName:   acc.LoginName,
 		DisplayName: acc.DisplayName,
 		Description: acc.Description,
@@ -5624,7 +5620,7 @@ func (s *Server) serviceAccountToProto(ctx context.Context, acc *models.ServiceA
 
 // getServiceAccount loads an account by id or login name. When includeDeleted
 // is false a deleted (tombstoned) account is treated as NotFound.
-func (s *Server) getServiceAccount(ctx context.Context, id, loginName string, includeDeleted bool) (*models.ServiceAccount, error) {
+func (s *Server) getServiceAccount(ctx context.Context, id int64, loginName string, includeDeleted bool) (*models.ServiceAccount, error) {
 	// The model embeds gorm.Model, whose DeletedAt makes GORM append
 	// `deleted_at IS NULL` to EVERY query. The tombstone is an explicit
 	// field the service controls (not GORM's soft delete), so an
@@ -5634,12 +5630,8 @@ func (s *Server) getServiceAccount(ctx context.Context, id, loginName string, in
 	if includeDeleted {
 		query = query.Unscoped()
 	}
-	if id != "" {
-		aid, err := parseServiceAccountID(id)
-		if err != nil {
-			return nil, err
-		}
-		query = query.Where("id = ?", aid)
+	if id > 0 {
+		query = query.Where("id = ?", id)
 	} else {
 		query = query.Where("login_name = ?", loginName)
 	}
@@ -5736,7 +5728,7 @@ func (s *Server) CreateServiceAccount(ctx context.Context, req *dbpb.CreateServi
 // login name. A missing account is NotFound; a deleted account is NotFound
 // unless include_deleted is set.
 func (s *Server) GetServiceAccount(ctx context.Context, req *dbpb.GetServiceAccountRequest) (*dbpb.ServiceAccount, error) {
-	if req.GetId() == "" && req.GetLoginName() == "" {
+	if req.GetId() <= 0 && req.GetLoginName() == "" {
 		return nil, status.Error(codes.InvalidArgument, "id or login_name is required")
 	}
 	acc, err := s.getServiceAccount(ctx, req.GetId(), req.GetLoginName(), req.GetIncludeDeleted())
@@ -5780,7 +5772,7 @@ func (s *Server) ListServiceAccounts(ctx context.Context, req *dbpb.ListServiceA
 // roles, status, or keys) and bumps its revision. A stale revision is Aborted.
 func (s *Server) UpdateServiceAccount(ctx context.Context, req *dbpb.UpdateServiceAccountRequest) (*dbpb.ServiceAccount, error) {
 	acc := req.GetAccount()
-	if acc == nil || acc.GetId() == "" {
+	if acc == nil || acc.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	id, err := parseServiceAccountID(acc.GetId())
@@ -5882,7 +5874,7 @@ func (s *Server) EnableServiceAccount(ctx context.Context, req *dbpb.ServiceAcco
 // setServiceAccountDisabled sets (or clears) the account's disabled flag. A
 // deleted account cannot be mutated. A stale revision is Aborted.
 func (s *Server) setServiceAccountDisabled(ctx context.Context, req *dbpb.ServiceAccountStateRequest, disabled bool) (*dbpb.ServiceAccount, error) {
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	id, err := parseServiceAccountID(req.GetId())
@@ -5918,7 +5910,7 @@ func (s *Server) setServiceAccountDisabled(ctx context.Context, req *dbpb.Servic
 // account's identity, role history, and audit references are retained. Repeated
 // delete is idempotent.
 func (s *Server) DeleteServiceAccount(ctx context.Context, req *dbpb.DeleteServiceAccountRequest) (*dbpb.ServiceAccount, error) {
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	id, err := parseServiceAccountID(req.GetId())
@@ -5971,7 +5963,7 @@ func (s *Server) DeleteServiceAccount(ctx context.Context, req *dbpb.DeleteServi
 // and, at the configured maximum, locks the account out (for the configured
 // duration, or permanently when it is zero) and resets the counter.
 func (s *Server) RecordServiceAccountKeyAttempt(ctx context.Context, req *dbpb.RecordServiceAccountKeyAttemptRequest) (*dbpb.ServiceAccount, error) {
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	id, err := parseServiceAccountID(req.GetId())
@@ -6021,7 +6013,7 @@ func (s *Server) RecordServiceAccountKeyAttempt(ctx context.Context, req *dbpb.R
 // ResetServiceAccountLockout clears an account's key lockout state (the failed
 // counter and the lockout instant). A missing account is NotFound.
 func (s *Server) ResetServiceAccountLockout(ctx context.Context, req *dbpb.ResetServiceAccountLockoutRequest) (*emptypb.Empty, error) {
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	id, err := parseServiceAccountID(req.GetId())
@@ -6057,14 +6049,13 @@ const scimPoolCap = 5
 // older than it.
 const scimReinstateWindow = 24 * time.Hour
 
-// parseScimKeyID parses a pool key's wire id (decimal string) into the
-// database's numeric primary key. A malformed id is InvalidArgument.
-func parseScimKeyID(id string) (uint, error) {
-	n, err := strconv.ParseUint(id, 10, 64)
-	if err != nil {
-		return 0, status.Error(codes.InvalidArgument, "invalid scim key id: "+id)
+// parseScimKeyID narrows a pool key's id to the database's numeric primary
+// key. Zero is the proto3 "unset" sentinel and is rejected.
+func parseScimKeyID(id int64) (uint, error) {
+	if id <= 0 {
+		return 0, status.Error(codes.InvalidArgument, "invalid scim key id")
 	}
-	return uint(n), nil
+	return uint(id), nil
 }
 
 // scimKeyToProto renders a pool row as its wire form. The encoding (Hash) is
@@ -6073,7 +6064,7 @@ func parseScimKeyID(id string) (uint, error) {
 // (below) fills it in explicitly.
 func scimKeyToProto(k *models.ScimKey) *dbpb.ScimKey {
 	out := &dbpb.ScimKey{
-		Id:          strconv.FormatUint(uint64(k.ID), 10),
+		Id:          int64(k.ID),
 		Prefix:      k.Prefix,
 		Description: k.Description,
 		CreatedBy:   k.CreatedBy,
@@ -6089,11 +6080,133 @@ func scimKeyToProto(k *models.ScimKey) *dbpb.ScimKey {
 	if k.RevokedAt != nil {
 		out.RevokedAt = timestamppb.New(*k.RevokedAt)
 	}
+	if k.MappingGroupID != nil {
+		out.MappingGroupId = uint64(*k.MappingGroupID)
+	}
 	return out
 }
 
+// parseScimMappingGroupID narrows a mapping group's id to the database's
+// numeric primary key. Zero is the proto3 "unset" sentinel and is rejected.
+func parseScimMappingGroupID(id int64) (uint, error) {
+	if id <= 0 {
+		return 0, status.Error(codes.InvalidArgument, "invalid scim mapping group id")
+	}
+	return uint(id), nil
+}
+
+// scimMappingGroupToProto renders a mapping set (entries PRELOADED) as its
+// wire form.
+func scimMappingGroupToProto(g *models.ScimMappingGroup) *dbpb.ScimMappingGroup {
+	out := &dbpb.ScimMappingGroup{
+		Id:          int64(g.ID),
+		Name:        g.Name,
+		Description: g.Description,
+		CreatedAt:   timestamppb.New(g.CreatedAt),
+		UpdatedAt:   timestamppb.New(g.UpdatedAt),
+	}
+	// Regroup the stored (group, target) PAIRS into rules: one rule per
+	// DISTINCT target, carrying every group name that maps to it. Pair
+	// order is insertion order, so rules emerge in first-seen target
+	// order — deterministic for a given stored set.
+	byTarget := map[string][]string{}
+	var order []string
+	for _, e := range g.Entries {
+		if _, ok := byTarget[e.Target]; !ok {
+			order = append(order, e.Target)
+		}
+		byTarget[e.Target] = append(byTarget[e.Target], e.GroupName)
+	}
+	for _, target := range order {
+		out.Entries = append(out.Entries, &dbpb.ScimMappingEntry{
+			GroupNames: byTarget[target],
+			Targets:    []string{target},
+		})
+	}
+	return out
+}
+
+// loadScimMappingGroup loads a mapping set WITH its entries. A missing set
+// is NotFound.
+func (s *Server) loadScimMappingGroup(ctx context.Context, id int64) (*models.ScimMappingGroup, error) {
+	num, err := parseScimMappingGroupID(id)
+	if err != nil {
+		return nil, err
+	}
+	var g models.ScimMappingGroup
+	if err := s.db.WithContext(ctx).Preload("Entries").Where("id = ?", num).First(&g).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, status.Error(codes.NotFound, "scim mapping group not found")
+		}
+		return nil, grpcErr(err)
+	}
+	return &g, nil
+}
+
+// validateScimMappingEntries checks a whole-set rule list: every rule
+// needs at least one non-blank group name and one non-blank target, with
+// no duplicate (group, target) pairs across the set (the unique index
+// agrees; checked here for a friendly error). Empty lists are legal.
+func validateScimMappingEntries(entries []*dbpb.ScimMappingEntry) error {
+	seen := map[[2]string]bool{}
+	for _, e := range entries {
+		if len(e.GetGroupNames()) == 0 {
+			return status.Error(codes.InvalidArgument, "mapping entry needs at least one group name")
+		}
+		if len(e.GetTargets()) == 0 {
+			return status.Error(codes.InvalidArgument, "mapping entry needs at least one target")
+		}
+		for _, gn := range e.GetGroupNames() {
+			if strings.TrimSpace(gn) == "" {
+				return status.Error(codes.InvalidArgument, "mapping entry group name must be non-empty")
+			}
+		}
+		for _, t := range e.GetTargets() {
+			if strings.TrimSpace(t) == "" {
+				return status.Error(codes.InvalidArgument, "mapping entry target must be non-empty")
+			}
+		}
+		for _, gn := range e.GetGroupNames() {
+			for _, t := range e.GetTargets() {
+				if seen[[2]string{gn, t}] {
+					return status.Errorf(codes.InvalidArgument, "duplicate mapping pair for group %q -> %q", gn, t)
+				}
+				seen[[2]string{gn, t}] = true
+			}
+		}
+	}
+	return nil
+}
+
+// persistScimMappingEntries replaces a set's entries wholesale inside tx:
+// delete all, then insert the supplied list.
+func persistScimMappingEntries(tx *gorm.DB, groupID uint, entries []*dbpb.ScimMappingEntry) error {
+	// HARD delete (Unscoped): entries embed gorm.Model, so a plain Delete
+	// would soft-delete and the surviving rows would still occupy the
+	// (mapping_group_id, group_name) unique index on re-insert.
+	if err := tx.Unscoped().Where("mapping_group_id = ?", groupID).Delete(&models.ScimMappingEntry{}).Error; err != nil {
+		return err
+	}
+	// Expand each rule to its cartesian product of (group, target) pairs.
+	for _, e := range entries {
+		for _, gn := range e.GetGroupNames() {
+			for _, t := range e.GetTargets() {
+				row := &models.ScimMappingEntry{
+					MappingGroupID: groupID,
+					GroupName:      gn,
+					Target:         t,
+				}
+				if err := tx.Create(row).Error; err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // getScimKey loads a pool row by id. A missing (or pruned) row is NotFound.
-func (s *Server) getScimKey(ctx context.Context, id string) (*models.ScimKey, error) {
+func (s *Server) getScimKey(ctx context.Context, id int64) (*models.ScimKey, error) {
 	num, err := parseScimKeyID(id)
 	if err != nil {
 		return nil, err
@@ -6134,6 +6247,17 @@ func (s *Server) CreateScimKey(ctx context.Context, req *dbpb.CreateScimKeyReque
 			Description: in.GetDescription(),
 			CreatedBy:   in.GetCreatedBy(),
 		}
+		if mg := in.GetMappingGroupId(); mg != 0 {
+			var count int64
+			if err := tx.Model(&models.ScimMappingGroup{}).Where("id = ?", mg).Count(&count).Error; err != nil {
+				return err
+			}
+			if count == 0 {
+				return status.Errorf(codes.NotFound, "scim mapping group not found: %d", mg)
+			}
+			num := uint(mg)
+			row.MappingGroupID = &num
+		}
 		if ts := in.GetExpiresAt(); ts != nil {
 			t := ts.AsTime()
 			row.ExpiresAt = &t
@@ -6153,7 +6277,7 @@ func (s *Server) CreateScimKey(ctx context.Context, req *dbpb.CreateScimKeyReque
 // admin API can distinguish "still reversible" from "gone"). A missing or
 // pruned key is NotFound.
 func (s *Server) GetScimKey(ctx context.Context, req *dbpb.GetScimKeyRequest) (*dbpb.ScimKey, error) {
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	k, err := s.getScimKey(ctx, req.GetId())
@@ -6187,7 +6311,7 @@ func (s *Server) ListScimKeys(ctx context.Context, req *dbpb.ListScimKeysRequest
 // are frozen — an edit cannot launder a key's provenance. Acts only on
 // NON-revoked keys: a revoked key is Conflict (reinstate first).
 func (s *Server) UpdateScimKey(ctx context.Context, req *dbpb.UpdateScimKeyRequest) (*dbpb.ScimKey, error) {
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	k, err := s.getScimKey(ctx, req.GetId())
@@ -6208,6 +6332,20 @@ func (s *Server) UpdateScimKey(ctx context.Context, req *dbpb.UpdateScimKeyReque
 	} else if req.GetHasExpiresAt() {
 		t := req.GetExpiresAt().AsTime()
 		changes["expires_at"] = t
+	}
+	if req.GetHasMappingGroupId() {
+		if req.GetMappingGroupId() == 0 {
+			changes["mapping_group_id"] = nil // detach: group names become role names
+		} else {
+			var count int64
+			if err := s.db.WithContext(ctx).Model(&models.ScimMappingGroup{}).Where("id = ?", req.GetMappingGroupId()).Count(&count).Error; err != nil {
+				return nil, grpcErr(err)
+			}
+			if count == 0 {
+				return nil, status.Errorf(codes.NotFound, "scim mapping group not found: %d", req.GetMappingGroupId())
+			}
+			changes["mapping_group_id"] = uint(req.GetMappingGroupId())
+		}
 	}
 	if len(changes) == 0 {
 		return scimKeyToProto(k), nil
@@ -6231,7 +6369,7 @@ func (s *Server) UpdateScimKey(ctx context.Context, req *dbpb.UpdateScimKeyReque
 // or doubly clicked) is Conflict; a pruned key is NotFound. Never a silent
 // no-op dressed as success.
 func (s *Server) RevokeScimKey(ctx context.Context, req *dbpb.RevokeScimKeyRequest) (*dbpb.ScimKey, error) {
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	num, err := parseScimKeyID(req.GetId())
@@ -6265,7 +6403,7 @@ func (s *Server) RevokeScimKey(ctx context.Context, req *dbpb.RevokeScimKeyReque
 // scimReinstateWindow
 // (compare-and-set). A pruned row is NotFound; a too-old stamp is Conflict.
 func (s *Server) ReinstateScimKey(ctx context.Context, req *dbpb.ReinstateScimKeyRequest) (*dbpb.ScimKey, error) {
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	cutoff := time.Now().UTC().Add(-scimReinstateWindow)
@@ -6295,7 +6433,7 @@ func (s *Server) ReinstateScimKey(ctx context.Context, req *dbpb.ReinstateScimKe
 // DeleteScimKey physically removes a key row outright (active or revoked).
 // The row is returned as it was, so the caller can audit the prefix.
 func (s *Server) DeleteScimKey(ctx context.Context, req *dbpb.DeleteScimKeyRequest) (*dbpb.ScimKey, error) {
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	num, err := parseScimKeyID(req.GetId())
@@ -6342,7 +6480,7 @@ func (s *Server) BundleScimKeys(ctx context.Context, req *dbpb.BundleScimKeysReq
 // (keep the table lean under continuous connector traffic). Best-effort —
 // the IdP ignores failures.
 func (s *Server) MarkScimKeyUsed(ctx context.Context, req *dbpb.MarkScimKeyUsedRequest) (*emptypb.Empty, error) {
-	if req.GetId() == "" {
+	if req.GetId() <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 	throttle := req.GetThrottle().AsDuration()
@@ -6379,6 +6517,153 @@ func (s *Server) PruneScimKeys(ctx context.Context, req *dbpb.PruneScimKeysReque
 		return nil, grpcErr(res.Error)
 	}
 	return &dbpb.PruneScimKeysResponse{Deleted: int32(res.RowsAffected)}, nil
+}
+
+// CreateScimMappingGroup creates a named group→role translation set. Names
+// are unique (case-sensitive): a clash is AlreadyExists. Entries are
+// validated as a whole set (non-blank, no duplicate group names).
+func (s *Server) CreateScimMappingGroup(ctx context.Context, req *dbpb.CreateScimMappingGroupRequest) (*dbpb.ScimMappingGroup, error) {
+	name := strings.TrimSpace(req.GetName())
+	if name == "" {
+		return nil, status.Error(codes.InvalidArgument, "name is required")
+	}
+	if err := validateScimMappingEntries(req.GetEntries()); err != nil {
+		return nil, err
+	}
+	var g models.ScimMappingGroup
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		row := &models.ScimMappingGroup{
+			Name:        name,
+			Description: req.GetDescription(),
+		}
+		if err := tx.Create(row).Error; err != nil {
+			if isUniqueViolation(err) {
+				return status.Errorf(codes.AlreadyExists, "scim mapping group %q already exists", name)
+			}
+			return err
+		}
+		if err := persistScimMappingEntries(tx, row.ID, req.GetEntries()); err != nil {
+			return err
+		}
+		g = *row
+		return nil
+	})
+	if err != nil {
+		return nil, grpcErr(err)
+	}
+	loaded, err := s.loadScimMappingGroup(ctx, int64(g.ID))
+	if err != nil {
+		return nil, err
+	}
+	return scimMappingGroupToProto(loaded), nil
+}
+
+// GetScimMappingGroup returns one mapping set with its entries. Missing is
+// NotFound.
+func (s *Server) GetScimMappingGroup(ctx context.Context, req *dbpb.GetScimMappingGroupRequest) (*dbpb.ScimMappingGroup, error) {
+	if req.GetId() <= 0 {
+		return nil, status.Error(codes.InvalidArgument, "id is required")
+	}
+	g, err := s.loadScimMappingGroup(ctx, req.GetId())
+	if err != nil {
+		return nil, err
+	}
+	return scimMappingGroupToProto(g), nil
+}
+
+// ListScimMappingGroups lists all mapping sets, newest first.
+func (s *Server) ListScimMappingGroups(ctx context.Context, _ *dbpb.ListScimMappingGroupsRequest) (*dbpb.ListScimMappingGroupsResponse, error) {
+	var gs []models.ScimMappingGroup
+	if err := s.db.WithContext(ctx).Preload("Entries").Order("id DESC").Find(&gs).Error; err != nil {
+		return nil, grpcErr(err)
+	}
+	out := &dbpb.ListScimMappingGroupsResponse{Groups: make([]*dbpb.ScimMappingGroup, 0, len(gs))}
+	for i := range gs {
+		out.Groups = append(out.Groups, scimMappingGroupToProto(&gs[i]))
+	}
+	return out, nil
+}
+
+// UpdateScimMappingGroup replaces a set wholesale: the supplied entries
+// BECOME the set (omitted entries vanish); name/description apply only
+// when their has_* flags are true. Renaming onto an existing name is
+// AlreadyExists.
+func (s *Server) UpdateScimMappingGroup(ctx context.Context, req *dbpb.UpdateScimMappingGroupRequest) (*dbpb.ScimMappingGroup, error) {
+	if req.GetId() <= 0 {
+		return nil, status.Error(codes.InvalidArgument, "id is required")
+	}
+	if err := validateScimMappingEntries(req.GetEntries()); err != nil {
+		return nil, err
+	}
+	num, err := parseScimMappingGroupID(req.GetId())
+	if err != nil {
+		return nil, err
+	}
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var g models.ScimMappingGroup
+		if err := tx.Where("id = ?", num).First(&g).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return status.Error(codes.NotFound, "scim mapping group not found")
+			}
+			return err
+		}
+		changes := map[string]interface{}{}
+		if req.GetHasName() {
+			name := strings.TrimSpace(req.GetName())
+			if name == "" {
+				return status.Error(codes.InvalidArgument, "name must be non-empty")
+			}
+			changes["name"] = name
+		}
+		if req.GetHasDescription() {
+			changes["description"] = req.GetDescription()
+		}
+		if len(changes) > 0 {
+			if res := tx.Model(&models.ScimMappingGroup{}).Where("id = ?", num).Updates(changes); res.Error != nil {
+				if isUniqueViolation(res.Error) {
+					return status.Errorf(codes.AlreadyExists, "scim mapping group %q already exists", changes["name"])
+				}
+				return res.Error
+			}
+		}
+		return persistScimMappingEntries(tx, num, req.GetEntries())
+	})
+	if err != nil {
+		return nil, grpcErr(err)
+	}
+	loaded, err := s.loadScimMappingGroup(ctx, req.GetId())
+	if err != nil {
+		return nil, err
+	}
+	return scimMappingGroupToProto(loaded), nil
+}
+
+// DeleteScimMappingGroup removes a set and its entries; keys attached to
+// it are DETACHED (their mapping_group_id clears — group names become
+// role names again). Missing is NotFound.
+func (s *Server) DeleteScimMappingGroup(ctx context.Context, req *dbpb.DeleteScimMappingGroupRequest) (*dbpb.ScimMappingGroup, error) {
+	if req.GetId() <= 0 {
+		return nil, status.Error(codes.InvalidArgument, "id is required")
+	}
+	g, err := s.loadScimMappingGroup(ctx, req.GetId())
+	if err != nil {
+		return nil, err
+	}
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.ScimKey{}).Where("mapping_group_id = ?", g.ID).Update("mapping_group_id", nil).Error; err != nil {
+			return err
+		}
+		if err := tx.Unscoped().Where("mapping_group_id = ?", g.ID).Delete(&models.ScimMappingEntry{}).Error; err != nil {
+			return err
+		}
+		// HARD delete (Unscoped): a soft-deleted row would still occupy the
+		// unique name index, so recreating the same name would clash.
+		return tx.Unscoped().Where("id = ?", g.ID).Delete(&models.ScimMappingGroup{}).Error
+	})
+	if err != nil {
+		return nil, grpcErr(err)
+	}
+	return scimMappingGroupToProto(g), nil
 }
 
 // ---------------------------------------------------------------------------
@@ -8602,7 +8887,7 @@ func (s *Server) syncUserManualBindings(ctx context.Context, userID uint, want [
 
 func toProtoIDPUser(user *models.IDPUser) *dbpb.IDPUser {
 	out := &dbpb.IDPUser{
-		Id:                    strconv.FormatUint(uint64(user.ID), 10),
+		Id:                    int64(user.ID),
 		Username:              user.Username,
 		FirstName:             user.FirstName,
 		LastName:              user.LastName,
@@ -8644,8 +8929,8 @@ func tsOrNil(ts *timestamppb.Timestamp) *time.Time {
 // is never stored and so is never rendered.
 func toProtoIDPAPIKey(key *models.IDPAPIKey) *dbpb.IDPAPIKey {
 	out := &dbpb.IDPAPIKey{
-		Id:            strconv.FormatUint(uint64(key.ID), 10),
-		OwnerId:       strconv.FormatUint(uint64(key.OwnerID), 10),
+		Id:            int64(key.ID),
+		OwnerId:       int64(key.OwnerID),
 		Description:   key.Description,
 		KeyHash:       key.KeyHash,
 		KeyPrefix:     key.KeyPrefix,
@@ -8889,6 +9174,8 @@ var builtinRolePermissions = map[string][]string{
 		"approvals.can-view", "approvals.can-manage",
 		"scim-keys.can-view", "scim-keys.can-create", "scim-keys.can-edit",
 		"scim-keys.can-revoke", "scim-keys.can-reinstate", "scim-keys.can-delete",
+		"scim-mappings.can-view", "scim-mappings.can-create",
+		"scim-mappings.can-edit", "scim-mappings.can-delete",
 	},
 	"operator": {
 		"pipelines.can-view", "runs.can-trigger", "runs.can-cancel",
@@ -9012,7 +9299,9 @@ func knownPermission(p string) bool {
 		"packages.can-publish", "packages.can-promote",
 		"approvals.can-view", "approvals.can-manage",
 		"scim-keys.can-view", "scim-keys.can-create", "scim-keys.can-edit",
-		"scim-keys.can-revoke", "scim-keys.can-reinstate", "scim-keys.can-delete":
+		"scim-keys.can-revoke", "scim-keys.can-reinstate", "scim-keys.can-delete",
+		"scim-mappings.can-view", "scim-mappings.can-create",
+		"scim-mappings.can-edit", "scim-mappings.can-delete":
 		return true
 	default:
 		return false
@@ -9830,14 +10119,13 @@ var idpGroupPushdownAttributes = map[string]idpGroupColumnRule{
 	"members_value": {relationSQL: "id IN (SELECT group_id FROM idp_group_member WHERE value = ?)"},
 }
 
-// idpGroupParseID coerces a request's decimal-string group id to its numeric
-// form (the SCIM id convention, cf. F-28.4's user ids).
-func idpGroupParseID(field, id string) (uint, error) {
-	n, err := strconv.ParseUint(strings.TrimSpace(id), 10, 64)
-	if err != nil || n == 0 {
-		return 0, status.Errorf(codes.InvalidArgument, "%s must be a positive decimal id, got %q", field, id)
+// idpGroupParseID narrows a request's group id to its numeric form. Zero is
+// the proto3 "unset" sentinel and is rejected.
+func idpGroupParseID(field string, id int64) (uint, error) {
+	if id <= 0 {
+		return 0, status.Errorf(codes.InvalidArgument, "%s must be a positive id", field)
 	}
-	return uint(n), nil
+	return uint(id), nil
 }
 
 // idpGroupLoadByID fetches a group by id (NotFound when absent).
@@ -9887,7 +10175,7 @@ func idpGroupUpsertMembership(tx *gorm.DB, ctx context.Context, groupID uint, va
 // its Database-service form.
 func toProtoIDPGroup(group *models.IDPGroup) *dbpb.IDPGroup {
 	out := &dbpb.IDPGroup{
-		Id:          strconv.FormatUint(uint64(group.ID), 10),
+		Id:          int64(group.ID),
 		DisplayName: group.DisplayName,
 		Description: group.Description,
 		ExternalId:  group.ExternalID,

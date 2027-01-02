@@ -4,6 +4,8 @@ import {KeyIcon, PlusIcon} from '@primer/octicons-react';
 import {apiFetch} from '../lib/session';
 import {navigate} from '../lib/router';
 import {usePermissions} from '../lib/permissions';
+import {SelectPicker} from '../components/SelectPicker';
+import {mappingId, mappingName} from './ScimMappings';
 
 // The SCIM tab of the Authentication view (F-28.2): the bounded pool of
 // connector keys that authenticate against the IdP's /scim/v2 surface.
@@ -29,6 +31,7 @@ export const keyExpiresAt = key => field(key, 'expires_at', 'expiresAt', 'Expire
 export const keyLastUsedAt = key => field(key, 'last_used_at', 'lastUsedAt', 'LastUsedAt') || null;
 export const keyRevoked = key => Boolean(field(key, 'revoked', 'Revoked'));
 export const keyRevokedAt = key => field(key, 'revoked_at', 'revokedAt', 'RevokedAt') || null;
+export const keyMappingGroupId = key => Number(field(key, 'mapping_group_id', 'mappingGroupId', 'MappingGroupId')) || 0;
 
 // Granular permissions (F-28.2). Each control is gated by its own
 // permission — UI visibility is not authorization; the API enforces the
@@ -101,12 +104,24 @@ function KeyReveal({plaintext, onDone}) {
   );
 }
 
-// The create-key dialog: description (required) + optional expiration.
+// The create-key dialog: description (required) + optional expiration +
+// optional mapping-set attachment.
 function CreateKeyDialog({onClose, onCreated}) {
   const [description, setDescription] = useState('');
   const [expiresLocal, setExpiresLocal] = useState('');
+  const [mappingGroupId, setMappingGroupId] = useState(0);
+  const [mappings, setMappings] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    apiFetch('/api/scim/mappings', {signal: controller.signal})
+      .then(jsonOrThrow)
+      .then(data => setMappings(Array.isArray(data) ? data : []))
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   async function submit() {
     setError('');
@@ -127,6 +142,7 @@ function CreateKeyDialog({onClose, onCreated}) {
     try {
       const body = {description: description.trim()};
       if (expiresAt) body.expiresAt = expiresAt;
+      if (mappingGroupId) body.mappingGroupId = mappingGroupId;
       const result = await jsonOrThrow(await apiFetch('/api/scim/keys', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
@@ -164,6 +180,20 @@ function CreateKeyDialog({onClose, onCreated}) {
           <span className="field-hint">Which connector / environment this key belongs to.</span>
         </div>
         <div className="field">
+          <label htmlFor="scim-key-mapping">Mapping set <span className="optional">(optional)</span></label>
+          <SelectPicker
+            id="scim-key-mapping"
+            value={mappingGroupId}
+            onChange={event => setMappingGroupId(Number(event.target.value) || 0)}
+            options={[
+              {value: 0, label: 'None — group names become role names'},
+              ...mappings.map(mapping => ({value: Number(mappingId(mapping)), label: mappingName(mapping) || '(unnamed)'})),
+            ]}
+            placeholder="None — group names become role names"
+          />
+          <span className="field-hint">Attach a mapping set to translate this connector&apos;s group names into roles. None = group names are used as role names directly.</span>
+        </div>
+        <div className="field">
           <label htmlFor="scim-key-expires">Expiration <span className="optional">(optional)</span></label>
           <TextInput
             id="scim-key-expires"
@@ -178,9 +208,12 @@ function CreateKeyDialog({onClose, onCreated}) {
   );
 }
 
-export default function ScimKeys() {
+export default function ScimKeys({mappingRevision = 0}) {
   const {can} = usePermissions();
   const [keys, setKeys] = useState(null);
+  // Mapping sets by id, so a key's attachment renders as its NAME (not the
+  // numeric id). Best-effort: a failed fetch leaves ids unresolved.
+  const [mappingNames, setMappingNames] = useState({});
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
@@ -208,8 +241,18 @@ export default function ScimKeys() {
       .catch(reason => {
         if (reason.name !== 'AbortError') setLoadError(reason.message);
       });
+    apiFetch('/api/scim/mappings', {signal: controller.signal})
+      .then(jsonOrThrow)
+      .then(data => {
+        const names = {};
+        for (const mapping of Array.isArray(data) ? data : []) {
+          names[String(mappingId(mapping))] = mappingName(mapping) || '(unnamed)';
+        }
+        setMappingNames(names);
+      })
+      .catch(() => {});
     return () => controller.abort();
-  }, []);
+  }, [mappingRevision]);
 
   if (revealed) {
     return <KeyReveal plaintext={revealed} onDone={() => { setRevealed(null); load(); }} />;
@@ -292,6 +335,8 @@ export default function ScimKeys() {
                     {keyLastUsedAt(key) && <span className="source-credential">Last used {formatDate(keyLastUsedAt(key))}</span>}
                     {revoked && keyRevokedAt(key) && <span className="source-credential">Revoked {formatDate(keyRevokedAt(key))}</span>}
                     {!revoked && !keyExpiresAt(key) && <span className="source-credential">No expiration</span>}
+                    {keyMappingGroupId(key) && <span className="source-credential">Mapping set: <code>{mappingNames[String(keyMappingGroupId(key))] || keyMappingGroupId(key)}</code></span>}
+                    {!keyMappingGroupId(key) && <span className="source-credential">No mapping set (group names = roles)</span>}
                   </div>
                 </div>
               </div>

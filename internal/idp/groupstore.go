@@ -30,9 +30,9 @@ import (
 
 // SCIMGroup is a group synced from the corporate directory (F-28.5).
 type SCIMGroup struct {
-	// ID is the group's stable identifier (decimal string — the SCIM
-	// resource id).
-	ID string
+	// ID is the group's stable identifier (the Database service's
+	// auto-increment primary key).
+	ID int64
 	// DisplayName is the group's display name (NOT unique — departments
 	// routinely share names).
 	DisplayName string
@@ -75,7 +75,7 @@ type GroupStore interface {
 	// Get returns the group with the given id. A missing group returns an
 	// error with status.Code == codes.NotFound; a malformed id returns
 	// codes.InvalidArgument.
-	Get(ctx context.Context, id string) (*SCIMGroup, error)
+	Get(ctx context.Context, id int64) (*SCIMGroup, error)
 	// List returns groups narrowed by the generic equality constraints
 	// (nil/empty ⇒ unconstrained), ordered by id. Canonical attributes:
 	// display_name, external_id, members_value.
@@ -87,15 +87,15 @@ type GroupStore interface {
 	// IMMUTABLE: a non-empty value differing from the group's current one
 	// is codes.InvalidArgument (equal-or-absent is a no-op). A missing
 	// group returns codes.NotFound.
-	Replace(ctx context.Context, id, displayName, description, externalID string, memberValues []string) (*SCIMGroup, error)
+	Replace(ctx context.Context, id int64, displayName, description, externalID string, memberValues []string) (*SCIMGroup, error)
 	// PatchMembers atomically adds and/or removes membership values
 	// (idempotent both ways; values normalized). At least one side must be
 	// non-empty (otherwise InvalidArgument). A missing group returns
 	// codes.NotFound.
-	PatchMembers(ctx context.Context, id string, add, remove []string) (*SCIMGroup, error)
+	PatchMembers(ctx context.Context, id int64, add, remove []string) (*SCIMGroup, error)
 	// Delete hard-deletes a group. Recreation afterwards is legal. A
 	// missing group returns codes.NotFound.
-	Delete(ctx context.Context, id string) error
+	Delete(ctx context.Context, id int64) error
 }
 
 // normalizeMemberValues settles the verbatim membership strings to their
@@ -157,7 +157,7 @@ func (s *dbGroupStore) Create(ctx context.Context, displayName, description, ext
 	return groupFromProto(resp), nil
 }
 
-func (s *dbGroupStore) Get(ctx context.Context, id string) (*SCIMGroup, error) {
+func (s *dbGroupStore) Get(ctx context.Context, id int64) (*SCIMGroup, error) {
 	resp, err := s.db.GetGroup(ctx, &dbpb.GetGroupRequest{Id: id})
 	if err != nil {
 		return nil, err
@@ -194,7 +194,7 @@ func (s *dbGroupStore) List(ctx context.Context, equalities *EqualityConstraints
 	return groups, nil
 }
 
-func (s *dbGroupStore) Replace(ctx context.Context, id, displayName, description, externalID string, memberValues []string) (*SCIMGroup, error) {
+func (s *dbGroupStore) Replace(ctx context.Context, id int64, displayName, description, externalID string, memberValues []string) (*SCIMGroup, error) {
 	resp, err := s.db.ReplaceGroup(ctx, &dbpb.ReplaceGroupRequest{
 		Id:           id,
 		DisplayName:  displayName,
@@ -208,7 +208,7 @@ func (s *dbGroupStore) Replace(ctx context.Context, id, displayName, description
 	return groupFromProto(resp), nil
 }
 
-func (s *dbGroupStore) PatchMembers(ctx context.Context, id string, add, remove []string) (*SCIMGroup, error) {
+func (s *dbGroupStore) PatchMembers(ctx context.Context, id int64, add, remove []string) (*SCIMGroup, error) {
 	resp, err := s.db.PatchGroupMembers(ctx, &dbpb.PatchGroupMembersRequest{
 		Id:     id,
 		Add:    add,
@@ -220,7 +220,7 @@ func (s *dbGroupStore) PatchMembers(ctx context.Context, id string, add, remove 
 	return groupFromProto(resp), nil
 }
 
-func (s *dbGroupStore) Delete(ctx context.Context, id string) error {
+func (s *dbGroupStore) Delete(ctx context.Context, id int64) error {
 	_, err := s.db.DeleteGroup(ctx, &dbpb.DeleteGroupRequest{Id: id})
 	if err != nil {
 		return fmt.Errorf("idp: delete group: %w", err)
@@ -237,14 +237,14 @@ func (s *dbGroupStore) Delete(ctx context.Context, id string) error {
 // share state across processes.
 type MemoryGroupStore struct {
 	mu    sync.Mutex
-	seq   int
-	byID  map[string]*SCIMGroup
-	order []string // insertion order (ids)
+	seq   int64
+	byID  map[int64]*SCIMGroup
+	order []int64 // insertion order (ids)
 }
 
 // NewMemoryGroupStore returns an empty in-memory GroupStore.
 func NewMemoryGroupStore() *MemoryGroupStore {
-	return &MemoryGroupStore{byID: make(map[string]*SCIMGroup)}
+	return &MemoryGroupStore{byID: make(map[int64]*SCIMGroup)}
 }
 
 // validateGroupEqualities closes the generic equality algebra for the MEMORY
@@ -270,7 +270,7 @@ func (s *MemoryGroupStore) Create(_ context.Context, displayName, description, e
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
 	s.seq++
-	id := fmt.Sprintf("%d", s.seq)
+	id := s.seq
 	g := &SCIMGroup{
 		ID:           id,
 		DisplayName:  displayName,
@@ -285,12 +285,12 @@ func (s *MemoryGroupStore) Create(_ context.Context, displayName, description, e
 	return cloneSCIMGroup(g), nil
 }
 
-func (s *MemoryGroupStore) Get(_ context.Context, id string) (*SCIMGroup, error) {
+func (s *MemoryGroupStore) Get(_ context.Context, id int64) (*SCIMGroup, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	g, ok := s.byID[id]
 	if !ok {
-		return nil, status.Errorf(codes.NotFound, "group %q not found", id)
+		return nil, status.Errorf(codes.NotFound, "group %d not found", id)
 	}
 	return cloneSCIMGroup(g), nil
 }
@@ -353,12 +353,12 @@ func groupMatches(g *SCIMGroup, eq *EqualityConstraints) bool {
 	return true
 }
 
-func (s *MemoryGroupStore) Replace(_ context.Context, id, displayName, description, externalID string, memberValues []string) (*SCIMGroup, error) {
+func (s *MemoryGroupStore) Replace(_ context.Context, id int64, displayName, description, externalID string, memberValues []string) (*SCIMGroup, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	g, ok := s.byID[id]
 	if !ok {
-		return nil, status.Errorf(codes.NotFound, "group %q not found", id)
+		return nil, status.Errorf(codes.NotFound, "group %d not found", id)
 	}
 	// external_id is IMMUTABLE (parity with the DB store's guard).
 	if externalID != "" && externalID != g.ExternalID {
@@ -371,12 +371,12 @@ func (s *MemoryGroupStore) Replace(_ context.Context, id, displayName, descripti
 	return cloneSCIMGroup(g), nil
 }
 
-func (s *MemoryGroupStore) PatchMembers(_ context.Context, id string, add, remove []string) (*SCIMGroup, error) {
+func (s *MemoryGroupStore) PatchMembers(_ context.Context, id int64, add, remove []string) (*SCIMGroup, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	g, ok := s.byID[id]
 	if !ok {
-		return nil, status.Errorf(codes.NotFound, "group %q not found", id)
+		return nil, status.Errorf(codes.NotFound, "group %d not found", id)
 	}
 	addNorm := normalizeMemberValues(add)
 	removeNorm := normalizeMemberValues(remove)
@@ -414,11 +414,11 @@ func (s *MemoryGroupStore) PatchMembers(_ context.Context, id string, add, remov
 	return cloneSCIMGroup(g), nil
 }
 
-func (s *MemoryGroupStore) Delete(_ context.Context, id string) error {
+func (s *MemoryGroupStore) Delete(_ context.Context, id int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.byID[id]; !ok {
-		return status.Errorf(codes.NotFound, "group %q not found", id)
+		return status.Errorf(codes.NotFound, "group %d not found", id)
 	}
 	delete(s.byID, id)
 	for i, oid := range s.order {

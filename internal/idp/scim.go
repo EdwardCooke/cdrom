@@ -100,6 +100,9 @@ func (s *Server) scimGuard(next http.HandlerFunc) http.HandlerFunc {
 		// ("SCIM connector (#<id>)"): F-28.4/F-28.5 resource handlers read
 		// this for their audit actors.
 		r = r.WithContext(withSCIMCaller(r.Context(), match.attributed))
+		if match.candidate != nil {
+			r = r.WithContext(withSCIMMappingGroup(r.Context(), match.candidate.mappingGroupID))
+		}
 		next(w, r)
 	}
 }

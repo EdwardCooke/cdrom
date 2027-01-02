@@ -485,7 +485,6 @@ F-25/F-26 specs):
   ownership via `RoleBinding` rows of `origin: "scim_group"` — the
   applicator diffs ONLY that lane, so operator/manual grants survive every
   recompute; non-empty diffs publish `role_change` (no-restart propagation).
-  `ag:<name>` targets mirror membership into an F-27 approval group instead.
   `GET /api/groups[/{id}]` (read-only, `users.can-manage`) serves the
   enriched docs (resolved members, `derived_roles`) bridged to the IdP;
   IdP-down ⇒ 503.

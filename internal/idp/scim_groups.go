@@ -114,7 +114,7 @@ func (s *Server) scimGroupDoc(r *http.Request, g *SCIMGroup) map[string]any {
 	for _, v := range g.MemberValues {
 		entry := map[string]any{"value": v}
 		if u, ok := dir.resolveLive(r.Context(), v); ok {
-			entry["$ref"] = s.scimLocation(r, "/Users/"+u.ID)
+			entry["$ref"] = s.scimLocation(r, "/Users/"+strconv.FormatInt(u.ID, 10))
 			entry["displayName"] = scimMemberDisplayName(u)
 		} else {
 			// Unresolvable: KEEP the value, warn-log it (troubleshooting
@@ -126,7 +126,7 @@ func (s *Server) scimGroupDoc(r *http.Request, g *SCIMGroup) map[string]any {
 	}
 	doc := map[string]any{
 		"schemas":     []string{scimSchemaGroup},
-		"id":          g.ID,
+		"id":          strconv.FormatInt(g.ID, 10),
 		"displayName": g.DisplayName,
 		"members":     members,
 	}
@@ -138,7 +138,7 @@ func (s *Server) scimGroupDoc(r *http.Request, g *SCIMGroup) map[string]any {
 	}
 	meta := map[string]any{
 		"resourceType": scimRTGroup,
-		"location":     s.scimLocation(r, "/Groups/"+g.ID),
+		"location":     s.scimLocation(r, "/Groups/"+strconv.FormatInt(g.ID, 10)),
 	}
 	if !g.CreatedAt.IsZero() {
 		meta["created"] = g.CreatedAt.UTC().Format(time.RFC3339)
@@ -377,18 +377,25 @@ func (s *Server) loadSCIMGroup(w http.ResponseWriter, r *http.Request) (*SCIMGro
 		s.scimErrTyped(w, r, http.StatusServiceUnavailable, "", "the group directory is not configured")
 		return nil, false
 	}
-	id := r.PathValue("id")
+	idRaw := r.PathValue("id")
+	id, err := strconv.ParseInt(idRaw, 10, 64)
+	if err != nil {
+		// The id space is numeric: anything else is simply unknown.
+		s.logger.Error("scim: group ID not found", "id", idRaw, "err", "NotFound")
+		s.scimErrTyped(w, r, http.StatusNotFound, scimTypeNotFound, "no group with id "+strconv.Quote(idRaw))
+		return nil, false
+	}
 	g, err := store.Get(r.Context(), id)
 	if err != nil {
 		switch status.Code(err) {
 		case codes.NotFound:
-			s.logger.Error("scim: group ID not found", "id", id, "err", err.Error())
-			s.scimErrTyped(w, r, http.StatusNotFound, scimTypeNotFound, "no group with id "+strconv.Quote(id))
+			s.logger.Error("scim: group ID not found", "id", idRaw, "err", err.Error())
+			s.scimErrTyped(w, r, http.StatusNotFound, scimTypeNotFound, "no group with id "+strconv.Quote(idRaw))
 		case codes.InvalidArgument:
-			s.logger.Error("scim: invalid request id", "id", id, "err", err.Error())
-			s.scimErrTyped(w, r, http.StatusBadRequest, scimTypeInvalidValue, "malformed group id "+strconv.Quote(id))
+			s.logger.Error("scim: invalid request id", "id", idRaw, "err", err.Error())
+			s.scimErrTyped(w, r, http.StatusBadRequest, scimTypeInvalidValue, "malformed group id "+strconv.Quote(idRaw))
 		default:
-			s.logger.Error("scim: failed to load group", "id", id, "err", err.Error())
+			s.logger.Error("scim: failed to load group", "id", idRaw, "err", err.Error())
 			s.scimErrTyped(w, r, http.StatusInternalServerError, "", "loading the group failed")
 		}
 		return nil, false
@@ -493,12 +500,12 @@ func (s *Server) handleSCIMGroupsCreate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.finishSCIMOp(r, "group_create", "success")
-	s.auditSCIMGroupOp(r, "create", g.ID, g.DisplayName, nil, g)
+	s.auditSCIMGroupOp(r, "create", strconv.FormatInt(g.ID, 10), g.DisplayName, nil, g)
 	// Slice 3 trigger point: the INITIAL membership may derive roles for
 	// freshly resolved members (best-effort — the 201 stands on the store
 	// write; the next sync heals any derivation hiccup).
 	s.scimReconcileGroup(r, g.DisplayName, g.MemberValues, nil)
-	w.Header().Set("Location", s.scimLocation(r, "/Groups/"+g.ID))
+	w.Header().Set("Location", s.scimLocation(r, "/Groups/"+strconv.FormatInt(g.ID, 10)))
 	s.scimWrite(w, r, http.StatusCreated, s.scimGroupDoc(r, g))
 }
 
@@ -563,7 +570,7 @@ func (s *Server) handleSCIMGroupPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.finishSCIMOp(r, "group_update", "success")
-	s.auditSCIMGroupOp(r, "replace", refreshed.ID, refreshed.DisplayName, current, refreshed)
+	s.auditSCIMGroupOp(r, "replace", strconv.FormatInt(refreshed.ID, 10), refreshed.DisplayName, current, refreshed)
 	// Slice 3 trigger point: a DEFINITE replace moves everyone who ENTERED
 	// or EXITED the membership (the symmetric difference of the two sets);
 	// both directions feed the same reconciliation (derive-after-current-
@@ -703,7 +710,7 @@ func (s *Server) handleSCIMGroupPatch(w http.ResponseWriter, r *http.Request) {
 		op = "replace"
 	}
 	s.finishSCIMOp(r, "group_update", "success")
-	s.auditSCIMGroupOp(r, op, refreshed.ID, refreshed.DisplayName, current, refreshed)
+	s.auditSCIMGroupOp(r, op, strconv.FormatInt(refreshed.ID, 10), refreshed.DisplayName, current, refreshed)
 	// Slice 3 trigger point: reconcile the movers (entries and departures;
 	// overlap is harmless — resolutions dedupe internally).
 	s.scimReconcileGroup(r, refreshed.DisplayName, movAdded, movRemoved)
@@ -789,7 +796,7 @@ func (s *Server) handleSCIMGroupDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.finishSCIMOp(r, "group_delete", "success")
-	s.auditSCIMGroupOp(r, "delete", current.ID, current.DisplayName, current, nil)
+	s.auditSCIMGroupOp(r, "delete", strconv.FormatInt(current.ID, 10), current.DisplayName, current, nil)
 	// Slice 3 trigger point: EVERYONE LEFT (the former full set is the
 	// departure operand; nothing joined).
 	s.scimReconcileGroup(r, current.DisplayName, nil, current.MemberValues)

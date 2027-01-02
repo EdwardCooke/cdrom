@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -40,9 +41,9 @@ type UserPassClient interface {
 	CreateUser(ctx context.Context, req RegisterRequest) (*UserResult, error)
 	// UpdateUser updates a user's profile and/or roles (and password when
 	// supplied), keyed by user ID.
-	UpdateUser(ctx context.Context, id string, req UpdateUserRequest) (*UserResult, error)
+	UpdateUser(ctx context.Context, id int64, req UpdateUserRequest) (*UserResult, error)
 	// DeleteUser removes a user by ID.
-	DeleteUser(ctx context.Context, id string) error
+	DeleteUser(ctx context.Context, id int64) error
 }
 
 // LoginResult is the result of a successful login: the OIDC token the IdP
@@ -161,7 +162,7 @@ func (c *grpcUserPassClient) Login(ctx context.Context, username, password strin
 		TokenType:    resp.GetTokenType(),
 		ExpiresIn:    int(resp.GetExpiresIn()),
 		IDToken:      resp.GetIdToken(),
-		ID:           u.GetId(),
+		ID:           strconv.FormatInt(u.GetId(), 10),
 		Username:     u.GetUsername(),
 		FirstName:    u.GetFirstName(),
 		LastName:     u.GetLastName(),
@@ -232,7 +233,7 @@ func (c *grpcUserPassClient) CreateUser(ctx context.Context, req RegisterRequest
 	return userResult(u), nil
 }
 
-func (c *grpcUserPassClient) UpdateUser(ctx context.Context, id string, req UpdateUserRequest) (*UserResult, error) {
+func (c *grpcUserPassClient) UpdateUser(ctx context.Context, id int64, req UpdateUserRequest) (*UserResult, error) {
 	// Roles presence: a nil slice omits the field (preserve); an empty
 	// non-nil slice sends an explicit empty list (strip the manual lane).
 	u, err := c.idp.UpdateUser(ctx, &idppb.UpdateUserRequest{
@@ -250,7 +251,7 @@ func (c *grpcUserPassClient) UpdateUser(ctx context.Context, id string, req Upda
 	return userResult(u), nil
 }
 
-func (c *grpcUserPassClient) DeleteUser(ctx context.Context, id string) error {
+func (c *grpcUserPassClient) DeleteUser(ctx context.Context, id int64) error {
 	_, err := c.idp.DeleteUser(ctx, &idppb.DeleteUserRequest{Id: id})
 	if err != nil {
 		return &userPassError{code: status.Code(err), msg: status.Convert(err).Message()}
@@ -261,7 +262,7 @@ func (c *grpcUserPassClient) DeleteUser(ctx context.Context, id string) error {
 // userResult renders a user's profile (never the password hash).
 func userResult(u *dbpb.IDPUser) *UserResult {
 	result := &UserResult{
-		ID:          u.GetId(),
+		ID:          strconv.FormatInt(u.GetId(), 10),
 		Username:    u.GetUsername(),
 		FirstName:   u.GetFirstName(),
 		LastName:    u.GetLastName(),

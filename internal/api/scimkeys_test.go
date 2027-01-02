@@ -33,7 +33,7 @@ type fakeScimKey struct {
 	createdEnc, createdPrefix, createdDesc, createdBy string
 	createdExpires                                    *time.Time
 	updated                                           UpdateScimKeyFields
-	updatedID                                         string
+	updatedID                                         int64
 	pruned                                            bool
 	lastPruneHorizon                                  time.Duration
 
@@ -47,21 +47,21 @@ func (f *fakeScimKey) Derive(_ context.Context) (string, string, string, error) 
 	return f.derivePlain, f.deriveEnc, f.derivePrefix, nil
 }
 
-func (f *fakeScimKey) Create(_ context.Context, encoding, prefix, description, createdBy string, expiresAt *time.Time) (*ScimKeyResult, error) {
+func (f *fakeScimKey) Create(_ context.Context, encoding, prefix, description, createdBy string, expiresAt *time.Time, _ uint64) (*ScimKeyResult, error) {
 	f.mu.Lock()
 	f.createdEnc, f.createdPrefix, f.createdDesc, f.createdBy, f.createdExpires = encoding, prefix, description, createdBy, expiresAt
 	f.mu.Unlock()
 	if f.createErr != nil {
 		return nil, f.createErr
 	}
-	return &ScimKeyResult{Identifier: "7", Description: description, Prefix: prefix, CreatedBy: createdBy, CreatedAt: "2026-11-01T00:00:00Z"}, nil
+	return &ScimKeyResult{Identifier: 7, Description: description, Prefix: prefix, CreatedBy: createdBy, CreatedAt: "2026-11-01T00:00:00Z"}, nil
 }
 
-func (f *fakeScimKey) Get(_ context.Context, id string) (*ScimKeyResult, error) {
+func (f *fakeScimKey) Get(_ context.Context, id int64) (*ScimKeyResult, error) {
 	if f.getErr != nil {
 		return nil, f.getErr
 	}
-	return &ScimKeyResult{Identifier: id, Description: "d", Prefix: "abcdef12", CreatedAt: "2026-11-01T00:00:00Z", Revoked: id == "dead"}, nil
+	return &ScimKeyResult{Identifier: id, Description: "d", Prefix: "abcdef12", CreatedAt: "2026-11-01T00:00:00Z", Revoked: id == 99}, nil
 }
 
 func (f *fakeScimKey) List(_ context.Context) ([]ScimKeyResult, error) {
@@ -69,12 +69,12 @@ func (f *fakeScimKey) List(_ context.Context) ([]ScimKeyResult, error) {
 		return nil, f.listErr
 	}
 	return []ScimKeyResult{
-		{Identifier: "3", Description: "newest", Prefix: "nnnnnnnn", CreatedAt: "2026-11-01T00:00:00Z"},
-		{Identifier: "1", Description: "oldest", Prefix: "oooooooo", CreatedAt: "2026-10-01T00:00:00Z"},
+		{Identifier: 3, Description: "newest", Prefix: "nnnnnnnn", CreatedAt: "2026-11-01T00:00:00Z"},
+		{Identifier: 1, Description: "oldest", Prefix: "oooooooo", CreatedAt: "2026-10-01T00:00:00Z"},
 	}, nil
 }
 
-func (f *fakeScimKey) Update(_ context.Context, id string, req UpdateScimKeyFields) (*ScimKeyResult, error) {
+func (f *fakeScimKey) Update(_ context.Context, id int64, req UpdateScimKeyFields) (*ScimKeyResult, error) {
 	f.mu.Lock()
 	f.updatedID, f.updated = id, req
 	f.mu.Unlock()
@@ -89,7 +89,7 @@ func (f *fakeScimKey) Update(_ context.Context, id string, req UpdateScimKeyFiel
 	return out, nil
 }
 
-func (f *fakeScimKey) Revoke(_ context.Context, id string) (*ScimKeyResult, error) {
+func (f *fakeScimKey) Revoke(_ context.Context, id int64) (*ScimKeyResult, error) {
 	if f.revokeErr != nil {
 		return nil, f.revokeErr
 	}
@@ -97,14 +97,14 @@ func (f *fakeScimKey) Revoke(_ context.Context, id string) (*ScimKeyResult, erro
 	return &ScimKeyResult{Identifier: id, Description: "d", Prefix: "abcdef12", CreatedAt: "2026-11-01T00:00:00Z", Revoked: true, RevokedAt: &at}, nil
 }
 
-func (f *fakeScimKey) Reinstate(_ context.Context, id string) (*ScimKeyResult, error) {
+func (f *fakeScimKey) Reinstate(_ context.Context, id int64) (*ScimKeyResult, error) {
 	if f.reinstateErr != nil {
 		return nil, f.reinstateErr
 	}
 	return &ScimKeyResult{Identifier: id, Description: "d", Prefix: "abcdef12", CreatedAt: "2026-11-01T00:00:00Z", Revoked: false}, nil
 }
 
-func (f *fakeScimKey) Delete(_ context.Context, id string) (*ScimKeyResult, error) {
+func (f *fakeScimKey) Delete(_ context.Context, id int64) (*ScimKeyResult, error) {
 	return &ScimKeyResult{Identifier: id, Description: "d", Prefix: "abcdef12", CreatedAt: "2026-11-01T00:00:00Z"}, nil
 }
 
@@ -223,7 +223,7 @@ func TestScimKeyCreateShowsPlaintextOnce(t *testing.T) {
 	if created.Plaintext != plain {
 		t.Fatalf("plaintext = %q, want the derived key", created.Plaintext)
 	}
-	if created.Key.Identifier == "" || created.Key.Prefix != fk.derivePrefix {
+	if created.Key.Identifier <= 0 || created.Key.Prefix != fk.derivePrefix {
 		t.Errorf("key object = %+v, want identifier + prefix", created.Key)
 	}
 	if created.Key.CreatedBy != "ada@example.com" {
@@ -446,7 +446,7 @@ func TestScimKeyListGetShapes(t *testing.T) {
 	if err := json.Unmarshal(body, &arr); err != nil {
 		t.Fatalf("list body is not an array: %v (%s)", err, body)
 	}
-	if len(arr) != 2 || arr[0].Identifier != "3" {
+	if len(arr) != 2 || arr[0].Identifier != 3 {
 		t.Errorf("list = %+v, want newest-first passthrough", arr)
 	}
 
@@ -494,19 +494,19 @@ type emptyScimLister struct{}
 func (emptyScimLister) Derive(context.Context) (string, string, string, error) {
 	return "", "", "", nil
 }
-func (emptyScimLister) Create(context.Context, string, string, string, string, *time.Time) (*ScimKeyResult, error) {
+func (emptyScimLister) Create(context.Context, string, string, string, string, *time.Time, uint64) (*ScimKeyResult, error) {
 	return nil, nil
 }
-func (emptyScimLister) Get(context.Context, string) (*ScimKeyResult, error) { return nil, nil }
+func (emptyScimLister) Get(context.Context, int64) (*ScimKeyResult, error) { return nil, nil }
 func (emptyScimLister) List(context.Context) ([]ScimKeyResult, error)       { return []ScimKeyResult{}, nil }
-func (emptyScimLister) Update(context.Context, string, UpdateScimKeyFields) (*ScimKeyResult, error) {
+func (emptyScimLister) Update(context.Context, int64, UpdateScimKeyFields) (*ScimKeyResult, error) {
 	return nil, nil
 }
-func (emptyScimLister) Revoke(context.Context, string) (*ScimKeyResult, error) { return nil, nil }
-func (emptyScimLister) Reinstate(context.Context, string) (*ScimKeyResult, error) {
+func (emptyScimLister) Revoke(context.Context, int64) (*ScimKeyResult, error) { return nil, nil }
+func (emptyScimLister) Reinstate(context.Context, int64) (*ScimKeyResult, error) {
 	return nil, nil
 }
-func (emptyScimLister) Delete(context.Context, string) (*ScimKeyResult, error) { return nil, nil }
+func (emptyScimLister) Delete(context.Context, int64) (*ScimKeyResult, error) { return nil, nil }
 func (emptyScimLister) Prune(context.Context, time.Duration) (int, error)      { return 0, nil }
 
 // TestScimKeyPruneSweep checks the maintenance sweep: one pass PRUNEs with

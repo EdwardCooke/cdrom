@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -46,26 +47,27 @@ type ScimKeyClient interface {
 	Derive(ctx context.Context) (plaintext, encoding, prefix string, err error)
 	// Create persists a derived key (encoding + prefix + metadata) through
 	// the Database service. Beyond the five-key cap it is a conflict.
-	Create(ctx context.Context, encoding, prefix, description, createdBy string, expiresAt *time.Time) (*ScimKeyResult, error)
+	// mappingGroupID (when non-zero) attaches the key to a mapping set.
+	Create(ctx context.Context, encoding, prefix, description, createdBy string, expiresAt *time.Time, mappingGroupID uint64) (*ScimKeyResult, error)
 	// Get returns one key (including a revoked-within-window row, so the
 	// caller can distinguish "still reversible" from "gone"). Unknown or
 	// pruned is NotFound.
-	Get(ctx context.Context, id string) (*ScimKeyResult, error)
+	Get(ctx context.Context, id int64) (*ScimKeyResult, error)
 	// List returns all keys (active and revoked-within-window), newest first.
 	List(ctx context.Context) ([]ScimKeyResult, error)
 	// Update edits a key's description and/or expiration (partial semantics;
 	// an explicit clear removes the expiration). Identity columns are frozen.
 	// A revoked key is a conflict (reinstate first).
-	Update(ctx context.Context, id string, req UpdateScimKeyFields) (*ScimKeyResult, error)
+	Update(ctx context.Context, id int64, req UpdateScimKeyFields) (*ScimKeyResult, error)
 	// Revoke stamps the revocation (validation stops immediately). An
 	// already-revoked key is a conflict; a pruned key is NotFound.
-	Revoke(ctx context.Context, id string) (*ScimKeyResult, error)
+	Revoke(ctx context.Context, id int64) (*ScimKeyResult, error)
 	// Reinstate clears the revocation stamp (allowed only within the 24 h
 	// window). A pruned key is NotFound; an elapsed window is a conflict.
-	Reinstate(ctx context.Context, id string) (*ScimKeyResult, error)
+	Reinstate(ctx context.Context, id int64) (*ScimKeyResult, error)
 	// Delete physically removes the key row (active or revoked). Missing is
 	// NotFound.
-	Delete(ctx context.Context, id string) (*ScimKeyResult, error)
+	Delete(ctx context.Context, id int64) (*ScimKeyResult, error)
 	// Prune physically deletes rows whose revocation is older than the
 	// horizon and returns the count removed.
 	Prune(ctx context.Context, horizon time.Duration) (int, error)
@@ -74,12 +76,15 @@ type ScimKeyClient interface {
 // UpdateScimKeyFields carries a partial edit of a SCIM key's mutable
 // attributes. The Has* flags express INTENT (present = apply, absent =
 // unchanged); ClearExpiresAt takes precedence over HasExpiresAt (an explicit
-// null clears the expiration).
+// null clears the expiration). HasMappingGroupID applies MappingGroupID
+// (zero detaches the key from its mapping set).
 type UpdateScimKeyFields struct {
-	Description    string
-	HasDescription bool
-	ExpiresAt      *time.Time
-	ClearExpiresAt bool
+	Description       string
+	HasDescription    bool
+	ExpiresAt         *time.Time
+	ClearExpiresAt    bool
+	MappingGroupID    uint64
+	HasMappingGroupID bool
 }
 
 // ScimKeyResult is the public shape of a SCIM key (F-28.2): its identifier,
@@ -87,7 +92,7 @@ type UpdateScimKeyFields struct {
 // NEVER carries the plaintext or the full encoding — the prefix is the only
 // fragment of the secret an operator ever sees again.
 type ScimKeyResult struct {
-	Identifier  string  `json:"identifier"`
+	Identifier  int64   `json:"identifier"`
 	Description string  `json:"description"`
 	Prefix      string  `json:"prefix"`
 	CreatedBy   string  `json:"created_by,omitempty"`
@@ -97,6 +102,9 @@ type ScimKeyResult struct {
 	LastUsedAt  *string `json:"last_used_at"`
 	Revoked     bool    `json:"revoked"`
 	RevokedAt   *string `json:"revoked_at"`
+	// MappingGroupID is the attached mapping set's id (zero = unattached:
+	// incoming group names become role names directly).
+	MappingGroupID uint64 `json:"mapping_group_id,omitempty"`
 }
 
 // scimKeyResult renders a pool row as its public shape (timestamps as RFC
@@ -129,6 +137,7 @@ func scimKeyResult(k *dbpb.ScimKey) *ScimKeyResult {
 		s := ts.AsTime().UTC().Format(time.RFC3339)
 		out.RevokedAt = &s
 	}
+	out.MappingGroupID = k.GetMappingGroupId()
 	return out
 }
 
@@ -153,12 +162,13 @@ func (c *grpcScimKeyClient) Derive(ctx context.Context) (string, string, string,
 	return resp.GetKey(), resp.GetEncoding(), resp.GetPrefix(), nil
 }
 
-func (c *grpcScimKeyClient) Create(ctx context.Context, encoding, prefix, description, createdBy string, expiresAt *time.Time) (*ScimKeyResult, error) {
+func (c *grpcScimKeyClient) Create(ctx context.Context, encoding, prefix, description, createdBy string, expiresAt *time.Time, mappingGroupID uint64) (*ScimKeyResult, error) {
 	key := &dbpb.ScimKey{
-		Hash:        encoding,
-		Prefix:      prefix,
-		Description: description,
-		CreatedBy:   createdBy,
+		Hash:           encoding,
+		Prefix:         prefix,
+		Description:    description,
+		CreatedBy:      createdBy,
+		MappingGroupId: mappingGroupID,
 	}
 	if expiresAt != nil {
 		key.ExpiresAt = timestamppb.New(*expiresAt)
@@ -170,7 +180,7 @@ func (c *grpcScimKeyClient) Create(ctx context.Context, encoding, prefix, descri
 	return scimKeyResult(resp), nil
 }
 
-func (c *grpcScimKeyClient) Get(ctx context.Context, id string) (*ScimKeyResult, error) {
+func (c *grpcScimKeyClient) Get(ctx context.Context, id int64) (*ScimKeyResult, error) {
 	resp, err := c.db.GetScimKey(ctx, &dbpb.GetScimKeyRequest{Id: id})
 	if err != nil {
 		return nil, &scimKeyError{code: status.Code(err), msg: status.Convert(err).Message()}
@@ -190,7 +200,7 @@ func (c *grpcScimKeyClient) List(ctx context.Context) ([]ScimKeyResult, error) {
 	return out, nil
 }
 
-func (c *grpcScimKeyClient) Update(ctx context.Context, id string, req UpdateScimKeyFields) (*ScimKeyResult, error) {
+func (c *grpcScimKeyClient) Update(ctx context.Context, id int64, req UpdateScimKeyFields) (*ScimKeyResult, error) {
 	pb := &dbpb.UpdateScimKeyRequest{
 		Id:             id,
 		Description:    req.Description,
@@ -201,6 +211,10 @@ func (c *grpcScimKeyClient) Update(ctx context.Context, id string, req UpdateSci
 		pb.HasExpiresAt = true
 		pb.ExpiresAt = timestamppb.New(*req.ExpiresAt)
 	}
+	if req.HasMappingGroupID {
+		pb.HasMappingGroupId = true
+		pb.MappingGroupId = req.MappingGroupID
+	}
 	resp, err := c.db.UpdateScimKey(ctx, pb)
 	if err != nil {
 		return nil, &scimKeyError{code: status.Code(err), msg: status.Convert(err).Message()}
@@ -208,7 +222,7 @@ func (c *grpcScimKeyClient) Update(ctx context.Context, id string, req UpdateSci
 	return scimKeyResult(resp), nil
 }
 
-func (c *grpcScimKeyClient) Revoke(ctx context.Context, id string) (*ScimKeyResult, error) {
+func (c *grpcScimKeyClient) Revoke(ctx context.Context, id int64) (*ScimKeyResult, error) {
 	resp, err := c.db.RevokeScimKey(ctx, &dbpb.RevokeScimKeyRequest{Id: id})
 	if err != nil {
 		return nil, &scimKeyError{code: status.Code(err), msg: status.Convert(err).Message()}
@@ -216,7 +230,7 @@ func (c *grpcScimKeyClient) Revoke(ctx context.Context, id string) (*ScimKeyResu
 	return scimKeyResult(resp), nil
 }
 
-func (c *grpcScimKeyClient) Reinstate(ctx context.Context, id string) (*ScimKeyResult, error) {
+func (c *grpcScimKeyClient) Reinstate(ctx context.Context, id int64) (*ScimKeyResult, error) {
 	resp, err := c.db.ReinstateScimKey(ctx, &dbpb.ReinstateScimKeyRequest{Id: id})
 	if err != nil {
 		return nil, &scimKeyError{code: status.Code(err), msg: status.Convert(err).Message()}
@@ -224,7 +238,7 @@ func (c *grpcScimKeyClient) Reinstate(ctx context.Context, id string) (*ScimKeyR
 	return scimKeyResult(resp), nil
 }
 
-func (c *grpcScimKeyClient) Delete(ctx context.Context, id string) (*ScimKeyResult, error) {
+func (c *grpcScimKeyClient) Delete(ctx context.Context, id int64) (*ScimKeyResult, error) {
 	resp, err := c.db.DeleteScimKey(ctx, &dbpb.DeleteScimKeyRequest{Id: id})
 	if err != nil {
 		return nil, &scimKeyError{code: status.Code(err), msg: status.Convert(err).Message()}
@@ -294,11 +308,12 @@ func scimKeyActorKind(user auth.User) string {
 // Handlers
 // ---------------------------------------------------------------------------
 
-// createScimKeyRequest is the body of POST /api/scim/keys: the key's label
-// and optional expiration.
+// createScimKeyRequest is the body of POST /api/scim/keys: the key's label,
+// optional expiration, and optional mapping-set attachment.
 type createScimKeyRequest struct {
-	Description string  `json:"description"`
-	ExpiresAt   *string `json:"expiresAt"`
+	Description    string  `json:"description"`
+	ExpiresAt      *string `json:"expiresAt"`
+	MappingGroupID uint64  `json:"mappingGroupId"`
 }
 
 // createScimKey mints a new SCIM key (F-28.2): it asks the IdP to DRAW the
@@ -342,7 +357,7 @@ func (s *Server) createScimKey(w http.ResponseWriter, r *http.Request) {
 		httpError(w, scimKeyStatus(err), "derive scim key: %v", err)
 		return
 	}
-	result, err := s.scimKeys.Create(r.Context(), encoding, prefix, req.Description, user.Subject, expiresAt)
+	result, err := s.scimKeys.Create(r.Context(), encoding, prefix, req.Description, user.Subject, expiresAt, req.MappingGroupID)
 	if err != nil {
 		httpError(w, scimKeyStatus(err), "create scim key: %v", err)
 		return
@@ -354,7 +369,7 @@ func (s *Server) createScimKey(w http.ResponseWriter, r *http.Request) {
 	s.recordAudit(r, audit.Event{
 		Action:     audit.ActionScimKeyCreate,
 		TargetKind: audit.TargetScimKey,
-		TargetID:   result.Identifier,
+		TargetID:   strconv.FormatInt(result.Identifier, 10),
 		TargetName: result.Prefix,
 		Outcome:    audit.OutcomeSuccess,
 		Actor:      user.Subject,
@@ -396,8 +411,8 @@ func (s *Server) getScimKey(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePermission(w, r, authz.PermScimKeysView, authz.Resource{}) {
 		return
 	}
-	id := r.PathValue("id")
-	if id == "" {
+	id, perr := parsePathID(r.PathValue("id"))
+	if perr != nil {
 		httpError(w, http.StatusBadRequest, "scim key id is required")
 		return
 	}
@@ -420,8 +435,8 @@ func (s *Server) updateScimKey(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePermission(w, r, authz.PermScimKeysEdit, authz.Resource{}) {
 		return
 	}
-	id := r.PathValue("id")
-	if id == "" {
+	id, perr := parsePathID(r.PathValue("id"))
+	if perr != nil {
 		httpError(w, http.StatusBadRequest, "scim key id is required")
 		return
 	}
@@ -468,6 +483,20 @@ func (s *Server) updateScimKey(w http.ResponseWriter, r *http.Request) {
 			fields.ExpiresAt = &t
 		}
 	}
+	if v, ok := raw["mappingGroupId"]; ok {
+		if strings.TrimSpace(string(v)) == "null" {
+			fields.HasMappingGroupID = true
+			fields.MappingGroupID = 0
+		} else {
+			var mg uint64
+			if err := json.Unmarshal(v, &mg); err != nil {
+				httpError(w, http.StatusBadRequest, "mappingGroupId must be a number or null")
+				return
+			}
+			fields.HasMappingGroupID = true
+			fields.MappingGroupID = mg
+		}
+	}
 	user := auth.UserFromContext(r.Context())
 	result, err := s.scimKeys.Update(r.Context(), id, fields)
 	if err != nil {
@@ -484,10 +513,13 @@ func (s *Server) updateScimKey(w http.ResponseWriter, r *http.Request) {
 	if fields.ExpiresAt != nil {
 		newValue["expires_at"] = fields.ExpiresAt.UTC().Format(time.RFC3339)
 	}
+	if fields.HasMappingGroupID {
+		newValue["mapping_group_id"] = fields.MappingGroupID
+	}
 	s.recordAudit(r, audit.Event{
 		Action:     audit.ActionScimKeyUpdate,
 		TargetKind: audit.TargetScimKey,
-		TargetID:   result.Identifier,
+		TargetID:   strconv.FormatInt(result.Identifier, 10),
 		TargetName: result.Prefix,
 		Outcome:    audit.OutcomeSuccess,
 		Actor:      user.Subject,
@@ -508,8 +540,8 @@ func (s *Server) revokeScimKey(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePermission(w, r, authz.PermScimKeysRevoke, authz.Resource{}) {
 		return
 	}
-	id := r.PathValue("id")
-	if id == "" {
+	id, perr := parsePathID(r.PathValue("id"))
+	if perr != nil {
 		httpError(w, http.StatusBadRequest, "scim key id is required")
 		return
 	}
@@ -522,7 +554,7 @@ func (s *Server) revokeScimKey(w http.ResponseWriter, r *http.Request) {
 	s.recordAudit(r, audit.Event{
 		Action:     audit.ActionScimKeyRevoke,
 		TargetKind: audit.TargetScimKey,
-		TargetID:   result.Identifier,
+		TargetID:   strconv.FormatInt(result.Identifier, 10),
 		TargetName: result.Prefix,
 		Outcome:    audit.OutcomeSuccess,
 		Actor:      user.Subject,
@@ -542,8 +574,8 @@ func (s *Server) reinstateScimKey(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePermission(w, r, authz.PermScimKeysReinstate, authz.Resource{}) {
 		return
 	}
-	id := r.PathValue("id")
-	if id == "" {
+	id, perr := parsePathID(r.PathValue("id"))
+	if perr != nil {
 		httpError(w, http.StatusBadRequest, "scim key id is required")
 		return
 	}
@@ -556,7 +588,7 @@ func (s *Server) reinstateScimKey(w http.ResponseWriter, r *http.Request) {
 	s.recordAudit(r, audit.Event{
 		Action:     audit.ActionScimKeyReinstate,
 		TargetKind: audit.TargetScimKey,
-		TargetID:   result.Identifier,
+		TargetID:   strconv.FormatInt(result.Identifier, 10),
 		TargetName: result.Prefix,
 		Outcome:    audit.OutcomeSuccess,
 		Actor:      user.Subject,
@@ -574,8 +606,8 @@ func (s *Server) deleteScimKey(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePermission(w, r, authz.PermScimKeysDelete, authz.Resource{}) {
 		return
 	}
-	id := r.PathValue("id")
-	if id == "" {
+	id, perr := parsePathID(r.PathValue("id"))
+	if perr != nil {
 		httpError(w, http.StatusBadRequest, "scim key id is required")
 		return
 	}
@@ -588,7 +620,7 @@ func (s *Server) deleteScimKey(w http.ResponseWriter, r *http.Request) {
 	s.recordAudit(r, audit.Event{
 		Action:     audit.ActionScimKeyDelete,
 		TargetKind: audit.TargetScimKey,
-		TargetID:   result.Identifier,
+		TargetID:   strconv.FormatInt(result.Identifier, 10),
 		TargetName: result.Prefix,
 		Outcome:    audit.OutcomeSuccess,
 		Actor:      user.Subject,
