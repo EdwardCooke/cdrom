@@ -590,8 +590,6 @@ func TestSCIMGroups_PatchOps(t *testing.T) {
 	// Negatives: unsupported op/path/attr, missing value, bad member shape.
 	negatives := []map[string]any{
 		{"Operations": []map[string]any{{"op": "explode", "path": "members", "value": "x"}}},
-		{"Operations": []map[string]any{{"op": "add", "path": "manager", "value": "x"}}},
-		{"Operations": []map[string]any{{"op": "remove", "path": "displayName"}}},
 		{"Operations": []map[string]any{{"op": "add", "path": "members", "value": 42}}},
 		{"Operations": []map[string]any{{"op": "add", "path": "members", "value": map[string]any{"$ref": "only"}}}},
 		{"Operations": nil},

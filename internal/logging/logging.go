@@ -15,7 +15,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"runtime"
 	"strings"
 )
 
@@ -92,12 +91,6 @@ func NewHandler(w io.Writer) (slog.Handler, error) {
 	}
 }
 
-func getStackTrace() string {
-	buf := make([]byte, 1024)
-	n := runtime.Stack(buf, false)
-	return string(buf[:n])
-}
-
 // attrDecorator normalizes attributes at emission time. HOUSE STYLE: every
 // EXHIBITED time in the system is UTC — coercing the log timestamp here
 // (instead of sprinkling .UTC() at each Now() call site) puts all
@@ -108,15 +101,6 @@ func getStackTrace() string {
 func attrDecorator(groups []string, a slog.Attr) slog.Attr {
 	if a.Key == slog.TimeKey && a.Value.Kind() == slog.KindTime {
 		return slog.Attr{Key: a.Key, Value: slog.TimeValue(a.Value.Time().UTC())}
-	}
-	if a.Key == slog.LevelKey {
-		level := a.Value.Any().(slog.Level)
-		if level >= slog.LevelWarn {
-			return slog.Attr{
-				Key:   "stack",
-				Value: slog.StringValue(getStackTrace()),
-			}
-		}
 	}
 	return a
 }

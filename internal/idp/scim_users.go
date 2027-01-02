@@ -44,6 +44,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -149,8 +150,9 @@ func parseSCIMBool(value any) (bool, bool) {
 // LENIENT about unrecognized attributes (the directory keeps only what it
 // models) but STRICT about the shapes it does: a missing/blank/non-string
 // userName yields an error the caller renders as 400 invalidValue.
-func decodeSCIMUser(raw map[string]any) (*scimUserPayload, error) {
+func (s *Server) decodeSCIMUser(raw map[string]any) (*scimUserPayload, error) {
 	doc := &scimUserPayload{}
+	// username
 	nameAny, ok := raw["userName"]
 	if !ok {
 		return nil, errors.New("userName is required")
@@ -161,18 +163,21 @@ func decodeSCIMUser(raw map[string]any) (*scimUserPayload, error) {
 	}
 	doc.UserName = uname
 
-	switch nm := raw["name"].(type) {
-	case map[string]any:
-		if gn, ok := nm["givenName"].(string); ok {
+	// first/last name
+	if nm, ok := raw["name"].(map[string]any); ok {
+		gn, ok := nm["givenName"].(string)
+		if ok {
 			doc.GivenName = gn
 		}
-		if fn, ok := nm["familyName"].(string); ok {
-			doc.FamilyName = fn
+		sn, ok := nm["familyName"].(string)
+		if ok {
+			doc.FamilyName = sn
 		}
-	case string:
-		// TOLERATED COMPACT FORM: the full name as a single string.
-		doc.GivenName, doc.FamilyName = splitCompactName(nm)
+	} else if full, ok := raw["displayName"].(string); ok {
+		doc.GivenName, doc.FamilyName = splitCompactName(full)
 	}
+
+	// email (primary only)
 	if es, ok := raw["emails"].([]any); ok {
 		for _, e := range es {
 			em, ok := e.(map[string]any)
@@ -199,7 +204,17 @@ func decodeSCIMUser(raw map[string]any) (*scimUserPayload, error) {
 		doc.Active = &a
 	}
 	if gs, ok := raw["groups"].([]any); ok {
-		doc.EmbeddedGroups = gs
+		for _, g := range gs {
+			gm, ok := g.(map[string]any)
+			if !ok {
+				continue
+			}
+			value, _ := gm["value"].(string)
+			if value == "" {
+				continue
+			}
+			doc.EmbeddedGroups = append(doc.EmbeddedGroups, value)
+		}
 	}
 	return doc, nil
 }
@@ -316,27 +331,31 @@ func scimFilterTokens(src string) ([]string, error) {
 // parseSCIMFilter parses the supported filter subset into GENERIC EQUALITY
 // CONSTRAINTS (translation: see scimFilterTranslator). An empty expression
 // yields nil (unconstrained).
-func parseSCIMFilter(expr string) (*EqualityConstraints, error) {
+func (s *Server) parseSCIMFilter(expr string) (*EqualityConstraints, error) {
 	src := strings.TrimSpace(expr)
 	if src == "" {
 		return nil, nil
 	}
 	fields, err := scimFilterTokens(src)
 	if err != nil {
+		s.logger.Error("scim: failed to tokenize filter", "expr", expr, "err", err.Error())
 		return nil, err
 	}
 	constraints := EqualityConstraints{}
 	i := 0
 	for i < len(fields) {
 		if i+2 >= len(fields) {
+			s.logger.Error("scim: malformed filter term", "fields", fields, "epr", expr, "err", "malformed filter term")
 			return nil, errors.New("malformed filter term")
 		}
 		attr := fields[i]
 		tr, ok := scimFilterTranslator[attr]
 		if !ok {
+			s.logger.Error("scim: unsupported filter attribute", "attr", attr, "expr", expr, "err", "unsupported filter attribute")
 			return nil, errors.New("unsupported filter attribute: " + attr)
 		}
 		if !strings.EqualFold(fields[i+1], "eq") {
+			s.logger.Error("scim: unsupported comparator", "attr", attr, "expr", expr, "err", "only 'eq' is supported")
 			return nil, errors.New("only the 'eq' comparator is supported")
 		}
 		val := fields[i+2]
@@ -346,6 +365,7 @@ func parseSCIMFilter(expr string) (*EqualityConstraints, error) {
 			val = val[1 : len(val)-1]
 		}
 		if tr.isBoolean && val != "true" && val != "false" {
+			s.logger.Error("scim: invalid boolean filter value", "attr", attr, "expr", expr, "err", "filter expects true or false")
 			return nil, errors.New(attr + " filter expects true or false")
 		}
 		constraints = append(constraints, EqualityConstraint{
@@ -356,6 +376,7 @@ func parseSCIMFilter(expr string) (*EqualityConstraints, error) {
 		i += 3
 		if i < len(fields) {
 			if !strings.EqualFold(fields[i], "and") {
+				s.logger.Error("scim: unsupported filter chaining", "expr", expr, "err", "only AND-chaining is supported")
 				return nil, errors.New("only AND-chaining is supported")
 			}
 			i++
@@ -367,12 +388,13 @@ func parseSCIMFilter(expr string) (*EqualityConstraints, error) {
 // scimCountParam parses the `count` query parameter (requested page size).
 // Absent ⇒ 0 (use the configured bound); non-positive/non-integer ⇒ error
 // (400 invalidValue). Oversized values clamp DOWN in scimListDocPaged.
-func scimCountParam(q string) (int, error) {
+func (s *Server) scimCountParam(q string) (int, error) {
 	if q == "" {
 		return 0, nil
 	}
 	n, err := strconv.Atoi(q)
 	if err != nil || n < 1 {
+		s.logger.Error("scim: invalid count parameter", "q", q, "err", "count must be a positive integer")
 		return 0, errors.New("count must be a positive integer")
 	}
 	return n, nil
@@ -406,6 +428,7 @@ func (s *Server) finishSCIMOp(_ *http.Request, op, result string) {
 // mean something happened).
 func (s *Server) auditSCIMOp(r *http.Request, op, targetID, targetName string, before, after *User) {
 	if s.scimUsersAuditor == nil {
+		s.logger.Error("scim: no users auditor configured", "op", op, "targetID", targetID, "targetName", targetName)
 		return
 	}
 	moved := before == nil || after == nil || scimProfileMoved(before, after)
@@ -494,31 +517,37 @@ func scimTransitionOp(prev, next bool) string {
 func (s *Server) handleSCIMUsersList(w http.ResponseWriter, r *http.Request) {
 	store := s.scimUsers
 	if store == nil {
+		s.logger.Error("scim: user directory not configured")
 		s.scimErrTyped(w, r, http.StatusServiceUnavailable, "", "the user directory is not configured")
 		return
 	}
 	q := r.URL.Query()
-	constraints, err := parseSCIMFilter(q.Get("filter"))
+	constraints, err := s.parseSCIMFilter(q.Get("filter"))
 	if err != nil {
+		s.logger.Error("scim: failed to parse filter", "filter", q, "err", err.Error())
 		s.scimErrTyped(w, r, http.StatusBadRequest, scimTypeInvalidFilter, "unsupported filter: "+err.Error())
 		return
 	}
-	countHint, err := scimCountParam(q.Get("count"))
+	countHint, err := s.scimCountParam(q.Get("count"))
 	if err != nil {
+		s.logger.Error("scim: invalid scim count", "q", q, "err", err.Error())
 		s.scimErrTyped(w, r, http.StatusBadRequest, scimTypeInvalidValue, err.Error()+" (count)")
 		return
 	}
 	startIdx, ok := scimPageStart(r)
 	if !ok {
+		s.logger.Error("scim: invalid startIndex", "q", q, "err", "startIndex must be a positive integer")
 		s.scimErrTyped(w, r, http.StatusBadRequest, scimTypeInvalidValue, "startIndex must be a positive integer")
 		return
 	}
 	users, err := store.List(r.Context(), false, constraints)
 	if err != nil {
 		if status.Code(err) == codes.InvalidArgument {
+			s.logger.Error("scim: unsupported filter attribute", "err", err.Error())
 			s.scimErrTyped(w, r, http.StatusBadRequest, scimTypeInvalidFilter, "unsupported filter attribute")
 			return
 		}
+		s.logger.Error("scim: listing users failed", "err", err.Error())
 		s.scimErrTyped(w, r, http.StatusInternalServerError, "", "listing users failed")
 		return
 	}
@@ -537,23 +566,31 @@ func (s *Server) handleSCIMUsersList(w http.ResponseWriter, r *http.Request) {
 // Resolution order: externalId match FIRST (identifiers outrank names), then
 // userName match.
 func (s *Server) handleSCIMUsersCreate(w http.ResponseWriter, r *http.Request) {
+	s.logger.Error("hello")
 	store := s.scimUsers
 	if store == nil {
+		s.logger.Error("scim: user directory not configured")
 		s.scimErrTyped(w, r, http.StatusServiceUnavailable, "", "the user directory is not configured")
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
+		s.logger.Error("scim: unreadable request body", "err", err.Error())
 		s.scimErrTyped(w, r, http.StatusBadRequest, scimTypeInvalidValue, "unreadable request body")
 		return
 	}
+	if s.logger.Enabled(r.Context(), slog.LevelDebug) {
+		s.logger.Debug("scim: users create request body", "body", string(body))
+	}
 	var doc map[string]any
 	if err := json.Unmarshal(body, &doc); err != nil {
+		s.logger.Error("scim: body must be a JSON object", "body", string(body), "err", err.Error())
 		s.scimErrTyped(w, r, http.StatusBadRequest, scimTypeInvalidValue, "body must be a JSON object")
 		return
 	}
-	payload, err := decodeSCIMUser(doc)
+	payload, err := s.decodeSCIMUser(doc)
 	if err != nil {
+		s.logger.Error("scim: failed to decode SCIM user", "body", body, "err", err.Error())
 		s.scimErrTyped(w, r, http.StatusBadRequest, scimTypeInvalidValue, err.Error())
 		return
 	}
@@ -570,6 +607,7 @@ func (s *Server) handleSCIMUsersCreate(w http.ResponseWriter, r *http.Request) {
 		if u, err := store.FindByExternalID(ctx, payload.ExternalID, true); err == nil {
 			matched = u
 		} else if status.Code(err) != codes.NotFound {
+			s.logger.Error("scim: user lookup by externalId failed", "body", string(body), "err", err.Error())
 			s.scimErrTyped(w, r, http.StatusInternalServerError, "", "looking up externalId failed")
 			return
 		}
@@ -578,6 +616,7 @@ func (s *Server) handleSCIMUsersCreate(w http.ResponseWriter, r *http.Request) {
 		if u, err := store.GetByUsername(ctx, payload.UserName, true); err == nil {
 			matched = u
 		} else if status.Code(err) != codes.NotFound {
+			s.logger.Error("scim: user lookup by userName failed", "body", string(body), "err", err.Error())
 			s.scimErrTyped(w, r, http.StatusInternalServerError, "", "looking up userName failed")
 			return
 		}
@@ -585,6 +624,8 @@ func (s *Server) handleSCIMUsersCreate(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case matched == nil:
+		s.logger.Info("scim: creating new user", "payload", payload)
+
 		// PROVISION: no row (active or tombstoned) bears this externalId or
 		// userName — a fresh row is safe (Create keys on username; the lookups
 		// above proved it unclaimed, tombstones included).
@@ -600,10 +641,12 @@ func (s *Server) handleSCIMUsersCreate(w http.ResponseWriter, r *http.Request) {
 		})
 		if err != nil {
 			if status.Code(err) == codes.AlreadyExists {
+				s.logger.Error("scim: user creation failed due to already existing userName", "body", string(body), "err", err.Error())
 				s.finishSCIMOp(r, "provision", "failure")
 				s.scimErrTyped(w, r, http.StatusConflict, scimTypeUniqueness, "a user with that userName already exists")
 				return
 			}
+			s.logger.Error("scim: user creation failed", "body", string(body), "err", err.Error())
 			s.finishSCIMOp(r, "provision", "failure")
 			s.scimErrTyped(w, r, http.StatusInternalServerError, "", "creating the user failed")
 			return
@@ -612,6 +655,7 @@ func (s *Server) handleSCIMUsersCreate(w http.ResponseWriter, r *http.Request) {
 		// a posted active:false by deactivating the newborn immediately.
 		if !desiredActive {
 			if err := store.Deactivate(ctx, user.ID); err != nil {
+				s.logger.Error("scim: setting the active state failed", "body", string(body), "err", err.Error())
 				s.finishSCIMOp(r, "provision", "failure")
 				s.scimErrTyped(w, r, http.StatusInternalServerError, "", "setting the active state failed")
 				return
@@ -633,14 +677,17 @@ func (s *Server) handleSCIMUsersCreate(w http.ResponseWriter, r *http.Request) {
 		// RE-PROVISION (rehire): lift the tombstone (same stable ID, history
 		// intact), then definitely repopulate the posted profile. Roles are
 		// PRESERVED (operator grants survive the hiatus); Reactivate zeroed
+		s.logger.Debug("scim: reactivating user", "matched", matched)
 		// the password (fresh credentials come from the rightful source).
 		if err := store.Reactivate(ctx, matched.ID); err != nil {
+			s.logger.Error("scim: reactivating user failed", "matched", matched, "err", err.Error())
 			s.finishSCIMOp(r, "reprovision", "failure")
 			s.scimErrTyped(w, r, http.StatusInternalServerError, "", "reactivating the user failed")
 			return
 		}
 		repopulated, err := s.definiteProfile(ctx, store, matched.ID, payload, matched.Roles, desiredActive)
 		if err != nil {
+			s.logger.Error("scim: repopulating user profile failed", "matched", matched, "payload", payload, "err", err.Error())
 			s.finishSCIMOp(r, "reprovision", "failure")
 			s.renderSCIMMutationError(w, r, err)
 			return
@@ -657,8 +704,10 @@ func (s *Server) handleSCIMUsersCreate(w http.ResponseWriter, r *http.Request) {
 		// RENAME/REPOPULATE (got-married): the corporate link identifies the
 		// ACTIVE row; adopt the posted userName (colliding with ANOTHER active
 		// row ⇒ 409 uniqueness) and refresh the profile. Roles preserved.
+		s.logger.Debug("scim: renaming/repopulating user", "matched", matched, "payload", payload)
 		refreshed, err := s.definiteProfile(ctx, store, matched.ID, payload, matched.Roles, desiredActive)
 		if err != nil {
+			s.logger.Error("scim: renaming/repopulating user failed", "matched", matched, "payload", payload, "err", err.Error())
 			s.finishSCIMOp(r, "update", "failure")
 			s.renderSCIMMutationError(w, r, err)
 			return
@@ -673,6 +722,7 @@ func (s *Server) handleSCIMUsersCreate(w http.ResponseWriter, r *http.Request) {
 	default:
 		// STRICT DUPLICATE: an active row already bears this userName (and no
 		// externalId match preceded it) — never a second row.
+		s.logger.Error("scim: duplicate userName detected", "matched", matched, "payload", payload, "err", "user collision")
 		s.finishSCIMOp(r, "provision", "failure")
 		s.scimErrTyped(w, r, http.StatusConflict, scimTypeUniqueness, "a user with that userName already exists")
 	}
@@ -723,6 +773,7 @@ func (s *Server) renderSCIMMutationError(w http.ResponseWriter, r *http.Request,
 func (s *Server) loadSCIMUser(w http.ResponseWriter, r *http.Request) (*User, bool) {
 	store := s.scimUsers
 	if store == nil {
+		s.logger.Error("scim: user store is not configured", "err", "User store is not configured")
 		s.scimErrTyped(w, r, http.StatusServiceUnavailable, "", "the user directory is not configured")
 		return nil, false
 	}
@@ -730,8 +781,10 @@ func (s *Server) loadSCIMUser(w http.ResponseWriter, r *http.Request) (*User, bo
 	u, err := store.GetByID(r.Context(), id, false)
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
+			s.logger.Error("scim: user not found in SCIM processing", "id", id, "err", "NotFound")
 			s.scimErrTyped(w, r, http.StatusNotFound, scimTypeNotFound, "no user with id "+strconv.Quote(id))
 		} else {
+			s.logger.Error("scim: error loading user in SCIM processing", "id", id, "err", err.Error())
 			s.scimErrTyped(w, r, http.StatusInternalServerError, "", "loading the user failed")
 		}
 		return nil, false
@@ -753,26 +806,34 @@ func (s *Server) handleSCIMUserGet(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSCIMUserPut(w http.ResponseWriter, r *http.Request) {
 	current, ok := s.loadSCIMUser(w, r)
 	if !ok {
+		s.logger.Error("scim: unable to load SCIM user", "err", "User not found or tombstoned")
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
+		s.logger.Error("scim: error reading request body", "err", err.Error())
 		s.putPatchMalformed(w, r, "unreadable request body")
 		return
 	}
+	if s.logger.Enabled(r.Context(), slog.LevelDebug) {
+		s.logger.Debug("scim: incoming user put request body", "body", string(body))
+	}
 	var doc map[string]any
 	if err := json.Unmarshal(body, &doc); err != nil {
+		s.logger.Error("scim: malformed user put request body", "body", string(body), "err", err.Error())
 		s.putPatchMalformed(w, r, "body must be a JSON object")
 		return
 	}
-	payload, err := decodeSCIMUser(doc)
+	payload, err := s.decodeSCIMUser(doc)
 	if err != nil {
+		s.logger.Error("scim: decoding SCIM user failed", "object", doc, "err", err.Error())
 		s.putPatchMalformed(w, r, err.Error())
 		return
 	}
 	// externalId is IMMUTABLE: a differing posted value is 400 (absent or
 	// equal is a no-op).
 	if ext, ok := doc["externalId"].(string); ok && ext != "" && ext != current.ExternalID {
+		s.logger.Error("scim: attempt to modify immutable externalId", "current", current.ExternalID, "incoming", ext, "err", "immutable externalId")
 		s.putPatchMalformed(w, r, "externalId is immutable")
 		return
 	}
@@ -781,8 +842,12 @@ func (s *Server) handleSCIMUserPut(w http.ResponseWriter, r *http.Request) {
 		desiredActive = *payload.Active
 	}
 	prevActive := current.Active
+	if prevActive != desiredActive {
+		s.logger.Info("scim: user active state change", "current", prevActive, "desired", desiredActive)
+	}
 	refreshed, err := s.definiteProfile(r.Context(), s.scimUsers, current.ID, payload, current.Roles, desiredActive)
 	if err != nil {
+		s.logger.Error("scim: error updating SCIM user", "err", err.Error())
 		s.finishSCIMOp(r, "update", "failure")
 		s.renderSCIMMutationError(w, r, err)
 		return
@@ -802,18 +867,35 @@ func (s *Server) handleSCIMUserPut(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSCIMUserPatch(w http.ResponseWriter, r *http.Request) {
 	current, ok := s.loadSCIMUser(w, r)
 	if !ok {
+		s.logger.Error("scim: failed to load SCIM user", "err", "User not found or tombstoned")
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
+		s.logger.Error("scim: error reading request body", "err", err.Error())
 		s.putPatchMalformed(w, r, "unreadable request body")
 		return
+	}
+	if body == nil {
+		s.logger.Error("scim: empty request body", "err", "empty body")
+		s.putPatchMalformed(w, r, "empty request body")
+		return
+	}
+	if s.logger.Enabled(r.Context(), slog.LevelDebug) {
+		s.logger.Debug("scim: incoming user PATCH request body", "body", string(body))
 	}
 	var envelope struct {
 		Schemas    []string         `json:"schemas"`
 		Operations []map[string]any `json:"operations"`
 	}
 	if err := json.Unmarshal(body, &envelope); err != nil || len(envelope.Operations) == 0 {
+		var msg string
+		if err != nil {
+			msg = err.Error()
+		} else {
+			msg = "empty operations array"
+		}
+		s.logger.Error("scim: error reading user PATCH request body or empty operations array", "body", string(body), "err", msg)
 		s.putPatchMalformed(w, r, "a non-empty operations array is required")
 		return
 	}
@@ -837,19 +919,23 @@ func (s *Server) handleSCIMUserPatch(w http.ResponseWriter, r *http.Request) {
 		switch strings.ToLower(opKind) {
 		case "add", "replace":
 			if !hasValue {
+				s.logger.Error("scim: missing value for patch operation", "body", string(body), "op", opKind, "path", path, "err", "missing value")
 				s.putPatchMalformed(w, r, "op '"+opKind+"' requires a value")
 				return
 			}
-			if err := applyPatchOp(work, path, value); err != nil {
+			if err := s.applyPatchOp(work, path, value); err != nil {
+				s.logger.Error("scim: error applying patch operation", "body", string(body), "op", opKind, "path", path, "err", err.Error())
 				s.putPatchMalformed(w, r, err.Error())
 				return
 			}
 		case "remove":
-			if err := removePatchOp(work, path); err != nil {
+			if err := s.removePatchOp(work, path); err != nil {
+				s.logger.Error("scim: error removing patch operation", "body", string(body), "path", path, "err", err.Error())
 				s.putPatchMalformed(w, r, err.Error())
 				return
 			}
 		default:
+			s.logger.Error("scim: unsupported patch operation", "body", string(body), "op", opKind)
 			s.putPatchMalformed(w, r, "unsupported op: "+opKind)
 			return
 		}
@@ -861,6 +947,7 @@ func (s *Server) handleSCIMUserPatch(w http.ResponseWriter, r *http.Request) {
 	prevActive := current.Active
 	refreshed, err := s.definiteProfile(r.Context(), s.scimUsers, current.ID, work, current.Roles, desiredActive)
 	if err != nil {
+		s.logger.Error("scim: error finalizing user profile", "body", string(body), "err", err.Error())
 		s.finishSCIMOp(r, "update", "failure")
 		s.renderSCIMMutationError(w, r, err)
 		return
@@ -887,68 +974,84 @@ func (s *Server) putPatchMalformed(w http.ResponseWriter, r *http.Request, msg s
 }
 
 // applyPatchOp folds one add/replace op into the accumulating payload.
-func applyPatchOp(work *scimUserPayload, path string, value any) error {
+func (s *Server) applyPatchOp(work *scimUserPayload, path string, value any) error {
 	switch path {
 	case "active":
 		b, ok := parseSCIMBool(value)
 		if !ok {
+			s.logger.Error("scim: invalid value for active attribute", "value", value, "err", "requires a boolean value")
 			return errors.New("active requires a boolean value")
 		}
 		work.Active = &b
 	case "userName":
 		str, ok := value.(string)
 		if !ok || strings.TrimSpace(str) == "" {
+			s.logger.Error("scim: invalid value for userName attribute", "value", value)
 			return errors.New("userName requires a non-empty string value")
 		}
 		work.UserName = str
 	case "name.givenName":
 		str, ok := value.(string)
 		if !ok {
+			s.logger.Error("scim: invalid value for name.givenName attribute", "value", value)
 			return errors.New("name.givenName requires a string value")
 		}
 		work.GivenName = str
 	case "name.familyName":
 		str, ok := value.(string)
 		if !ok {
+			s.logger.Error("scim: invalid value for name.familyName attribute", "value", value)
 			return errors.New("name.familyName requires a string value")
 		}
 		work.FamilyName = str
 	case "name":
 		switch v := value.(type) {
 		case string:
+			s.logger.Debug("Using combined name")
 			work.GivenName, work.FamilyName = splitCompactName(v)
 		case map[string]any:
+			s.logger.Debug("Using split name")
 			if gn, ok := v["givenName"].(string); ok {
+				s.logger.Debug("scim: givenName found")
 				work.GivenName = gn
 			}
 			if fn, ok := v["familyName"].(string); ok {
+				s.logger.Debug("scim: familyName found")
 				work.FamilyName = fn
 			}
 		default:
+			s.logger.Error("scim: invalid value for name attribute", "value", value)
 			return errors.New("name requires a string or object value")
 		}
 	case "emails", "emails.value":
+		s.logger.Debug("scim: processing emails attribute", "value", value)
 		email, ok := coercePatchEmail(value)
 		if !ok {
+			s.logger.Error("scim: invalid value for email attribute", "value", value)
 			return errors.New("emails requires a string value (or {value:string})")
 		}
 		work.PrimaryEmail = email
 	case "externalId":
 		str, _ := value.(string)
 		if str != "" && str != work.ExternalID {
+			s.logger.Error("scim: externalId is immutable", "oldValue", work.ExternalID, "newValue", str)
 			return errors.New("externalId is immutable")
 		}
 	case "groups":
 		// F-28.5 Slice 3 switchover: EMBEDDED REFERENCES ARE ACCUMULATED
 		// (add/replace merge — the gap-fill is idempotent and dedupes per
 		// group, so overlapping ops are harmless).
+		s.logger.Debug("scim: processing groups attribute", "value", value)
 		work.EmbeddedGroups = append(work.EmbeddedGroups, coerceSCIMGroupRefs(value)...)
+	default:
+		//TODO: At a minimum Azure sends emails[type eq "work"], we need to support that for patch. Or figure out how to send email instead
+		s.logger.Warn("scim: ignoring unsupported attribute", "path", path)
 	}
 	return nil
 }
 
 // removePatchOp folds one remove op into the accumulating payload.
-func removePatchOp(work *scimUserPayload, path string) error {
+func (s *Server) removePatchOp(work *scimUserPayload, path string) error {
 	switch path {
 	case "name.givenName":
 		work.GivenName = ""

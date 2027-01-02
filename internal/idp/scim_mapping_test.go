@@ -462,7 +462,7 @@ func TestSCIMMapping_EmbeddedGroupsSwitchover(t *testing.T) {
 		"userName":   "grace.hopper",
 		"externalId": "ext-grace",
 		"groups": []any{
-			map[string]any{"displayName": "pod"},         // HIT: gap-fill + derive
+			map[string]any{"value": "pod"},               // HIT: gap-fill + derive
 			map[string]any{"value": "Nonexistent Corps"}, // MISS: ignored + logged
 			"Another Ghost Group",                        // MISS (bare string)
 		},

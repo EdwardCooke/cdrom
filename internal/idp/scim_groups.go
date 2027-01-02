@@ -38,6 +38,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strconv"
@@ -168,14 +169,16 @@ type scimGroupPayload struct {
 // models) but strict about the shapes it does: a missing/blank displayName
 // yields an error the caller renders as 400 invalidValue. Member values are
 // TAKEN VERBATIM (stores trim + deduplicate; here we only extract).
-func decodeSCIMGroup(raw map[string]any) (*scimGroupPayload, error) {
+func (s *Server) decodeSCIMGroup(raw map[string]any) (*scimGroupPayload, error) {
 	doc := &scimGroupPayload{}
 	nameAny, ok := raw["displayName"]
 	if !ok {
+		s.logger.Error("scim: group missing displayName")
 		return nil, errors.New("displayName is required")
 	}
 	dname, ok := nameAny.(string)
 	if !ok || strings.TrimSpace(dname) == "" {
+		s.logger.Error("scim: group displayName is empty or invalid")
 		return nil, errors.New("displayName must be a non-empty string")
 	}
 	doc.DisplayName = dname
@@ -231,27 +234,31 @@ var scimGroupFilterTranslator = map[string]struct {
 // EQUALITY CONSTRAINTS (translation: see scimGroupFilterTranslator). An
 // empty expression yields nil (unconstrained). Shares the tokenizer with the
 // user filter (scimFilterTokens).
-func parseSCIMGroupFilter(expr string) (*EqualityConstraints, error) {
+func (s *Server) parseSCIMGroupFilter(expr string) (*EqualityConstraints, error) {
 	src := strings.TrimSpace(expr)
 	if src == "" {
 		return nil, nil
 	}
 	fields, err := scimFilterTokens(src)
 	if err != nil {
+		s.logger.Error("scim: group filter tokenization failed", "expr", expr, "err", err.Error())
 		return nil, err
 	}
 	constraints := EqualityConstraints{}
 	i := 0
 	for i < len(fields) {
 		if i+2 >= len(fields) {
+			s.logger.Error("scim: group filter malformed", "expr", expr, "err", "malformed filter term")
 			return nil, errors.New("malformed filter term")
 		}
 		attr := fields[i]
 		tr, ok := scimGroupFilterTranslator[attr]
 		if !ok {
+			s.logger.Error("scim: group filter unsupported attribute", "expr", expr, "attr", attr, "err", "unsupported filter attribute")
 			return nil, errors.New("unsupported filter attribute: " + attr)
 		}
 		if !strings.EqualFold(fields[i+1], "eq") {
+			s.logger.Error("scim: group filter unsupported comparator", "expr", expr, "comparator", fields[i+1], "err", "unsupported comparator, only eq is supported")
 			return nil, errors.New("only the 'eq' comparator is supported")
 		}
 		val := fields[i+2]
@@ -268,6 +275,7 @@ func parseSCIMGroupFilter(expr string) (*EqualityConstraints, error) {
 		i += 3
 		if i < len(fields) {
 			if !strings.EqualFold(fields[i], "and") {
+				s.logger.Error("scim: group filter unsupported chaining", "expr", expr, "token", fields[i], "err", "unsupported chaining, only AND is supported")
 				return nil, errors.New("only AND-chaining is supported")
 			}
 			i++
@@ -291,6 +299,7 @@ func parseSCIMGroupFilter(expr string) (*EqualityConstraints, error) {
 // something happened).
 func (s *Server) auditSCIMGroupOp(r *http.Request, op, targetID, targetName string, before, after *SCIMGroup) {
 	if s.scimUsersAuditor == nil {
+		s.logger.Error("scim: no SCIM users auditor available", "err", "audit skipped")
 		return
 	}
 	moved := before == nil || after == nil || scimGroupMoved(before, after)
@@ -364,6 +373,7 @@ func scimGroupAuditDoc(g *SCIMGroup) any {
 func (s *Server) loadSCIMGroup(w http.ResponseWriter, r *http.Request) (*SCIMGroup, bool) {
 	store := s.scimGroups
 	if store == nil {
+		s.logger.Error("scim: group store is nil", "err", "the group directory is not configured")
 		s.scimErrTyped(w, r, http.StatusServiceUnavailable, "", "the group directory is not configured")
 		return nil, false
 	}
@@ -372,10 +382,13 @@ func (s *Server) loadSCIMGroup(w http.ResponseWriter, r *http.Request) (*SCIMGro
 	if err != nil {
 		switch status.Code(err) {
 		case codes.NotFound:
+			s.logger.Error("scim: group ID not found", "id", id, "err", err.Error())
 			s.scimErrTyped(w, r, http.StatusNotFound, scimTypeNotFound, "no group with id "+strconv.Quote(id))
 		case codes.InvalidArgument:
+			s.logger.Error("scim: invalid request id", "id", id, "err", err.Error())
 			s.scimErrTyped(w, r, http.StatusBadRequest, scimTypeInvalidValue, "malformed group id "+strconv.Quote(id))
 		default:
+			s.logger.Error("scim: failed to load group", "id", id, "err", err.Error())
 			s.scimErrTyped(w, r, http.StatusInternalServerError, "", "loading the group failed")
 		}
 		return nil, false
@@ -395,31 +408,37 @@ func (s *Server) loadSCIMGroup(w http.ResponseWriter, r *http.Request) (*SCIMGro
 func (s *Server) handleSCIMGroupsList(w http.ResponseWriter, r *http.Request) {
 	store := s.scimGroups
 	if store == nil {
+		s.logger.Error("scim: group store is nil", "err", "the group directory is not configured")
 		s.scimErrTyped(w, r, http.StatusServiceUnavailable, "", "the group directory is not configured")
 		return
 	}
 	q := r.URL.Query()
-	constraints, err := parseSCIMGroupFilter(q.Get("filter"))
+	constraints, err := s.parseSCIMGroupFilter(q.Get("filter"))
 	if err != nil {
+		s.logger.Error("scim: failed to parse group filter, unsupported filter", "query", q, "err", err.Error())
 		s.scimErrTyped(w, r, http.StatusBadRequest, scimTypeInvalidFilter, "unsupported filter: "+err.Error())
 		return
 	}
-	countHint, err := scimCountParam(q.Get("count"))
+	countHint, err := s.scimCountParam(q.Get("count"))
 	if err != nil {
+		s.logger.Error("scim: invalid count parameter", "query", q, "err", err.Error())
 		s.scimErrTyped(w, r, http.StatusBadRequest, scimTypeInvalidValue, err.Error()+" (count)")
 		return
 	}
 	startIdx, ok := scimPageStart(r)
 	if !ok {
+		s.logger.Error("scim: invalid startIndex parameter", "query", q, "err", "startIndex must be a positive integer")
 		s.scimErrTyped(w, r, http.StatusBadRequest, scimTypeInvalidValue, "startIndex must be a positive integer")
 		return
 	}
 	groups, err := store.List(r.Context(), constraints)
 	if err != nil {
 		if status.Code(err) == codes.InvalidArgument {
+			s.logger.Error("scim: listing groups failed due to invalid filter", "constraints", constraints, "query", q, "err", err.Error())
 			s.scimErrTyped(w, r, http.StatusBadRequest, scimTypeInvalidFilter, "unsupported filter attribute")
 			return
 		}
+		s.logger.Error("scim: listing groups failed", "constraints", constraints, "query", q, "err", err.Error())
 		s.scimErrTyped(w, r, http.StatusInternalServerError, "", "listing groups failed")
 		return
 	}
@@ -440,26 +459,35 @@ func (s *Server) handleSCIMGroupsList(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSCIMGroupsCreate(w http.ResponseWriter, r *http.Request) {
 	store := s.scimGroups
 	if store == nil {
+		s.logger.Error("scim: group store is nill", "err", "the group directory is not configured")
 		s.scimErrTyped(w, r, http.StatusServiceUnavailable, "", "the group directory is not configured")
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
+		s.logger.Error("scim: group unreadable request body", "err", err.Error())
 		s.scimErrTyped(w, r, http.StatusBadRequest, scimTypeInvalidValue, "unreadable request body")
 		return
 	}
+	if s.logger.Enabled(r.Context(), slog.LevelDebug) {
+		s.logger.Debug("scim: group incoming create", "body", string(body))
+	}
+
 	var doc map[string]any
 	if err := json.Unmarshal(body, &doc); err != nil {
+		s.logger.Error("scim: group unable to unmarshal", "body", string(body), "err", err.Error())
 		s.scimErrTyped(w, r, http.StatusBadRequest, scimTypeInvalidValue, "body must be a JSON object")
 		return
 	}
-	payload, err := decodeSCIMGroup(doc)
+	payload, err := s.decodeSCIMGroup(doc)
 	if err != nil {
+		s.logger.Error("scim: group unable to decode", "body", string(body), "doc", doc, "err", err.Error())
 		s.scimErrTyped(w, r, http.StatusBadRequest, scimTypeInvalidValue, err.Error())
 		return
 	}
 	g, err := store.Create(r.Context(), payload.DisplayName, payload.Description, payload.ExternalID, payload.MemberValues)
 	if err != nil {
+		s.logger.Error("scim: group creation failed", "body", string(body), "doc", doc, "payload", payload, "err", err.Error())
 		s.finishSCIMOp(r, "group_create", "failure")
 		s.scimErrTyped(w, r, http.StatusInternalServerError, "", "creating the group failed")
 		return
@@ -482,6 +510,7 @@ func (s *Server) handleSCIMGroupsCreate(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleSCIMGroupGet(w http.ResponseWriter, r *http.Request) {
 	g, ok := s.loadSCIMGroup(w, r)
 	if !ok {
+		s.logger.Error("scim: group not found")
 		return
 	}
 	s.scimWrite(w, r, http.StatusOK, s.scimGroupDoc(r, g))
@@ -493,20 +522,28 @@ func (s *Server) handleSCIMGroupGet(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSCIMGroupPut(w http.ResponseWriter, r *http.Request) {
 	current, ok := s.loadSCIMGroup(w, r)
 	if !ok {
+		s.logger.Error("scim: Group not found")
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
+		s.logger.Error("scim: unreadable request body", "err", err.Error())
 		s.groupPutPatchMalformed(w, r, "unreadable request body")
 		return
 	}
+	if s.logger.Enabled(r.Context(), slog.LevelDebug) {
+		s.logger.Debug("scim: group put", "body", string(body))
+	}
+
 	var doc map[string]any
 	if err := json.Unmarshal(body, &doc); err != nil {
+		s.logger.Error("scim: group unable to unmarshal", "body", string(body), "err", err.Error())
 		s.groupPutPatchMalformed(w, r, "body must be a JSON object")
 		return
 	}
-	payload, err := decodeSCIMGroup(doc)
+	payload, err := s.decodeSCIMGroup(doc)
 	if err != nil {
+		s.logger.Error("scim: group unable to decode", "body", string(body), "err", err.Error())
 		s.groupPutPatchMalformed(w, r, err.Error())
 		return
 	}
@@ -514,11 +551,13 @@ func (s *Server) handleSCIMGroupPut(w http.ResponseWriter, r *http.Request) {
 	// the group's life): a differing posted value is 400 (absent or equal is
 	// a no-op — the current value is carried through the replace).
 	if ext, ok := doc["externalId"].(string); ok && ext != "" && ext != current.ExternalID {
+		s.logger.Error("scim: group externalId is immutable", "oldValue", current.ExternalID, "newValue", ext)
 		s.groupPutPatchMalformed(w, r, "externalId is immutable")
 		return
 	}
 	refreshed, err := s.scimGroups.Replace(r.Context(), current.ID, payload.DisplayName, payload.Description, current.ExternalID, payload.MemberValues)
 	if err != nil {
+		s.logger.Error("scim: group mutation error", "body", string(body), "current", current, "payload", payload, "err", err.Error())
 		s.finishSCIMOp(r, "group_update", "failure")
 		s.renderSCIMGroupMutationError(w, r, err)
 		return
@@ -530,6 +569,7 @@ func (s *Server) handleSCIMGroupPut(w http.ResponseWriter, r *http.Request) {
 	// both directions feed the same reconciliation (derive-after-current-
 	// state converges either way).
 	added, removed := symSCIMMemberMove(current.MemberValues, refreshed.MemberValues)
+	s.logger.Info("scim: group membership changes", "current", current.MemberValues, "refreshed", refreshed.MemberValues, "added", added, "removed", removed)
 	s.scimReconcileGroup(r, refreshed.DisplayName, added, removed)
 	s.scimWrite(w, r, http.StatusOK, s.scimGroupDoc(r, refreshed))
 }
@@ -550,11 +590,22 @@ func (s *Server) handleSCIMGroupPatch(w http.ResponseWriter, r *http.Request) {
 		s.groupPutPatchMalformed(w, r, "unreadable request body")
 		return
 	}
+	if s.logger.Enabled(r.Context(), slog.LevelDebug) {
+		s.logger.Debug("scim: group incoming group patch", "group", string(body))
+	}
+
 	var envelope struct {
 		Schemas    []string         `json:"schemas"`
 		Operations []map[string]any `json:"operations"`
 	}
 	if err := json.Unmarshal(body, &envelope); err != nil || len(envelope.Operations) == 0 {
+		var msg string
+		if err != nil {
+			msg = err.Error()
+		} else {
+			msg = "a non-empty operations array is required"
+		}
+		s.logger.Error("scim: group patch malformed", "body", string(body), "err", msg)
 		s.groupPutPatchMalformed(w, r, "a non-empty operations array is required")
 		return
 	}
@@ -573,6 +624,7 @@ func (s *Server) handleSCIMGroupPatch(w http.ResponseWriter, r *http.Request) {
 		switch strings.ToLower(opKind) {
 		case "add", "replace":
 			if !hasValue {
+				s.logger.Error("scim: group patch missing value", "body", string(body), "op", opKind, "path", path)
 				s.groupPutPatchMalformed(w, r, "op '"+opKind+"' requires a value")
 				return
 			}
@@ -580,6 +632,7 @@ func (s *Server) handleSCIMGroupPatch(w http.ResponseWriter, r *http.Request) {
 			case "displayName":
 				str, ok := value.(string)
 				if !ok || strings.TrimSpace(str) == "" {
+					s.logger.Error("scim: group patch invalid displayName", "body", string(body), "op", opKind, "path", path, "value", value)
 					s.groupPutPatchMalformed(w, r, "displayName requires a non-empty string value")
 					return
 				}
@@ -590,19 +643,21 @@ func (s *Server) handleSCIMGroupPatch(w http.ResponseWriter, r *http.Request) {
 			case "members":
 				vs, err := scimPatchMemberValues(value)
 				if err != nil {
+					s.logger.Error("scim: group patch invalid members", "body", string(body),
+						"op", opKind, "path", path, "value", value, "err", err.Error())
 					s.groupPutPatchMalformed(w, r, err.Error())
 					return
 				}
 				addVals = append(addVals, vs...)
 			default:
-				s.groupPutPatchMalformed(w, r, "unsupported attribute: "+path)
-				return
+				s.logger.Warn("scim: group attribute not supported in patch, ignoring", "opKind", opKind, "path", path, "value", value)
 			}
 		case "remove":
 			switch path {
 			case "members":
 				vs, err := scimPatchMemberValues(value)
 				if err != nil {
+					s.logger.Error("scim: unable to remove group members", "value", value, "err", err.Error())
 					s.groupPutPatchMalformed(w, r, err.Error())
 					return
 				}
@@ -610,10 +665,10 @@ func (s *Server) handleSCIMGroupPatch(w http.ResponseWriter, r *http.Request) {
 			case "description":
 				newDesc, attrChanged = "", true
 			default:
-				s.groupPutPatchMalformed(w, r, "unsupported attribute: "+path)
-				return
+				s.logger.Warn("scim: unsupported group attribute in remove, ignoring", "opKind", opKind, "path", path, "value", value)
 			}
 		default:
+			s.logger.Error("scim: unsupported group operation", "opKind", opKind, "body", string(body))
 			s.groupPutPatchMalformed(w, r, "unsupported op: "+opKind)
 			return
 		}
@@ -635,6 +690,7 @@ func (s *Server) handleSCIMGroupPatch(w http.ResponseWriter, r *http.Request) {
 	if len(addVals)+len(delVals) > 0 {
 		patched, err := s.scimGroups.PatchMembers(r.Context(), current.ID, addVals, delVals)
 		if err != nil {
+			s.logger.Error("scim: unable to patch group members", "addVals", addVals, "delVals", delVals, "err", err.Error())
 			s.finishSCIMOp(r, "group_update", "failure")
 			s.renderSCIMGroupMutationError(w, r, err)
 			return
@@ -723,9 +779,11 @@ func scimPatchMemberValues(value any) ([]string, error) {
 func (s *Server) handleSCIMGroupDelete(w http.ResponseWriter, r *http.Request) {
 	current, ok := s.loadSCIMGroup(w, r)
 	if !ok {
+		s.logger.Error("scim: group not found for deletion", "query", r.URL.Query())
 		return
 	}
 	if err := s.scimGroups.Delete(r.Context(), current.ID); err != nil {
+		s.logger.Error("scim: failed to delete group", "id", current.ID, "err", err.Error())
 		s.finishSCIMOp(r, "group_delete", "failure")
 		s.scimErrTyped(w, r, http.StatusInternalServerError, "", "deleting the group failed")
 		return

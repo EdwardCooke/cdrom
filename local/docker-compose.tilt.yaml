@@ -5,6 +5,7 @@ services:
     environment:
       CDROM_LISTEN_ADDR: 0.0.0.0:7101
       CDROM_DB_SQLITE_PATH: /data/cdrom.db
+      CDROM_LOG_LEVEL: debug
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/7101'"]
       interval: 2s
@@ -19,6 +20,7 @@ services:
     environment:
       CDROM_LISTEN_ADDR: 0.0.0.0:7102
       CDROM_DB_ADDR: database:7101
+      CDROM_LOG_LEVEL: debug
     depends_on:
       - database
 
@@ -28,6 +30,7 @@ services:
     environment:
       CDROM_LISTEN_ADDR: 0.0.0.0:7103
       CDROM_ARTIFACTS_ROOT: /data
+      CDROM_LOG_LEVEL: debug
     volumes:
       - artifacts:/data
 
@@ -37,6 +40,7 @@ services:
     environment:
       CDROM_LISTEN_ADDR: 0.0.0.0:7104
       CDROM_IDP_GRPC_ADDR: 0.0.0.0:7106
+      CDROM_LOG_LEVEL: debug
       # Container-relative issuer: the API dials http://idp:7104 for OIDC
       # discovery, and the IdP derives the advertised issuer from the
       # request's Host — so tokens come back stamped iss=http://idp:7104,
@@ -100,6 +104,7 @@ services:
     command: pipelinesource
     environment:
       CDROM_LISTEN_ADDR: 0.0.0.0:7107
+      CDROM_LOG_LEVEL: debug
 
   api:
     image: cdrom-tilt
@@ -231,6 +236,7 @@ services:
       CDROM_WORKER_ROOT: /data/agent/workers
       CDROM_API_ADDR: api:7105
       CDROM_API_HTTP_ADDR: api:8080
+      CDROM_LOG_LEVEL: debug
     volumes:
       - agent-data:/data
       - ./bootstrap:/bootstrap:ro
